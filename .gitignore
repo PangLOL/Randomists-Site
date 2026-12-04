@@ -1,0 +1,12 @@
+# Dependencies and local tooling
+node_modules/
+
+# Vite build output (rebuild with npm run build)
+dist/
+.vite/
+
+# Editor and OS
+.DS_Store
+*.local
+.env
+.env.*

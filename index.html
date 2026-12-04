@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Randomists</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene"></canvas>
+
+      <!-- HUD logos. Paths are also listed in the BRAND block at the top of src/main.js
+           so you can change them in one place; the script will apply those paths on load. -->
+      <header class="hud" aria-label="Randomists">
+        <img
+          class="hud-mark"
+          src="/assets/logo-mark-dark.jpg"
+          alt=""
+          width="52"
+          height="52"
+        />
+        <img
+          class="hud-wordmark"
+          src="/assets/wordmark.jpg"
+          alt="Randomists"
+        />
+      </header>
+
+      <!--
+        ============================================================
+        GAME BOY-STYLE ON-SCREEN CONTROLS — visual stub only
+        ------------------------------------------------------------
+        This is the on-screen controller layout discussed earlier:
+        a D-pad on the left, and A / B buttons on the right (A sits
+        a little higher and to the right of B, like a Game Boy).
+
+        The controls are laid out and styled so you can see them,
+        but they are not hooked up to the car or the camera.
+        Do not add click or touch handlers here until driving is
+        implemented in a later pass.
+        ============================================================
+      -->
+      <div class="gb-controls" aria-hidden="true">
+        <div class="gb-dpad" title="D-pad (not connected yet)">
+          <span class="gb-dpad-arm gb-dpad-x"></span>
+          <span class="gb-dpad-arm gb-dpad-y"></span>
+          <span class="gb-dpad-nub"></span>
+        </div>
+        <div class="gb-ab">
+          <button type="button" class="gb-btn gb-btn-b" tabindex="-1" disabled>B</button>
+          <button type="button" class="gb-btn gb-btn-a" tabindex="-1" disabled>A</button>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

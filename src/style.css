@@ -1,0 +1,215 @@
+/*
+ * ============================================================
+ * BRAND COLORS AND LOGO ASSETS — edit these.
+ * ------------------------------------------------------------
+ * These CSS variables match the BRAND block at the top of
+ * src/main.js. Change a hex here if you want the HUD or the
+ * on-screen controls to use a different color. Logo files
+ * themselves are swapped in src/main.js (and in index.html).
+ * ============================================================
+ */
+:root {
+  --brand-hash-magenta: #d946ef;
+  --brand-at-cyan: #00b4e6;
+  --brand-bang-green: #3ddc84;
+  --brand-question-pink: #f43f8c;
+  --brand-figure-gold: #f5c518;
+  --brand-wordmark-black: #111111;
+  --brand-clay-top: #6b8cff;
+  --brand-clay-bottom: #5b4dc7;
+  --sky-top: #8ed8ff;
+  --font-ui: "Trebuchet MS", "Gill Sans", "Segoe UI", sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--sky-top);
+  font-family: var(--font-ui);
+  color: var(--brand-wordmark-black);
+}
+
+#scene {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* ---------- HUD (wordmark + mark in the corner) ---------- */
+
+.hud {
+  position: fixed;
+  top: max(16px, env(safe-area-inset-top));
+  left: max(16px, env(safe-area-inset-left));
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px 8px 8px;
+  background: rgba(255, 255, 255, 0.94);
+  border-radius: 16px;
+  box-shadow: 0 8px 28px rgba(91, 77, 199, 0.2);
+  pointer-events: none;
+}
+
+.hud-mark {
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  object-fit: cover;
+  background: #000;
+}
+
+.hud-wordmark {
+  display: block;
+  height: 36px;
+  width: auto;
+  max-width: 220px;
+  object-fit: contain;
+  object-position: center;
+}
+
+/* ---------- GAME BOY-STYLE ON-SCREEN CONTROLS (stub) ----------
+   Visual layout only. Buttons are disabled in the HTML and
+   ignore pointer events so they cannot drive the scene.
+   Edit the look here; do not wire them up yet.
+   ------------------------------------------------------------ */
+
+.gb-controls {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 0 max(28px, env(safe-area-inset-right))
+    max(28px, env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left));
+  pointer-events: none;
+  user-select: none;
+}
+
+.gb-dpad {
+  position: relative;
+  width: 120px;
+  height: 120px;
+  filter: drop-shadow(0 6px 10px rgba(17, 17, 17, 0.25));
+}
+
+.gb-dpad-arm {
+  position: absolute;
+  background: linear-gradient(180deg, #f4f7ff 0%, #c5cde8 100%);
+  border: 2px solid rgba(91, 77, 199, 0.25);
+  border-radius: 8px;
+}
+
+.gb-dpad-x {
+  top: 50%;
+  left: 8px;
+  width: 104px;
+  height: 34px;
+  transform: translateY(-50%);
+}
+
+.gb-dpad-y {
+  top: 8px;
+  left: 50%;
+  width: 34px;
+  height: 104px;
+  transform: translateX(-50%);
+}
+
+.gb-dpad-nub {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffffff, #9aa6d4 70%);
+  transform: translate(-50%, -50%);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.8);
+}
+
+.gb-ab {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+}
+
+.gb-btn {
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  font-family: inherit;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.95);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.2);
+  box-shadow:
+    0 6px 0 rgba(0, 0, 0, 0.18),
+    0 10px 18px rgba(17, 17, 17, 0.22),
+    inset 0 3px 4px rgba(255, 255, 255, 0.35);
+  cursor: default;
+}
+
+/* B sits lower and to the left of A, like a Game Boy. */
+.gb-btn-b {
+  margin-bottom: 0;
+  background: radial-gradient(circle at 32% 28%, #5ad4ff, var(--brand-at-cyan) 55%, #007ca8);
+}
+
+.gb-btn-a {
+  margin-bottom: 28px;
+  background: radial-gradient(circle at 32% 28%, #ff7ab3, var(--brand-question-pink) 55%, #c2185b);
+}
+
+@media (max-width: 480px) {
+  .hud-wordmark {
+    height: 28px;
+    max-width: 160px;
+  }
+
+  .hud-mark {
+    width: 42px;
+    height: 42px;
+  }
+
+  .gb-dpad {
+    width: 100px;
+    height: 100px;
+  }
+
+  .gb-dpad-x {
+    width: 86px;
+    height: 30px;
+    left: 7px;
+  }
+
+  .gb-dpad-y {
+    height: 86px;
+    width: 30px;
+    top: 7px;
+  }
+
+  .gb-btn {
+    width: 56px;
+    height: 56px;
+    font-size: 1rem;
+  }
+}
