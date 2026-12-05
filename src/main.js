@@ -17,7 +17,7 @@ import {
   rightFromYaw,
   yawFromForward,
 } from './facing.js';
-import { hillHeight, placeName, zoneAt } from './layout.js';
+import { hillHeight, placeName, surfaceY, zoneAt } from './layout.js';
 
 const rootStyle = document.documentElement.style;
 rootStyle.setProperty('--brand-hash-magenta', BRAND.hashMagenta);
@@ -74,7 +74,7 @@ scene.add(fill);
 const world = createWorld(scene, renderer.capabilities.getMaxAnisotropy());
 
 const avatar = createAvatar();
-avatar.position.set(3.2, 0, 4.4);
+avatar.position.set(3.2, surfaceY(3.2, 4.4), 4.4);
 scene.add(avatar);
 
 const carRig = new THREE.Group();
@@ -278,7 +278,7 @@ function useItem(item) {
 function startRest(item) {
   state.mode = 'rest';
   state.rest = item;
-  const ground = hillHeight(item.sit.x, item.sit.z);
+  const ground = surfaceY(item.sit.x, item.sit.z);
   avatar.position.set(item.sit.x, ground + (item.sit.y || 0), item.sit.z);
   avatar.rotation.y = item.sit.yaw;
   ui.setMode('rest');
@@ -293,7 +293,7 @@ function standUp() {
   const x = item?.stand?.x ?? avatar.position.x;
   const z = item?.stand?.z ?? avatar.position.z + 1.2;
   const solved = resolveCircle(x, z, AVATAR_RADIUS, world.solids);
-  avatar.position.set(solved.x, hillHeight(solved.x, solved.z), solved.z);
+  avatar.position.set(solved.x, surfaceY(solved.x, solved.z), solved.z);
   ui.setMode('foot');
 }
 
@@ -317,7 +317,7 @@ function exitCar() {
     AVATAR_RADIUS,
     world.solids,
   );
-  avatar.position.set(solved.x, hillHeight(solved.x, solved.z), solved.z);
+  avatar.position.set(solved.x, surfaceY(solved.x, solved.z), solved.z);
   avatar.visible = true;
   const faceX = carRig.position.x - solved.x;
   const faceZ = carRig.position.z - solved.z;
@@ -442,11 +442,11 @@ function frame() {
       AVATAR_RADIUS,
       world.solids,
     );
-    avatar.position.set(solved.x, hillHeight(solved.x, solved.z), solved.z);
+    avatar.position.set(solved.x, surfaceY(solved.x, solved.z), solved.z);
     updateAvatar(avatar, dt, Math.hypot(vx, vz), false);
     if (press.a && currentItem) useItem(currentItem);
   } else if (state.mode === 'rest') {
-    const ground = hillHeight(avatar.position.x, avatar.position.z);
+    const ground = surfaceY(avatar.position.x, avatar.position.z);
     avatar.position.y = ground + (state.rest?.sit.y || 0);
     updateAvatar(avatar, dt, 0, true);
     if (press.a) standUp();
@@ -564,7 +564,7 @@ if (import.meta.env.DEV) {
       state.rest = null;
       avatar.visible = true;
       const solved = resolveCircle(x, z, AVATAR_RADIUS, world.solids);
-      avatar.position.set(solved.x, hillHeight(solved.x, solved.z), solved.z);
+      avatar.position.set(solved.x, surfaceY(solved.x, solved.z), solved.z);
       ui.closeMenu();
       ui.closeSheet();
       ui.setMode('foot');

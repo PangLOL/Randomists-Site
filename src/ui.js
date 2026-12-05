@@ -11,7 +11,20 @@ const STAT_COLOR = {
 export function createUI() {
   const zonePill = document.getElementById('zone-pill');
   const prompt = document.getElementById('prompt');
-  const hint = document.getElementById('hint');
+  const hintDock = document.getElementById('hint-dock');
+  const hintHelp = document.getElementById('hint-help');
+  const HINT_COLLAPSE_MS = 30000;
+  let hintCollapsed = false;
+
+  function setHintCollapsed(collapsed) {
+    hintCollapsed = collapsed;
+    hintDock.classList.toggle('is-collapsed', collapsed);
+    hintHelp.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    hintHelp.setAttribute('aria-label', collapsed ? 'Show controls' : 'Hide controls');
+  }
+
+  hintHelp.addEventListener('click', () => setHintCollapsed(!hintCollapsed));
+  window.setTimeout(() => setHintCollapsed(true), HINT_COLLAPSE_MS);
   const driveHud = document.getElementById('drive-hud');
   const driveReadout = document.getElementById('drive-readout');
   const menu = document.getElementById('build-menu');
@@ -131,7 +144,7 @@ export function createUI() {
     },
 
     hideHint() {
-      hint.hidden = true;
+      setHintCollapsed(true);
     },
 
     toast(text) {

@@ -55,6 +55,16 @@ export function interiorAt(x, z) {
   return null;
 }
 
+// Visible floor the avatar stands on. Interior planes sit a little above
+// the world mesh; outdoors the mesh itself is the ground.
+export function surfaceY(x, z) {
+  const ground = hillHeight(x, z);
+  const room = interiorAt(x, z);
+  if (room === 'garage') return Math.max(ground, 0.02);
+  if (room === 'lounge') return Math.max(ground, 0.025);
+  return ground;
+}
+
 export function placeName(x, z) {
   const room = interiorAt(x, z);
   if (room === 'garage') return 'Garage';
