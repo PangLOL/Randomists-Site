@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BRAND } from './brand.js';
 import { BUILD_BY_ID, BUILDS, createCoupe, spinWheels } from './car.js';
-import { createAvatar, updateAvatar } from './avatar.js';
+import { AVATAR_FOCUS, AVATAR_FOCUS_INDOOR, createAvatar, updateAvatar } from './avatar.js';
 import { createInput } from './input.js';
 import { createUI } from './ui.js';
 import { createWorld, nearestItem, resolveCircle, stepCircle } from './world.js';
@@ -119,6 +119,7 @@ const cam = {
   dist: 6.4,
   driveDist: DRIVE_DIST,
   fov: FOOT_FOV,
+  focusLift: AVATAR_FOCUS,
   lookYaw: 0,
   lookPitch: 0,
   lookUntil: 0,
@@ -541,12 +542,16 @@ function frame() {
   const oy = offset.y;
   const oz = offset.z;
   let dist = driving ? cam.driveDist : cam.dist;
-  const focusY = actor.y + (driving ? 0.95 : 1.25);
   // The house is only 2.75 m tall and some rooms are under a metre wide.
   // Pull the camera in close there so it stays inside the room.
   const cap = ceilingY(actor.x, actor.z);
   const here = interiorAt(actor.x, actor.z);
   const tightRoom = !driving && cap != null && cap < 3;
+  // Crown aim outdoors. Indoors that aim shoves the camera into a 1.75 m
+  // body under the 2.75 m ceiling, so the look drops to the chest.
+  const focusTarget = driving ? 0.95 : tightRoom ? AVATAR_FOCUS_INDOOR : AVATAR_FOCUS;
+  cam.focusLift = damp(cam.focusLift, focusTarget, driving ? 8 : 4, dt);
+  const focusY = actor.y + cam.focusLift;
   const floor = driving ? 3.8 : tightRoom ? 0.42 : 2.3;
   const sampleStart = tightRoom ? 0.15 : 0.6;
   const sampleStep = tightRoom ? 0.05 : 0.35;

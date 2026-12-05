@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sitOffset } from './avatar.js';
 import {
   ALCOVE,
   CAMERA_CAP,
@@ -979,7 +980,7 @@ export function buildHome(scene, solids) {
         z: living.sofa.z,
         radius: 1.35,
         prompt: 'A · Rest',
-        sit: { x: living.sofa.x, z: living.sofa.z + 0.15, y: 0.16, yaw: 0 },
+        sit: { x: living.sofa.x, z: living.sofa.z + 0.15, y: sitOffset(0.4), yaw: 0 },
         stand: { x: living.sofa.x, z: 1.7 },
       },
       {
@@ -1021,7 +1022,7 @@ export function buildHome(scene, solids) {
         z: bedroom.bed.z,
         radius: 1.4,
         prompt: 'A · Rest',
-        sit: { x: bedroom.bed.x + 0.35, z: bedroom.bed.z, y: 0.2, yaw: Math.PI / 2 },
+        sit: { x: bedroom.bed.x + 0.35, z: bedroom.bed.z, y: sitOffset(0.5), yaw: Math.PI / 2 },
         stand: { x: bedroom.bed.x - 0.15, z: bedroom.bed.z },
       },
     ],

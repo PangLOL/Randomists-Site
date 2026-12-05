@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sitOffset } from './avatar.js';
 import { BRAND } from './brand.js';
 import { BUILDS, createCoupe } from './car.js';
 import { yawFromForward } from './facing.js';
@@ -517,7 +518,7 @@ export function createWorld(scene, anisotropy = 8) {
     radius: 2.5,
     markerY: viewGround + 0.55,
     prompt: 'A · Rest on the hill',
-    sit: { x: view.x, z: view.z, y: 0.28, yaw: viewYaw },
+    sit: { x: view.x, z: view.z, y: sitOffset(0.34), yaw: viewYaw },
     stand: { x: view.x, z: view.z + 2.2 },
   });
   addSign(scene, solids, 8.5, -70, 'STREET', 'video');
@@ -891,7 +892,7 @@ function addPoster(scene) {
   const poster = new THREE.Mesh(
     new THREE.PlaneGeometry(2.4, 1.2),
     new THREE.MeshBasicMaterial({
-      map: makeLabelTexture('THREE BUILDS', 'one gold coupe'),
+      map: makeLabelTexture('THREE BUILDS', 'white street coupe'),
       transparent: true,
     }),
   );
@@ -921,6 +922,7 @@ function addPartKit(scene) {
   scene.add(group);
 
   return function updatePartKit(build) {
+    panel.material.color.set(build.bodyColor || BRAND.figureGold);
     panel.scale.set(1 + build.flare * 1.6, 1, 1);
     spring.scale.y = 0.45 + build.shock;
     tire.scale.set(0.7 + build.tireW * 1.4, 0.45 + build.tireR * 1.3, 0.45 + build.tireR * 1.3);
