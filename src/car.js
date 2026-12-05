@@ -21,7 +21,7 @@ export const BUILDS = [
     // Street visual is the Prelude SiR BB4 mesh. Collision uses the
     // official 1.765 m body width; the mesh mirrors hang past that.
     bodyColor: '#FBFCFD',
-    tireR: 0.285,
+    tireR: 0.3,
     tireW: 0.22,
     wheelX: 1.275,
     axle: 0.7625,

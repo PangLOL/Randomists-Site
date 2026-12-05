@@ -14,15 +14,15 @@ const FROST = '#FBFCFD';
 const FROST_METAL = 0.22;
 const FROST_ROUGH = 0.28;
 
-const PAINT_MATERIAL = 'silver1';
-const CABIN_GLASS = '[Translucent Glass Gray]';
+const PAINT_MATERIALS = new Set(['frost_white', 'silver1']);
+const CABIN_GLASS = new Set(['glass', '[Translucent Glass Gray]']);
 const CORNERS = ['FL', 'FR', 'RL', 'RR'];
 
 // Official body width, not the mirror-to-mirror 1.949 m, so the parked
 // box still fits the garage. Mirrors overhang that box.
 export const STREET_SPEC = {
   id: 'street',
-  tireR: 0.285,
+  tireR: 0.3,
   halfW: 1.765 / 2,
   halfL: 4.44 / 2,
   collide: 1.6,
@@ -92,17 +92,17 @@ function prepareTemplate(scene) {
     node.receiveShadow = true;
     const material = node.material;
     if (!material) return;
-    if (material.name === PAINT_MATERIAL) {
+    if (PAINT_MATERIALS.has(material.name)) {
       material.color.set(FROST);
       material.metalness = FROST_METAL;
       material.roughness = FROST_ROUGH;
-    } else if (material.name === CABIN_GLASS) {
-      // SketchUp left the cabin nearly opaque. Keep the tint, let the
-      // interior read through.
+      material.side = THREE.DoubleSide;
+    } else if (CABIN_GLASS.has(material.name)) {
+      // Keep the repaired tint. Skip depth writes so the cabin shows
+      // through instead of a solid gray shell.
       material.transparent = true;
-      material.opacity = 0.28;
       material.depthWrite = false;
-      material.roughness = 0.06;
+      material.side = THREE.DoubleSide;
     }
   });
   return root;
