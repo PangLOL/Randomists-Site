@@ -1,12 +1,64 @@
-// Touch-first controls. The on-screen pad and A/B buttons are enough to
-// play. Keyboard is an extra for desktop and is never required.
+// The pad and WASD only move. Look is a separate drag. Scroll and pinch
+// zoom the camera, not the page.
 export function createInput() {
+  // Chrome reports a pinch as ctrl+wheel. iOS uses gesture events, and a
+  // second tap on the view double-tap zooms the document. Those are blocked
+  // here. A normal wheel, and a two-finger pinch, are forwarded as camera zoom.
+  const blockGesture = (event) => event.preventDefault();
+  document.addEventListener('gesturestart', blockGesture, { passive: false });
+  document.addEventListener('gesturechange', blockGesture, { passive: false });
+  document.addEventListener('gestureend', blockGesture, { passive: false });
+
   const keys = new Set();
   const joy = { x: 0, y: 0 };
   const held = { a: false, b: false };
   const pressed = { a: false, b: false };
   let lookDx = 0;
+  let lookDy = 0;
+  let zoomDelta = 0;
   let lookId = null;
+  const canvasPointers = new Map();
+  let pinchDistance = 0;
+
+  const canvas = document.getElementById('scene');
+
+  let lastTap = 0;
+  document.addEventListener(
+    'touchend',
+    (event) => {
+      const now = Date.now();
+      const clickable = event.target.closest?.('button, a, .map-card, .sheet-card');
+      if (!clickable && now - lastTap < 320) event.preventDefault();
+      lastTap = now;
+    },
+    { passive: false },
+  );
+  document.addEventListener(
+    'touchmove',
+    (event) => {
+      if (event.touches.length > 1) event.preventDefault();
+    },
+    { passive: false },
+  );
+
+  function overScrollableUI(target) {
+    return Boolean(target?.closest?.('.sheet-card, .map-card'));
+  }
+
+  window.addEventListener(
+    'wheel',
+    (event) => {
+      // Always stop the browser from zooming the page. A ctrl+wheel while
+      // two fingers are already on the view is the touch pinch, which is
+      // measured from the pointers instead.
+      if (event.ctrlKey) event.preventDefault();
+      if (overScrollableUI(event.target)) return;
+      if (event.ctrlKey && canvasPointers.size >= 2) return;
+      event.preventDefault();
+      zoomDelta += event.deltaY * 0.02;
+    },
+    { passive: false },
+  );
 
   window.addEventListener('keydown', (event) => {
     keys.add(event.code);
@@ -92,28 +144,58 @@ export function createInput() {
   bindHold(document.getElementById('btn-a'), 'a');
   bindHold(document.getElementById('btn-b'), 'b');
 
-  const canvas = document.getElementById('scene');
-  let lastX = 0;
+  function rememberPointer(event) {
+    canvasPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  }
+
+  function pinchSpan() {
+    const points = [...canvasPointers.values()];
+    if (points.length < 2) return 0;
+    return Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+  }
+
   canvas.addEventListener('pointerdown', (event) => {
     if (event.target !== canvas) return;
-    lookId = event.pointerId;
-    lastX = event.clientX;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    rememberPointer(event);
+    if (canvasPointers.size === 1) {
+      lookId = event.pointerId;
+    } else {
+      lookId = null;
+      pinchDistance = pinchSpan();
+    }
   });
   canvas.addEventListener(
     'pointermove',
     (event) => {
+      if (!canvasPointers.has(event.pointerId)) return;
+      const previous = canvasPointers.get(event.pointerId);
+      rememberPointer(event);
+      if (canvasPointers.size >= 2) {
+        const span = pinchSpan();
+        if (pinchDistance > 0) zoomDelta += (span - pinchDistance) * 0.085;
+        pinchDistance = span;
+        event.preventDefault();
+        return;
+      }
       if (event.pointerId !== lookId) return;
-      lookDx += event.clientX - lastX;
-      lastX = event.clientX;
+      lookDx += event.clientX - previous.x;
+      lookDy += event.clientY - previous.y;
       event.preventDefault();
     },
     { passive: false },
   );
-  const endLook = (event) => {
+  const endPointer = (event) => {
+    canvasPointers.delete(event.pointerId);
     if (event.pointerId === lookId) lookId = null;
+    if (canvasPointers.size < 2) pinchDistance = 0;
+    if (canvasPointers.size === 1) {
+      const [id] = canvasPointers.keys();
+      lookId = id;
+    }
   };
-  canvas.addEventListener('pointerup', endLook);
-  canvas.addEventListener('pointercancel', endLook);
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
 
   return {
     held,
@@ -141,9 +223,15 @@ export function createInput() {
       return snapshot;
     },
     consumeLook() {
-      const dx = lookDx;
+      const look = { dx: lookDx, dy: lookDy };
       lookDx = 0;
-      return dx;
+      lookDy = 0;
+      return look;
+    },
+    consumeZoom() {
+      const zoom = zoomDelta;
+      zoomDelta = 0;
+      return zoom;
     },
   };
 }
