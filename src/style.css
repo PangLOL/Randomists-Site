@@ -229,19 +229,45 @@ button:focus-visible {
   line-height: 1.35;
 }
 
-.hint {
+.hint-dock {
   position: fixed;
   top: calc(max(12px, env(safe-area-inset-top)) + 132px);
   left: max(12px, env(safe-area-inset-left));
-  z-index: 10;
-  max-width: min(280px, 72vw);
+  z-index: 12;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: min(320px, calc(100vw - 24px));
+  pointer-events: none;
+}
+
+.hint {
   margin: 0;
   padding: 8px 10px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.92);
   font-size: 14px;
   line-height: 1.35;
-  pointer-events: none;
+}
+
+.hint-dock.is-collapsed .hint {
+  display: none;
+}
+
+.hint-help {
+  pointer-events: auto;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 2px solid #111;
+  border-radius: 12px;
+  background: transparent;
+  color: #111;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: none;
 }
 
 .prompt {
@@ -317,8 +343,8 @@ button:focus-visible {
 
 body[data-mode="menu"] .gb-controls,
 body[data-mode="inspect"] .gb-controls,
-body[data-mode="menu"] .hint,
-body[data-mode="inspect"] .hint {
+body[data-mode="menu"] .hint-dock,
+body[data-mode="inspect"] .hint-dock {
   visibility: hidden;
 }
 

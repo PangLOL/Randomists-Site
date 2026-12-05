@@ -30,7 +30,11 @@ export function createAvatar() {
     return mesh;
   }
 
-  const hip = 0.86;
+  // The leg mesh hangs `length` below its pivot. The pivot has to sit at
+  // that length so the soles land on y=0. A hip of 0.86 left a 0.42 m gap
+  // under the feet, which read as hovering above the shadow.
+  const legLength = 0.42;
+  const hip = legLength + 0.02;
   part(new THREE.CylinderGeometry(0.2, 0.22, 0.48, 12), suit, 0, hip + 0.18, 0);
   part(new THREE.BoxGeometry(0.36, 0.08, 0.24), gold, 0, hip + 0.02, 0);
   part(new THREE.SphereGeometry(0.16, 16, 12), paper, 0, hip + 0.62, 0);
@@ -47,8 +51,8 @@ export function createAvatar() {
     return pivot;
   }
 
-  const leftLeg = limb(-0.1, hip - 0.02, 0.42, 0.12);
-  const rightLeg = limb(0.1, hip - 0.02, 0.42, 0.12);
+  const leftLeg = limb(-0.1, hip - 0.02, legLength, 0.12);
+  const rightLeg = limb(0.1, hip - 0.02, legLength, 0.12);
   const leftArm = limb(-0.3, hip + 0.36, 0.38, 0.1);
   const rightArm = limb(0.3, hip + 0.36, 0.38, 0.1);
 
