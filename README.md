@@ -1,6 +1,6 @@
 # Randomists
 
-A local Three.js prototype of the Randomists open-world portfolio: a small showroom scene with a placeholder GT coupe you can orbit with the mouse.
+A playable Three.js slice of the Randomists open-world portfolio. You start on foot in the garage, in third person, and can walk into the lounge or out onto the map.
 
 ## Run locally
 
@@ -8,25 +8,28 @@ A local Three.js prototype of the Randomists open-world portfolio: a small showr
 npm install && npm run dev
 ```
 
-Then open the URL Vite prints (usually http://localhost:5173).
+Then open the URL Vite prints (usually http://localhost:5173). On a phone, use the same URL on your local network.
 
-## What you are looking at
+## How to play
 
-- A saturated Dreamcast VMU / BIOS-inspired sky, a ground plane, and a simple GT-coupe stand-in built from boxes and cylinders.
-- Drag with the mouse (or drag on a touch screen) to orbit the car.
-- The wordmark and logo mark sit in the HUD in the top-left corner.
+The on-screen pad, A, and B are enough. A keyboard is optional, not required.
 
-This is not a finished world and it is not a shipped game. It is a starting scaffold for the portfolio site.
+- Pad: walk, or steer and feed throttle in the car. Drag the view to look.
+- A: use whatever you walked up to. In the car, A also accelerates.
+- B: sprint on foot, brake in the car.
+- Exit: leave the car anywhere and keep walking.
+
+Walk up to the bench (or the lounge table) and open **Pre-battle**. Pick a build — street, rally, or time attack — and equip it. The coupe swaps body panels, suspension, tires, aero, and engine hardware, and the stat bars update before you drive. Then walk up to the car and enter it.
+
+The lounge is the room east of the garage. Rest on the sofa, look at the three builds on their plinths, or open the same menu from the table.
+
+Outside, the square map matches the layout reference: garage and lounge in the center, city streets to the north (video), elevated hills to the southwest (gadgets), and a flat Suzuka-style circuit of about 1.5 km to the southeast (games). It is not a Nürburgring layout. Dark walls bound the square.
 
 ## Where to change colors and logos
 
-Edit the block labeled **BRAND COLORS AND LOGO ASSETS — edit these.** at the top of `src/main.js`. Matching CSS variables live at the top of `src/style.css`. Logo files are in `public/assets/`.
+Edit **BRAND COLORS AND LOGO ASSETS** in `src/brand.js`. Matching CSS variables live at the top of `src/style.css`. Logo files are in `public/assets/`.
 
 The photo in `public/assets/reference/dreamcast-vmu-menu.jpg` is an aesthetic reference only. Do not use it as the site logo.
-
-## On-screen controls
-
-The Game Boy-style D-pad, A, and B in the corners are a visual stub only. They are laid out and styled, but they are not connected to driving or the camera.
 
 ## Build
 
@@ -34,4 +37,4 @@ The Game Boy-style D-pad, A, and B in the corners are a visual stub only. They a
 npm run build
 ```
 
-The static output goes to `dist/`, ready for a later host such as Cloudflare Pages. This project does not deploy anything on its own.
+The static output goes to `dist/`. This project does not deploy anything on its own.

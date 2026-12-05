@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Local Three.js prototype of the Randomists open-world portfolio showroom.",
+  "description": "Playable Three.js slice of the Randomists open-world portfolio.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
