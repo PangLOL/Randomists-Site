@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { sitOffset } from './avatar.js';
 import { BRAND } from './brand.js';
 import { BUILDS, createCoupe } from './car.js';
+import { STREET_NOSE_YAW } from './prelude.js';
 import { yawFromForward } from './facing.js';
 import { buildHome } from './home.js';
 import {
@@ -454,7 +455,10 @@ export function createWorld(scene, anisotropy = 8) {
     radius: 1.4,
     prompt: 'A · About',
     title: 'About',
-    paragraphs: ['Randomists. The garage is home base for the three builds. The garden door leads into the house.'],
+    paragraphs: [
+      'Randomists. The garage is home base for the three builds. The garden door leads into the house.',
+      'Prelude model based on “Honda Prelude SiR BB4” by DoNNy ST*R (3D Warehouse). Honda marks belong to their owners.',
+    ],
   });
   addItem({
     id: 'contact',
@@ -892,7 +896,7 @@ function addPoster(scene) {
   const poster = new THREE.Mesh(
     new THREE.PlaneGeometry(2.4, 1.2),
     new THREE.MeshBasicMaterial({
-      map: makeLabelTexture('THREE BUILDS', 'white street coupe'),
+      map: makeLabelTexture('THREE BUILDS', 'frost white Prelude'),
       transparent: true,
     }),
   );
@@ -964,8 +968,9 @@ function addLounge(scene, solids) {
     addBox(scene, solids, [1.45, 0.55, 1.45], [x, 0.275, PLINTH_Z - 0.9], cream, true);
     addBox(scene, null, [1.5, 0.05, 1.5], [x, 0.57, PLINTH_Z - 0.9], gold, false);
     const mini = createCoupe(build);
+    mini.userData.castShadow = false;
     mini.scale.setScalar(0.26);
-    mini.rotation.y = -Math.PI / 2;
+    mini.rotation.y = build.id === 'street' ? STREET_NOSE_YAW : -Math.PI / 2;
     mini.position.set(x, 0.6, PLINTH_Z - 0.9);
     mini.traverse((node) => {
       node.castShadow = false;

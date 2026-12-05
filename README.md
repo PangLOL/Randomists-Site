@@ -42,3 +42,7 @@ npm run build
 ```
 
 The static output goes to `dist/`. This project does not deploy anything on its own.
+
+## Credits
+
+Prelude model based on “Honda Prelude SiR BB4” by DoNNy ST*R (3D Warehouse). Honda marks belong to their owners.

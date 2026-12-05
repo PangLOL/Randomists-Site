@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BRAND } from './brand.js';
+import { createStreetSlot } from './prelude.js';
 
 // Three builds of the same placeholder coupe. Selecting one swaps body
 // panels, suspension, tires, aero, and the engine hardware, and the
@@ -8,37 +9,26 @@ export const BUILDS = [
   {
     id: 'street',
     name: 'Street',
-    tag: 'Stock white coupe',
+    tag: 'Frost white Prelude',
     parts: {
-      body: 'GT street panels',
+      body: 'Prelude SiR shell',
       suspension: 'Sport springs',
       tires: 'Road radials',
-      aero: 'Lip spoiler',
+      aero: 'Stock spoiler',
       engine: 'Street tune',
     },
     stats: { power: 62, grip: 70, aero: 35, ride: 42, offroad: 22 },
-    // 1991–1996 Prelude body (E-BB4 and the rest of that shell). Honda
-    // type approval, shared by every trim: 4.440 × 1.765 × 1.290 m,
-    // wheelbase 2.550, front track 1.525, rear track 1.515, minimum
-    // ground clearance 0.145. The mesh stays the stylized coupe.
-    bodyColor: '#f7f7f5',
-    tireR: 0.305,
+    // Street visual is the Prelude SiR BB4 mesh. Collision uses the
+    // official 1.765 m body width; the mesh mirrors hang past that.
+    bodyColor: '#FBFCFD',
+    tireR: 0.285,
     tireW: 0.22,
     wheelX: 1.275,
     axle: 0.7625,
     bodyY: 0.58,
     halfW: 0.8825,
     halfL: 2.22,
-    collide: 1.54,
-    fit: {
-      length: 4.44,
-      width: 1.765,
-      height: 1.29,
-      clearance: 0.145,
-      wheelbase: 2.55,
-      trackFront: 1.525,
-      trackRear: 1.515,
-    },
+    collide: 1.6,
     tireRough: 0.9,
     flare: 0,
     wing: 'lip',
@@ -182,6 +172,7 @@ function makeMaterials(build) {
 }
 
 export function createCoupe(build) {
+  if (build.id === 'street') return createStreetSlot();
   const group = new THREE.Group();
   group.name = `coupe-${build.id}`;
   const mat = makeMaterials(build);
@@ -198,8 +189,7 @@ export function createCoupe(build) {
   const y = build.bodyY;
   const flare = build.flare;
 
-  // Same coupe shell on every build. Panels, stance, and hardware change.
-  // The street car is fitted to Prelude proportions after this shell.
+  // Rally and time attack keep this stylized shell. The street car does not.
   add(new THREE.BoxGeometry(4.1, 0.55, 1.85 + flare), mat.body, 0, y, 0);
   add(new THREE.BoxGeometry(0.7, 0.38, 1.65 + flare * 0.6), mat.body, 2.2, y - 0.08, 0);
   add(new THREE.BoxGeometry(0.55, 0.42, 1.75 + flare), mat.body, -2.1, y - 0.03, 0);
@@ -304,85 +294,23 @@ export function createCoupe(build) {
   }
 
   group.userData.wheels = wheels;
-  if (build.fit) fitCoupe(group, build);
-  const fitted = build.fit ? bodyBounds(group) : null;
   group.userData.spec = {
     id: build.id,
     tireR: build.tireR,
-    halfW: fitted ? Math.max(Math.abs(fitted.min.z), Math.abs(fitted.max.z)) : build.halfW,
-    halfL: fitted ? Math.max(Math.abs(fitted.min.x), Math.abs(fitted.max.x)) : build.halfL,
+    halfW: build.halfW,
+    halfL: build.halfL,
     collide: build.collide,
+    spinAxis: 'z',
   };
   return group;
-}
-
-function bodyBounds(group) {
-  const box = new THREE.Box3();
-  group.updateMatrixWorld(true);
-  for (const child of group.children) {
-    if (!child.isMesh || child.userData.role === 'shock') continue;
-    box.expandByObject(child);
-  }
-  return box;
-}
-
-// Scale the shell (not the wheels) onto a real length, width, height, and
-// ground clearance, then park the axles on the given wheelbase and tracks.
-// Overhangs keep the shell's front/rear split. Rally and time attack skip this.
-function fitCoupe(group, build) {
-  const fit = build.fit;
-  const wheels = group.userData.wheels;
-  const before = bodyBounds(group);
-  const size = before.getSize(new THREE.Vector3());
-  const sx = fit.length / size.x;
-  const sy = (fit.height - fit.clearance) / (before.max.y - before.min.y);
-  const sz = fit.width / size.z;
-  const lift = fit.clearance - before.min.y * sy;
-  const frontWheelX = Math.max(...wheels.map((wheel) => wheel.position.x));
-  const rearWheelX = Math.min(...wheels.map((wheel) => wheel.position.x));
-  const frontOverhang = before.max.x - frontWheelX;
-  const rearOverhang = rearWheelX - before.min.x;
-  const overhang = fit.length - fit.wheelbase;
-  const frontShare = frontOverhang / (frontOverhang + rearOverhang);
-  const frontAxle = fit.length / 2 - overhang * frontShare;
-  const rearAxle = -fit.length / 2 + overhang * (1 - frontShare);
-
-  for (const child of group.children) {
-    if (!child.isMesh || child.userData.role === 'shock') continue;
-    child.position.x *= sx;
-    child.position.y = child.position.y * sy + lift;
-    child.position.z *= sz;
-    child.scale.set(sx, sy, sz);
-  }
-
-  const fitted = bodyBounds(group);
-  const shiftX = -((fitted.min.x + fitted.max.x) / 2);
-  for (const child of group.children) {
-    if (!child.isMesh || child.userData.role === 'shock') continue;
-    child.position.x += shiftX;
-  }
-
-  for (const wheel of wheels) {
-    const front = wheel.position.x >= 0;
-    wheel.position.x = front ? frontAxle : rearAxle;
-    const track = front ? fit.trackFront : fit.trackRear;
-    wheel.position.z = Math.sign(wheel.position.z || 1) * (track / 2);
-    wheel.position.y = build.tireR;
-  }
-
-  for (const child of group.children) {
-    if (child.userData.role !== 'shock') continue;
-    const wheel = child.userData.wheel;
-    const length = child.geometry.parameters.height;
-    child.position.set(wheel.position.x, build.tireR + length / 2, wheel.position.z * 0.72);
-  }
 }
 
 export function spinWheels(group, distance) {
   const spec = group.userData.spec;
   if (!spec) return;
   const spin = distance / spec.tireR;
+  const axis = spec.spinAxis || 'z';
   for (const wheel of group.userData.wheels) {
-    wheel.rotation.z = spin;
+    wheel.rotation[axis] = spin;
   }
 }

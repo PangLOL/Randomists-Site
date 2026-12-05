@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BRAND } from './brand.js';
 import { BUILD_BY_ID, BUILDS, createCoupe, spinWheels } from './car.js';
+import { loadStreetPrelude, STREET_NOSE_YAW } from './prelude.js';
 import { AVATAR_FOCUS, AVATAR_FOCUS_INDOOR, createAvatar, updateAvatar } from './avatar.js';
 import { createInput } from './input.js';
 import { createUI } from './ui.js';
@@ -92,11 +93,12 @@ scene.add(carRig);
 const cars = {};
 for (const build of BUILDS) {
   const group = createCoupe(build);
-  group.rotation.y = COUPE_NOSE_YAW;
+  group.rotation.y = build.id === 'street' ? STREET_NOSE_YAW : COUPE_NOSE_YAW;
   group.visible = build.id === 'street';
   carRig.add(group);
   cars[build.id] = group;
 }
+loadStreetPrelude();
 
 const state = {
   mode: 'foot',
