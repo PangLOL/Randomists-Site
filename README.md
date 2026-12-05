@@ -19,9 +19,9 @@ The on-screen pad, A, and B are enough. A keyboard is optional, not required.
 - B: sprint on foot, brake in the car.
 - Exit: leave the car anywhere and keep walking.
 
-Walk up to the bench (or the lounge table) and open **Pre-battle**. Pick a build — street, rally, monster truck, or time attack — and equip it. The coupe swaps body panels, suspension, tires, aero, and engine hardware, and the stat bars update before you drive. Then walk up to the car and enter it.
+Walk up to the bench (or the lounge table) and open **Pre-battle**. Pick a build — street, rally, or time attack — and equip it. The coupe swaps body panels, suspension, tires, aero, and engine hardware, and the stat bars update before you drive. Then walk up to the car and enter it.
 
-The lounge is the room east of the garage. Rest on the sofa, look at the four builds on their plinths, or open the same menu from the table.
+The lounge is the room east of the garage. Rest on the sofa, look at the three builds on their plinths, or open the same menu from the table.
 
 Outside, the square map matches the layout reference: garage and lounge in the center, city streets to the north (video), elevated hills to the southwest (gadgets), and a flat Suzuka-style circuit of about 1.5 km to the southeast (games). It is not a Nürburgring layout. Dark walls bound the square.
 

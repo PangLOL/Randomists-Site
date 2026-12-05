@@ -15,6 +15,7 @@ import {
 
 const PITCH = 48;
 const ROAD = 7;
+const PLINTH_X = [12.3, 15.05, 17.8];
 
 function distToPeriod(value) {
   const wrapped = ((value % PITCH) + PITCH) % PITCH;
@@ -301,8 +302,8 @@ export function createWorld(scene, anisotropy = 8) {
     z: 6.7,
     radius: 1.8,
     prompt: 'A · Read the wall',
-    title: 'One coupe, four builds',
-    paragraphs: ['Monster truck, rally, street, and time attack. Body, suspension, tires, aero, and the engine tune all swap together.'],
+    title: 'One coupe, three builds',
+    paragraphs: ['Rally, street, and time attack. Body, suspension, tires, aero, and the engine tune all swap together.'],
   });
   addItem({
     id: 'sofa',
@@ -323,13 +324,12 @@ export function createWorld(scene, anisotropy = 8) {
     prompt: 'A · Open pre-battle',
   });
 
-  const plinthX = [11.15, 13.5, 15.85, 18.2];
   BUILDS.forEach((build, index) => {
     addItem({
       id: `plinth-${build.id}`,
       kind: 'build',
       buildId: build.id,
-      x: plinthX[index],
+      x: PLINTH_X[index],
       z: -3.15,
       radius: 1.45,
       prompt: `A · View ${build.name}`,
@@ -344,7 +344,7 @@ export function createWorld(scene, anisotropy = 8) {
     radius: 1.5,
     prompt: 'A · About',
     title: 'About',
-    paragraphs: ['Randomists. This lounge is home base: rest, look at the four builds, then take the coupe outside.'],
+    paragraphs: ['Randomists. This lounge is home base: rest, look at the three builds, then take the coupe outside.'],
   });
   addItem({
     id: 'contact',
@@ -387,7 +387,7 @@ export function createWorld(scene, anisotropy = 8) {
     markerY: 0.45,
     prompt: 'A · Off-road',
     title: '4×4 / Off-road',
-    paragraphs: ['Gadgets portfolio. The hills west of home are the off-road zone. The monster truck likes them.'],
+    paragraphs: ['Gadgets portfolio. The hills west of home are the off-road zone.'],
   });
   const view = { x: -108, z: 128 };
   const viewYaw = yawFromForward(-view.x, -view.z);
@@ -788,7 +788,7 @@ function addPoster(scene) {
   const poster = new THREE.Mesh(
     new THREE.PlaneGeometry(2.4, 1.2),
     new THREE.MeshBasicMaterial({
-      map: makeLabelTexture('FOUR BUILDS', 'one gold coupe'),
+      map: makeLabelTexture('THREE BUILDS', 'one gold coupe'),
       transparent: true,
     }),
   );
@@ -821,12 +821,12 @@ function addPartKit(scene) {
     panel.scale.set(1 + build.flare * 1.6, 1, 1);
     spring.scale.y = 0.45 + build.shock;
     tire.scale.set(0.7 + build.tireW * 1.4, 0.45 + build.tireR * 1.3, 0.45 + build.tireR * 1.3);
-    aero.visible = build.wing !== 'none' || build.lightbar;
-    aero.scale.set(build.wing === 'gt' ? 1.4 : 0.8, build.lightbar ? 0.45 : 1, 1);
+    aero.visible = true;
+    aero.scale.set(build.wing === 'gt' ? 1.4 : 0.8, 1, 1);
     aero.material = build.accent
       ? aero.userData.accent || (aero.userData.accent = pink)
       : pink;
-    engine.scale.set(1, build.blower || build.vents || build.snorkel ? 1.35 : 0.7, 1);
+    engine.scale.set(1, build.blower || build.vents ? 1.35 : 0.7, 1);
   };
 }
 
@@ -840,7 +840,7 @@ function addLounge(scene, solids) {
   const ink = new THREE.MeshStandardMaterial({ color: '#242424', roughness: 0.6 });
   const wood = new THREE.MeshStandardMaterial({ color: '#8d6844', roughness: 0.65 });
 
-  // Sofa against the south side, facing the four builds.
+  // Sofa against the south side, facing the three builds.
   addBox(scene, solids, [2.6, 0.32, 0.9], [14.8, 0.28, 3.45], cream, true);
   addBox(scene, null, [2.6, 0.7, 0.22], [14.8, 0.7, 3.82], cream, false);
   addBox(scene, null, [0.22, 0.42, 0.9], [13.55, 0.4, 3.45], gold, false);
@@ -863,9 +863,8 @@ function addLounge(scene, solids) {
   card.position.set(14.8, 0.39, 0.85);
   scene.add(card);
 
-  const plinthX = [11.15, 13.5, 15.85, 18.2];
   BUILDS.forEach((build, index) => {
-    const x = plinthX[index];
+    const x = PLINTH_X[index];
     addBox(scene, solids, [1.45, 0.55, 1.45], [x, 0.275, -4.05], cream, true);
     addBox(scene, null, [1.5, 0.05, 1.5], [x, 0.57, -4.05], gold, false);
     const mini = createCoupe(build);

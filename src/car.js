@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BRAND } from './brand.js';
 
-// Four builds of the same placeholder coupe. Selecting one swaps body
+// Three builds of the same placeholder coupe. Selecting one swaps body
 // panels, suspension, tires, aero, and the engine hardware, and the
 // pre-battle menu shows the matching stat bars.
 export const BUILDS = [
@@ -29,13 +29,11 @@ export const BUILDS = [
     flare: 0,
     wing: 'lip',
     scoop: false,
-    snorkel: false,
     blower: false,
     vents: false,
     splitter: 0,
     skirts: false,
     diffuser: false,
-    lightbar: false,
     shock: 0.16,
     accent: null,
   },
@@ -63,49 +61,13 @@ export const BUILDS = [
     flare: 0.18,
     wing: 'lip',
     scoop: true,
-    snorkel: false,
     blower: true,
     vents: false,
     splitter: 0,
     skirts: false,
     diffuser: false,
-    lightbar: false,
     shock: 0.42,
     accent: BRAND.bangGreen,
-  },
-  {
-    id: 'monster',
-    name: 'Monster',
-    tag: '4×4 lift and mud tires',
-    parts: {
-      body: 'Lifted 4×4 panels',
-      suspension: 'Solid-axle lift',
-      tires: 'Mud terrains',
-      aero: 'Light bar',
-      engine: 'Low-end torque map',
-    },
-    stats: { power: 76, grip: 46, aero: 12, ride: 96, offroad: 95 },
-    tireR: 0.78,
-    tireW: 0.5,
-    wheelX: 1.46,
-    axle: 1.38,
-    bodyY: 1.38,
-    halfW: 2.05,
-    halfL: 2.6,
-    collide: 2.2,
-    tireRough: 1,
-    flare: 0.42,
-    wing: 'none',
-    scoop: false,
-    snorkel: true,
-    blower: true,
-    vents: false,
-    splitter: 0,
-    skirts: false,
-    diffuser: false,
-    lightbar: true,
-    shock: 0.85,
-    accent: BRAND.wordmarkBlack,
   },
   {
     id: 'timeattack',
@@ -131,13 +93,11 @@ export const BUILDS = [
     flare: 0.22,
     wing: 'gt',
     scoop: false,
-    snorkel: false,
     blower: false,
     vents: true,
     splitter: 0.48,
     skirts: true,
     diffuser: true,
-    lightbar: false,
     shock: 0.12,
     accent: BRAND.questionPink,
   },
@@ -245,14 +205,14 @@ export function createCoupe(build) {
     for (const side of [1, -1]) {
       add(
         new THREE.BoxGeometry(1.35, 0.28, 0.22 + flare),
-        build.id === 'monster' ? mat.trim : mat.body,
+        mat.body,
         1.15,
         y - 0.02,
         side * (0.95 + flare * 0.35),
       );
       add(
         new THREE.BoxGeometry(1.15, 0.28, 0.22 + flare),
-        build.id === 'monster' ? mat.trim : mat.body,
+        mat.body,
         -1.25,
         y - 0.02,
         side * (0.95 + flare * 0.35),
@@ -288,16 +248,6 @@ export function createCoupe(build) {
     add(new THREE.BoxGeometry(0.35, 0.06, 0.16), mat.trim, 1.05, y + 0.3, 0.28);
     add(new THREE.BoxGeometry(0.35, 0.06, 0.16), mat.trim, 1.05, y + 0.3, -0.28);
   }
-  if (build.snorkel) {
-    add(new THREE.CylinderGeometry(0.06, 0.06, 0.9, 10), mat.trim, 0.15, y + 0.7, -0.72);
-    add(new THREE.BoxGeometry(0.28, 0.1, 0.16), mat.trim, 0.15, y + 1.12, -0.72);
-  }
-  if (build.lightbar) {
-    add(new THREE.BoxGeometry(0.16, 0.1, 1.3), mat.trim, -0.35, y + 0.92, 0);
-    add(new THREE.BoxGeometry(0.1, 0.08, 0.22), mat.light, -0.35, y + 0.98, 0.4);
-    add(new THREE.BoxGeometry(0.1, 0.08, 0.22), mat.light, -0.35, y + 0.98, -0.4);
-  }
-
   const wheels = [];
   const tireGeo = new THREE.CylinderGeometry(build.tireR, build.tireR, build.tireW, 20);
   const rimGeo = new THREE.CylinderGeometry(build.tireR * 0.58, build.tireR * 0.58, build.tireW + 0.02, 16);
