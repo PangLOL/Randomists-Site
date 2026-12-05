@@ -5,10 +5,11 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BRAND } from './brand.js';
 import { BUILD_BY_ID, BUILDS, createCoupe, spinWheels } from './car.js';
-import { createAvatar, updateAvatar } from './avatar.js';
+import { loadStreetPrelude, STREET_NOSE_YAW } from './prelude.js';
+import { AVATAR_FOCUS, AVATAR_FOCUS_INDOOR, createAvatar, updateAvatar } from './avatar.js';
 import { createInput } from './input.js';
 import { createUI } from './ui.js';
-import { createWorld, nearestItem, resolveCircle } from './world.js';
+import { createWorld, nearestItem, resolveCircle, stepCircle } from './world.js';
 import {
   cameraOffset,
   COUPE_NOSE_YAW,
@@ -17,7 +18,7 @@ import {
   rightFromYaw,
   yawFromForward,
 } from './facing.js';
-import { hillHeight, placeName, surfaceY, zoneAt } from './layout.js';
+import { ceilingY, hillHeight, interiorAt, placeName, surfaceY, zoneAt } from './layout.js';
 
 const rootStyle = document.documentElement.style;
 rootStyle.setProperty('--brand-hash-magenta', BRAND.hashMagenta);
@@ -52,7 +53,13 @@ const scene = new THREE.Scene();
 scene.background = makeSkyTexture();
 scene.fog = new THREE.Fog(new THREE.Color(BRAND.skyHorizon), 55, 700);
 
-const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1400);
+const FOOT_FOV = 50;
+const DRIVE_FOV = 64;
+const DRIVE_FOV_SPEED = 8;
+const DRIVE_PITCH = 0.56;
+const DRIVE_DIST = 5.5;
+
+const camera = new THREE.PerspectiveCamera(FOOT_FOV, window.innerWidth / window.innerHeight, 0.1, 1400);
 
 const hemi = new THREE.HemisphereLight(BRAND.skyTop, '#c9b07a', 0.7);
 scene.add(hemi);
@@ -86,11 +93,12 @@ scene.add(carRig);
 const cars = {};
 for (const build of BUILDS) {
   const group = createCoupe(build);
-  group.rotation.y = COUPE_NOSE_YAW;
+  group.rotation.y = build.id === 'street' ? STREET_NOSE_YAW : COUPE_NOSE_YAW;
   group.visible = build.id === 'street';
   carRig.add(group);
   cars[build.id] = group;
 }
+loadStreetPrelude();
 
 const state = {
   mode: 'foot',
@@ -111,6 +119,9 @@ const cam = {
   yaw: avatar.rotation.y,
   pitch: 0.42,
   dist: 6.4,
+  driveDist: DRIVE_DIST,
+  fov: FOOT_FOV,
+  focusLift: AVATAR_FOCUS,
   lookYaw: 0,
   lookPitch: 0,
   lookUntil: 0,
@@ -134,7 +145,9 @@ composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 composer.setPixelRatio(renderer.getPixelRatio());
 
-const AVATAR_RADIUS = 0.36;
+// Narrow rooms in the house are under a metre wide. 0.28 m still
+// clears the avatar's body and fits the toilet and the bedroom passage.
+const AVATAR_RADIUS = 0.28;
 let currentItem = null;
 const clock = new THREE.Clock();
 
@@ -416,8 +429,11 @@ function frame() {
   }
   const zoom = input.consumeZoom();
   if (!uiLocked && zoom) {
-    const range = state.mode === 'drive' ? { min: 3.8, max: 40 } : { min: 2.3, max: 34 };
-    cam.dist = Math.max(range.min, Math.min(range.max, cam.dist + zoom));
+    if (state.mode === 'drive') {
+      cam.driveDist = Math.max(3.8, Math.min(40, cam.driveDist + zoom));
+    } else {
+      cam.dist = Math.max(2.3, Math.min(34, cam.dist + zoom));
+    }
   }
 
   syncCarSolid();
@@ -436,9 +452,11 @@ function frame() {
     const vz = (fz * axis.y + rz * axis.x) * speed;
     moving = Math.hypot(vx, vz) > 0.2;
     if (moving) avatar.rotation.y = yawFromForward(vx, vz);
-    const solved = resolveCircle(
-      avatar.position.x + vx * dt,
-      avatar.position.z + vz * dt,
+    const solved = stepCircle(
+      avatar.position.x,
+      avatar.position.z,
+      vx * dt,
+      vz * dt,
       AVATAR_RADIUS,
       world.solids,
     );
@@ -466,7 +484,10 @@ function frame() {
     }
     const grip = build.stats.grip / 100;
     const steerScale = 0.35 + 0.65 * Math.min(1, Math.abs(state.speed) / 6);
-    state.driveYaw += axis.x * (1.1 + grip) * steerScale * dt * Math.sign(state.speed || 1);
+    // +yaw swings the nose toward −X (a left turn when facing −Z). Right on
+    // the pad is +axis.x, so the car subtracts that from yaw. Sign of speed
+    // keeps the same swap while reversing.
+    state.driveYaw -= axis.x * (1.1 + grip) * steerScale * dt * Math.sign(state.speed || 1);
     const slide = Math.abs(axis.x) * (1 - grip) * Math.min(1, Math.abs(state.speed) / 14);
     state.speed *= 1 - slide * dt * 1.5;
     const forward = forwardFromYaw(state.driveYaw);
@@ -474,7 +495,15 @@ function frame() {
     const fz = forward.z;
     const desiredX = carRig.position.x + fx * state.speed * dt;
     const desiredZ = carRig.position.z + fz * state.speed * dt;
-    const solved = resolveCircle(desiredX, desiredZ, build.collide, world.solids);
+    const solved = stepCircle(
+      carRig.position.x,
+      carRig.position.z,
+      fx * state.speed * dt,
+      fz * state.speed * dt,
+      build.collide,
+      world.solids,
+      0.35,
+    );
     if (Math.hypot(solved.x - desiredX, solved.z - desiredZ) > 0.04) state.speed *= 0.35;
     const ahead = hillHeight(solved.x + fx, solved.z + fz);
     const behind = hillHeight(solved.x - fx, solved.z - fz);
@@ -505,20 +534,44 @@ function frame() {
   ui.setZone(placeName(actor.x, actor.z));
 
   const driving = state.mode === 'drive';
-  const range = driving ? { min: 3.8, max: 40 } : { min: 2.3, max: 34 };
-  cam.dist = Math.max(range.min, Math.min(range.max, cam.dist));
+  const pace = Math.min(1, Math.abs(state.speed) / 32);
+  if (driving) cam.driveDist = Math.max(3.8, Math.min(40, cam.driveDist));
+  else cam.dist = Math.max(2.3, Math.min(34, cam.dist));
   const viewYaw = driving ? state.driveYaw + cam.lookYaw : cam.yaw;
-  const pitch = driving ? 0.48 + cam.lookPitch : cam.pitch;
+  const pitch = driving ? DRIVE_PITCH + cam.lookPitch : cam.pitch;
   const offset = cameraOffset(viewYaw, pitch, 1);
   const ox = offset.x;
   const oy = offset.y;
   const oz = offset.z;
-  let dist = cam.dist;
-  const focusY = actor.y + (driving ? 0.95 : 1.25);
-  const floor = driving ? 3.8 : 2.3;
-  for (let sample = 0.6; sample < dist; sample += 0.35) {
-    if (world.cameraBlocked(actor.x + ox * sample, focusY + oy * sample, actor.z + oz * sample)) {
-      dist = Math.max(floor, sample - 0.2);
+  let dist = driving ? cam.driveDist : cam.dist;
+  // The house is only 2.75 m tall and some rooms are under a metre wide.
+  // Pull the camera in close there so it stays inside the room.
+  const cap = ceilingY(actor.x, actor.z);
+  const here = interiorAt(actor.x, actor.z);
+  const tightRoom = !driving && cap != null && cap < 3;
+  // Crown aim outdoors. Indoors that aim shoves the camera into a 1.75 m
+  // body under the 2.75 m ceiling, so the look drops to the chest.
+  const focusTarget = driving ? 0.95 : tightRoom ? AVATAR_FOCUS_INDOOR : AVATAR_FOCUS;
+  cam.focusLift = damp(cam.focusLift, focusTarget, driving ? 8 : 4, dt);
+  const focusY = actor.y + cam.focusLift;
+  const floor = driving ? 3.8 : tightRoom ? 0.42 : 2.3;
+  const sampleStart = tightRoom ? 0.15 : 0.6;
+  const sampleStep = tightRoom ? 0.05 : 0.35;
+  const targetFov = driving ? DRIVE_FOV + DRIVE_FOV_SPEED * pace : FOOT_FOV;
+  cam.fov = driving ? damp(cam.fov, targetFov, 5, dt) : FOOT_FOV;
+  if (Math.abs(camera.fov - cam.fov) > 0.02) {
+    camera.fov = cam.fov;
+    camera.updateProjectionMatrix();
+  }
+  for (let sample = sampleStart; sample < dist; sample += sampleStep) {
+    const sx = actor.x + ox * sample;
+    const sy = focusY + oy * sample;
+    const sz = actor.z + oz * sample;
+    // Stay in the room. A far camera was leaving through doorways and
+    // sitting in the ceiling of the next room.
+    const leftRoom = tightRoom && interiorAt(sx, sz) !== here;
+    if (leftRoom || world.cameraBlocked(sx, sy, sz)) {
+      dist = Math.max(floor, sample - 0.08);
       break;
     }
   }
@@ -557,6 +610,7 @@ if (import.meta.env.DEV) {
   window.__rw = {
     state,
     avatar,
+    camera,
     carRig,
     world,
     teleport(x, z) {
@@ -577,6 +631,12 @@ if (import.meta.env.DEV) {
     },
     get dist() {
       return cam.dist;
+    },
+    get driveDist() {
+      return cam.driveDist;
+    },
+    get fov() {
+      return camera.fov;
     },
     show(id) {
       showBuild(id);

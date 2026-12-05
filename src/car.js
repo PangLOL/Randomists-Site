@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BRAND } from './brand.js';
+import { createStreetSlot } from './prelude.js';
 
 // Three builds of the same placeholder coupe. Selecting one swaps body
 // panels, suspension, tires, aero, and the engine hardware, and the
@@ -8,23 +9,26 @@ export const BUILDS = [
   {
     id: 'street',
     name: 'Street',
-    tag: 'Stock gold coupe',
+    tag: 'Frost white Prelude',
     parts: {
-      body: 'GT street panels',
+      body: 'Prelude SiR shell',
       suspension: 'Sport springs',
       tires: 'Road radials',
-      aero: 'Lip spoiler',
+      aero: 'Stock spoiler',
       engine: 'Street tune',
     },
     stats: { power: 62, grip: 70, aero: 35, ride: 42, offroad: 22 },
-    tireR: 0.34,
-    tireW: 0.28,
-    wheelX: 1.35,
-    axle: 0.95,
+    // Street visual is the Prelude SiR BB4 mesh. Collision uses the
+    // official 1.765 m body width; the mesh mirrors hang past that.
+    bodyColor: '#FBFCFD',
+    tireR: 0.3,
+    tireW: 0.22,
+    wheelX: 1.275,
+    axle: 0.7625,
     bodyY: 0.58,
-    halfW: 1.15,
-    halfL: 2.45,
-    collide: 1.7,
+    halfW: 0.8825,
+    halfL: 2.22,
+    collide: 1.6,
     tireRough: 0.9,
     flare: 0,
     wing: 'lip',
@@ -116,9 +120,9 @@ export const STAT_LABELS = [
 function makeMaterials(build) {
   return {
     body: new THREE.MeshStandardMaterial({
-      color: BRAND.figureGold,
-      metalness: 0.5,
-      roughness: 0.32,
+      color: build.bodyColor || BRAND.figureGold,
+      metalness: build.bodyColor ? 0.22 : 0.5,
+      roughness: build.bodyColor ? 0.4 : 0.32,
     }),
     trim: new THREE.MeshStandardMaterial({
       color: BRAND.wordmarkBlack,
@@ -168,6 +172,7 @@ function makeMaterials(build) {
 }
 
 export function createCoupe(build) {
+  if (build.id === 'street') return createStreetSlot();
   const group = new THREE.Group();
   group.name = `coupe-${build.id}`;
   const mat = makeMaterials(build);
@@ -184,7 +189,7 @@ export function createCoupe(build) {
   const y = build.bodyY;
   const flare = build.flare;
 
-  // Same gold coupe shell on every build. Panels, stance, and hardware change.
+  // Rally and time attack keep this stylized shell. The street car does not.
   add(new THREE.BoxGeometry(4.1, 0.55, 1.85 + flare), mat.body, 0, y, 0);
   add(new THREE.BoxGeometry(0.7, 0.38, 1.65 + flare * 0.6), mat.body, 2.2, y - 0.08, 0);
   add(new THREE.BoxGeometry(0.55, 0.42, 1.75 + flare), mat.body, -2.1, y - 0.03, 0);
@@ -278,6 +283,8 @@ export function createCoupe(build) {
       );
       shock.position.set(x, build.tireR + shockLen / 2, z * 0.72);
       shock.castShadow = true;
+      shock.userData.role = 'shock';
+      shock.userData.wheel = pivot;
       group.add(shock);
     }
 
@@ -293,6 +300,7 @@ export function createCoupe(build) {
     halfW: build.halfW,
     halfL: build.halfL,
     collide: build.collide,
+    spinAxis: 'z',
   };
   return group;
 }
@@ -301,7 +309,8 @@ export function spinWheels(group, distance) {
   const spec = group.userData.spec;
   if (!spec) return;
   const spin = distance / spec.tireR;
+  const axis = spec.spinAxis || 'z';
   for (const wheel of group.userData.wheels) {
-    wheel.rotation.z = spin;
+    wheel.rotation[axis] = spin;
   }
 }
