@@ -52,7 +52,13 @@ const scene = new THREE.Scene();
 scene.background = makeSkyTexture();
 scene.fog = new THREE.Fog(new THREE.Color(BRAND.skyHorizon), 55, 700);
 
-const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1400);
+const FOOT_FOV = 50;
+const DRIVE_FOV = 64;
+const DRIVE_FOV_SPEED = 8;
+const DRIVE_PITCH = 0.56;
+const DRIVE_DIST = 5.5;
+
+const camera = new THREE.PerspectiveCamera(FOOT_FOV, window.innerWidth / window.innerHeight, 0.1, 1400);
 
 const hemi = new THREE.HemisphereLight(BRAND.skyTop, '#c9b07a', 0.7);
 scene.add(hemi);
@@ -111,6 +117,8 @@ const cam = {
   yaw: avatar.rotation.y,
   pitch: 0.42,
   dist: 6.4,
+  driveDist: DRIVE_DIST,
+  fov: FOOT_FOV,
   lookYaw: 0,
   lookPitch: 0,
   lookUntil: 0,
@@ -416,8 +424,11 @@ function frame() {
   }
   const zoom = input.consumeZoom();
   if (!uiLocked && zoom) {
-    const range = state.mode === 'drive' ? { min: 3.8, max: 40 } : { min: 2.3, max: 34 };
-    cam.dist = Math.max(range.min, Math.min(range.max, cam.dist + zoom));
+    if (state.mode === 'drive') {
+      cam.driveDist = Math.max(3.8, Math.min(40, cam.driveDist + zoom));
+    } else {
+      cam.dist = Math.max(2.3, Math.min(34, cam.dist + zoom));
+    }
   }
 
   syncCarSolid();
@@ -466,7 +477,10 @@ function frame() {
     }
     const grip = build.stats.grip / 100;
     const steerScale = 0.35 + 0.65 * Math.min(1, Math.abs(state.speed) / 6);
-    state.driveYaw += axis.x * (1.1 + grip) * steerScale * dt * Math.sign(state.speed || 1);
+    // +yaw swings the nose toward −X (a left turn when facing −Z). Right on
+    // the pad is +axis.x, so the car subtracts that from yaw. Sign of speed
+    // keeps the same swap while reversing.
+    state.driveYaw -= axis.x * (1.1 + grip) * steerScale * dt * Math.sign(state.speed || 1);
     const slide = Math.abs(axis.x) * (1 - grip) * Math.min(1, Math.abs(state.speed) / 14);
     state.speed *= 1 - slide * dt * 1.5;
     const forward = forwardFromYaw(state.driveYaw);
@@ -505,17 +519,24 @@ function frame() {
   ui.setZone(placeName(actor.x, actor.z));
 
   const driving = state.mode === 'drive';
-  const range = driving ? { min: 3.8, max: 40 } : { min: 2.3, max: 34 };
-  cam.dist = Math.max(range.min, Math.min(range.max, cam.dist));
+  const pace = Math.min(1, Math.abs(state.speed) / 32);
+  if (driving) cam.driveDist = Math.max(3.8, Math.min(40, cam.driveDist));
+  else cam.dist = Math.max(2.3, Math.min(34, cam.dist));
   const viewYaw = driving ? state.driveYaw + cam.lookYaw : cam.yaw;
-  const pitch = driving ? 0.48 + cam.lookPitch : cam.pitch;
+  const pitch = driving ? DRIVE_PITCH + cam.lookPitch : cam.pitch;
   const offset = cameraOffset(viewYaw, pitch, 1);
   const ox = offset.x;
   const oy = offset.y;
   const oz = offset.z;
-  let dist = cam.dist;
+  let dist = driving ? cam.driveDist : cam.dist;
   const focusY = actor.y + (driving ? 0.95 : 1.25);
   const floor = driving ? 3.8 : 2.3;
+  const targetFov = driving ? DRIVE_FOV + DRIVE_FOV_SPEED * pace : FOOT_FOV;
+  cam.fov = driving ? damp(cam.fov, targetFov, 5, dt) : FOOT_FOV;
+  if (Math.abs(camera.fov - cam.fov) > 0.02) {
+    camera.fov = cam.fov;
+    camera.updateProjectionMatrix();
+  }
   for (let sample = 0.6; sample < dist; sample += 0.35) {
     if (world.cameraBlocked(actor.x + ox * sample, focusY + oy * sample, actor.z + oz * sample)) {
       dist = Math.max(floor, sample - 0.2);
@@ -577,6 +598,12 @@ if (import.meta.env.DEV) {
     },
     get dist() {
       return cam.dist;
+    },
+    get driveDist() {
+      return cam.driveDist;
+    },
+    get fov() {
+      return camera.fov;
     },
     show(id) {
       showBuild(id);
