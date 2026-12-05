@@ -141,9 +141,11 @@ function paintGround() {
           const ns = distToPeriod(x);
           const ew = distToPeriod(z + 32);
           if (ns < ROAD || ew < ROAD) {
-            const crossing = ns < 9 && ew < 9;
-            const stripe = Math.floor((ns < ew ? z : x) / 0.85) % 2 === 0;
-            color = crossing && stripe ? cross : road;
+            // Zebra only on the four arms. Filling the whole crossing, and
+            // flipping stripe direction across the diagonals, drew a target.
+            const arm = ns < 8.5 && ew < 8.5 && Math.max(ns, ew) > 3.4;
+            const stripe = Math.floor((ns < ew ? z : x) / 0.9) % 2 === 0;
+            color = arm && stripe ? cross : road;
           } else color = lot;
         } else if (zone === 'offroad') {
           const height = hillHeight(x, z);
@@ -201,10 +203,113 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function buildRibbon(curve, width, y, color) {
+// World-locked paint so the near road streams by at real speed. The ground
+// texture is about 0.75 m per pixel, too coarse for a lane dash.
+const MARK_LIB = /* glsl */ `
+float markPeriod(float value) {
+  float wrapped = mod(value, 48.0);
+  return min(wrapped, 48.0 - wrapped);
+}
+float markStripe(float lateral, float halfWidth, float along, float dashLen, float period, float phase) {
+  float side = clamp(fwidth(lateral), 0.002, 0.06);
+  float stripe = 1.0 - smoothstep(halfWidth, halfWidth + side, lateral);
+  float coord = mod(along + phase, period);
+  float ahead = clamp(fwidth(along), 0.004, 0.1);
+  float painted = 1.0 - smoothstep(dashLen, dashLen + ahead, coord);
+  return stripe * painted;
+}
+float markPattern(float across, float along, float lane, float edge) {
+  // Grazing pixels cover whole dashes and turn them into blocks. Fade those
+  // out. The band just ahead of the car still shows each dash.
+  float fade = 1.0 - smoothstep(0.28, 0.75, fwidth(along));
+  float mark = markStripe(abs(across), 0.14, along, 1.7, 4.0, 0.0);
+  if (lane > 0.0) {
+    mark = max(mark, markStripe(abs(abs(across) - lane), 0.13, along, 1.35, 4.0, 2.0));
+  }
+  if (edge > 0.0) {
+    mark = max(mark, markStripe(abs(abs(across) - edge), 0.09, along, 3.15, 4.0, 0.0));
+  }
+  return clamp(mark, 0.0, 1.0) * fade;
+}
+`;
+
+function attachMarkShader(material, applyGlsl, useWorld) {
+  material.onBeforeCompile = (shader) => {
+    if (useWorld) {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vMarkWorld;')
+        .replace(
+          '#include <project_vertex>',
+          '#include <project_vertex>\n\tvMarkWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+        );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <common>',
+        `#include <common>\nvarying vec3 vMarkWorld;\n${MARK_LIB}`,
+      );
+    } else {
+      // r187 only declares vUv when USE_UV is set, and nothing in this
+      // material sets that. The ribbon's uv attribute is still bound.
+      shader.vertexShader = shader.vertexShader.replace('#define STANDARD', '#define STANDARD\n#define USE_UV');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#define STANDARD', '#define STANDARD\n#define USE_UV')
+        .replace('#include <common>', `#include <common>\n${MARK_LIB}`);
+    }
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>\n${applyGlsl}`,
+    );
+  };
+}
+
+function attachCityMarks(material) {
+  attachMarkShader(
+    material,
+    /* glsl */ `
+{
+  vec2 p = vMarkWorld.xz;
+  float ns = markPeriod(p.x);
+  float ew = markPeriod(p.y + 32.0);
+  float onRoad = step(min(ns, ew), 7.0);
+  float crossing = step(ns, 8.5) * step(ew, 8.5) * step(3.4, max(ns, ew));
+  float cityEdge = mix(18.0, -30.0, clamp(abs(p.x) / 580.0, 0.0, 1.0));
+  float inCity = step(p.y, cityEdge);
+  float inPlaza = step(dot(p, p), 34.0 * 34.0);
+  float plazaRoad = inPlaza * step(abs(p.x), 6.5) * step(p.y, -9.0);
+  float allow = (plazaRoad + inCity * (1.0 - inPlaza)) * onRoad * (1.0 - crossing);
+  float centerX = floor(p.x / 48.0 + 0.5) * 48.0;
+  float centerZ = floor((p.y + 32.0) / 48.0 + 0.5) * 48.0 - 32.0;
+  float useNS = step(ns, ew);
+  float across = mix(p.y - centerZ, p.x - centerX, useNS);
+  float along = mix(p.x, p.y, useNS);
+  float mask = allow * markPattern(across, along, 3.15, 6.15);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 0.98, 0.99), mask);
+}
+`,
+    true,
+  );
+}
+
+function attachTrackMarks(material) {
+  attachMarkShader(
+    material,
+    /* glsl */ `
+{
+  float across = (vUv.x - 0.5) * 9.0;
+  float along = vUv.y;
+  float mask = markPattern(across, along, 2.15, 0.0);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 0.98, 0.99), mask);
+}
+`,
+    false,
+  );
+}
+
+function buildRibbon(curve, width, y, color, marks = false) {
   const segments = 480;
   const positions = [];
+  const uvs = [];
   const indices = [];
+  const length = marks ? curve.getLength() : 0;
   for (let i = 0; i <= segments; i += 1) {
     const t = i / segments;
     const point = curve.getPointAt(t);
@@ -215,6 +320,7 @@ function buildRibbon(curve, width, y, color) {
     const rx = (rightX / rightLen) * (width / 2);
     const rz = (rightZ / rightLen) * (width / 2);
     positions.push(point.x - rx, y, point.z - rz, point.x + rx, y, point.z + rz);
+    if (marks) uvs.push(0, t * length, 1, t * length);
   }
   for (let i = 0; i < segments; i += 1) {
     const a = i * 2;
@@ -222,12 +328,14 @@ function buildRibbon(curve, width, y, color) {
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  if (marks) geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   const mesh = new THREE.Mesh(
     geometry,
     new THREE.MeshStandardMaterial({ color, roughness: 0.86, metalness: 0.04 }),
   );
+  if (marks) attachTrackMarks(mesh.material);
   mesh.receiveShadow = true;
   return mesh;
 }
@@ -249,10 +357,9 @@ export function createWorld(scene, anisotropy = 8) {
   }
   positions.needsUpdate = true;
   groundGeo.computeVertexNormals();
-  const ground = new THREE.Mesh(
-    groundGeo,
-    new THREE.MeshStandardMaterial({ map: groundMap, roughness: 0.92, metalness: 0.02 }),
-  );
+  const groundMat = new THREE.MeshStandardMaterial({ map: groundMap, roughness: 0.92, metalness: 0.02 });
+  attachCityMarks(groundMat);
+  const ground = new THREE.Mesh(groundGeo, groundMat);
   ground.receiveShadow = true;
   scene.add(ground);
 
@@ -615,7 +722,7 @@ function addTrack(scene) {
   scene.userData.trackLength = length;
   scene.userData.trackKm = km;
   scene.add(buildRibbon(curve, 11.4, 0.04, 0xf2f2f2));
-  scene.add(buildRibbon(curve, 9, 0.07, 0x2b3036));
+  scene.add(buildRibbon(curve, 9, 0.07, 0x2b3036, true));
 
   const point = curve.getPointAt(0);
   const tangent = curve.getTangentAt(0);
