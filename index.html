@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
     <title>Randomists</title>
     <link rel="icon" href="/assets/logo-mark-dark.jpg" />
     <link rel="stylesheet" href="/src/style.css" />
@@ -23,7 +26,23 @@
       </header>
 
       <p id="zone-pill" class="zone-pill">Garage</p>
-      <p id="hint" class="hint">Walk with the pad. Go up to an object, then tap the prompt or A.</p>
+      <button id="map-toggle" class="map-toggle" type="button" aria-expanded="false" aria-controls="map-panel">Map</button>
+      <div id="map-panel" class="map-panel" hidden>
+        <div class="map-card" role="dialog" aria-labelledby="map-title">
+          <div class="map-head">
+            <h2 id="map-title">Map</h2>
+            <button id="map-close" type="button">Close</button>
+          </div>
+          <div class="map-square" aria-hidden="true">
+            <span class="map-city">Street</span>
+            <span class="map-hills">Off-road</span>
+            <span class="map-circuit">Circuit</span>
+            <span class="map-home">Home</span>
+          </div>
+          <p>North is the street grid. Hills are southwest. The circuit is southeast. Home is the center.</p>
+        </div>
+      </div>
+      <p id="hint" class="hint">Pad or WASD moves. Drag the view to look. Scroll or pinch zooms the camera.</p>
 
       <button id="prompt" class="prompt" type="button" hidden>Use</button>
 
@@ -36,7 +55,9 @@
         Touch controls. The pad moves the avatar (or steers and feeds
         throttle in the car). A uses whatever you walked up to, and also
         accelerates while driving. B sprints on foot and brakes in the car.
-        Drag the view to look around. None of this requires a keyboard.
+        The pad and WASD only move. Click-drag the view on a computer, or a second
+        finger on a phone, to look. Scroll or pinch zooms the camera, not the page.
+        Map in the upper left stays clickable.
       -->
       <div class="gb-controls">
         <div id="dpad" class="gb-dpad" aria-label="Move">

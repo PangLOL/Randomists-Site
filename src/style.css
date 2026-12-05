@@ -62,7 +62,7 @@ body {
 button {
   font-family: inherit;
   -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
+  touch-action: none;
 }
 
 button:focus-visible {
@@ -123,9 +123,115 @@ button:focus-visible {
   pointer-events: none;
 }
 
+.map-toggle {
+  position: fixed;
+  z-index: 14;
+  top: calc(max(12px, env(safe-area-inset-top)) + 76px);
+  left: max(12px, env(safe-area-inset-left));
+  min-width: 72px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: #111;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.map-panel {
+  position: fixed;
+  z-index: 30;
+  top: calc(max(12px, env(safe-area-inset-top)) + 128px);
+  left: max(12px, env(safe-area-inset-left));
+  width: min(280px, calc(100vw - 24px));
+}
+
+.map-card {
+  padding: 12px;
+  border-radius: 16px;
+  background: #fff;
+  color: #111;
+  box-shadow: 0 12px 32px rgba(17, 17, 17, 0.22);
+}
+
+.map-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.map-head h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+#map-close {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: #f2f2f2;
+  font-weight: 700;
+}
+
+.map-square {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 64px 64px;
+  gap: 4px;
+  margin-bottom: 8px;
+  overflow: hidden;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.map-square span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.map-city {
+  grid-column: 1 / -1;
+  background: #7e8794;
+  color: #fff;
+}
+
+.map-hills {
+  background: #c6a15c;
+}
+
+.map-circuit {
+  background: #3c8a8c;
+  color: #fff;
+}
+
+.map-home {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  padding: 6px 10px;
+  border: 2px solid #111;
+  border-radius: 10px;
+  background: #f3ead7;
+  transform: translate(-50%, -50%);
+}
+
+.map-card p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
 .hint {
   position: fixed;
-  top: calc(max(12px, env(safe-area-inset-top)) + 72px);
+  top: calc(max(12px, env(safe-area-inset-top)) + 132px);
   left: max(12px, env(safe-area-inset-left));
   z-index: 10;
   max-width: min(280px, 72vw);

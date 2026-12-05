@@ -14,7 +14,11 @@ Then open the URL Vite prints (usually http://localhost:5173). On a phone, use t
 
 The on-screen pad, A, and B are enough. A keyboard is optional, not required.
 
-- Pad: walk, or steer and feed throttle in the car. Drag the view to look.
+- Pad or WASD: move only. The camera does not turn with movement.
+- Look: click-drag the view on a computer, or drag with a second finger on a phone. The pad and the look drag work at the same time.
+- Scroll or pinch zooms the camera in and out. The page itself does not zoom.
+- Map, in the upper left, stays clickable.
+- In the car the camera sits behind the trunk. The same drag looks around it, whichever way you steer.
 - A: use whatever you walked up to. In the car, A also accelerates.
 - B: sprint on foot, brake in the car.
 - Exit: leave the car anywhere and keep walking.
