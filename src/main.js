@@ -13,12 +13,17 @@ import {
   cameraOffset,
   COUPE_NOSE_YAW,
   damp,
-  dampAngle,
   forwardFromYaw,
   rightFromYaw,
   yawFromForward,
 } from './facing.js';
 import { hillHeight, placeName, zoneAt } from './layout.js';
+
+// Fixed isometric view for walking. Yaw π/4 puts the camera south-east of
+// the avatar; the stick moves in that plane and never turns the camera.
+const ISO_YAW = Math.PI / 4;
+const ISO_PITCH = 1.02;
+const ISO_DIST = 28;
 
 const rootStyle = document.documentElement.style;
 rootStyle.setProperty('--brand-hash-magenta', BRAND.hashMagenta);
@@ -109,8 +114,10 @@ const startAimZ = carRig.position.z - avatar.position.z;
 avatar.rotation.y = yawFromForward(startAimX, startAimZ);
 
 const cam = {
-  yaw: avatar.rotation.y,
-  dist: 5.8,
+  yaw: ISO_YAW,
+  dist: ISO_DIST,
+  lookYaw: 0,
+  lookPitch: 0,
   lookUntil: 0,
 };
 
@@ -266,7 +273,6 @@ function startRest(item) {
   const ground = hillHeight(item.sit.x, item.sit.z);
   avatar.position.set(item.sit.x, ground + (item.sit.y || 0), item.sit.z);
   avatar.rotation.y = item.sit.yaw;
-  cam.yaw = item.sit.yaw;
   ui.setMode('rest');
   ui.toast('Resting between builds.');
   ui.hideHint();
@@ -308,7 +314,8 @@ function exitCar() {
   const faceX = carRig.position.x - solved.x;
   const faceZ = carRig.position.z - solved.z;
   avatar.rotation.y = yawFromForward(faceX, faceZ);
-  cam.yaw = avatar.rotation.y;
+  cam.lookYaw = 0;
+  cam.lookPitch = 0;
   state.speed = 0;
   state.mode = 'foot';
   ui.setMode('foot');
@@ -387,12 +394,13 @@ function frame() {
   const dt = Math.min(clock.getDelta(), 0.05);
   const axis = input.axes();
   const press = input.consumePress();
-  const lookDx = input.consumeLook();
+  const look = input.consumeLook();
   const uiLocked = state.mode === 'menu' || state.mode === 'inspect';
 
-  if (lookDx && !uiLocked) {
-    cam.yaw -= lookDx * 0.0052;
-    cam.lookUntil = performance.now() + 850;
+  if (state.mode === 'drive' && (look.dx || look.dy)) {
+    cam.lookYaw = Math.max(-2.6, Math.min(2.6, cam.lookYaw - look.dx * 0.006));
+    cam.lookPitch = Math.max(-0.35, Math.min(0.85, cam.lookPitch + look.dy * 0.0045));
+    cam.lookUntil = performance.now() + 700;
   }
 
   syncCarSolid();
@@ -401,10 +409,10 @@ function frame() {
   let moving = false;
   if (state.mode === 'foot') {
     const speed = input.held.b ? 7.6 : 4.5;
-    const forward = forwardFromYaw(cam.yaw);
+    const forward = forwardFromYaw(ISO_YAW);
     const fx = forward.x;
     const fz = forward.z;
-    const right = rightFromYaw(cam.yaw);
+    const right = rightFromYaw(ISO_YAW);
     const rx = right.x;
     const rz = right.z;
     const vx = (fx * axis.y + rx * axis.x) * speed;
@@ -459,14 +467,20 @@ function frame() {
     carRig.rotation.z = -axis.x * Math.min(0.1, Math.abs(state.speed) / 90);
     state.travel += state.speed * dt;
     spinWheels(cars[state.visualId], state.travel);
-    moving = Math.abs(state.speed) > 0.4;
     const kmh = Math.round(Math.abs(state.speed) * 3.6);
     ui.setDrive(BUILD_BY_ID[state.equippedId].name, kmh);
   }
 
-  if (!uiLocked && !input.looking && performance.now() > cam.lookUntil && moving) {
-    const follow = state.mode === 'drive' ? state.driveYaw : avatar.rotation.y;
-    cam.yaw = dampAngle(cam.yaw, follow, state.mode === 'drive' ? 3 : 2.5, dt);
+  if (state.mode === 'drive') {
+    if (!input.looking && performance.now() > cam.lookUntil) {
+      cam.lookYaw = damp(cam.lookYaw, 0, 3.2, dt);
+      cam.lookPitch = damp(cam.lookPitch, 0, 3.2, dt);
+    }
+    cam.yaw = state.driveYaw + cam.lookYaw;
+  } else {
+    cam.yaw = ISO_YAW;
+    cam.lookYaw = 0;
+    cam.lookPitch = 0;
   }
 
   const actor = state.mode === 'drive' ? carRig.position : avatar.position;
@@ -479,22 +493,24 @@ function frame() {
   if (!uiLocked && state.mode !== 'drive') ui.setMode(state.mode);
   ui.setZone(placeName(actor.x, actor.z));
 
-  const wantDist = state.mode === 'drive' ? 8.6 : state.mode === 'rest' ? 4.8 : currentItem ? 5.1 : 5.8;
-  cam.dist = damp(cam.dist, wantDist, 4, dt);
-  const pitch = state.mode === 'drive' ? 0.5 : 0.42;
+  const driving = state.mode === 'drive';
+  const pitch = driving ? 0.5 + cam.lookPitch : ISO_PITCH;
+  const dist = driving ? 9.2 : ISO_DIST;
   const offset = cameraOffset(cam.yaw, pitch, 1);
   const ox = offset.x;
   const oy = offset.y;
   const oz = offset.z;
-  let dist = cam.dist;
-  const focusY = actor.y + (state.mode === 'drive' ? 1.15 : 1.3);
-  for (let sample = 0.7; sample < dist; sample += 0.4) {
-    if (world.cameraBlocked(actor.x + ox * sample, focusY + oy * sample, actor.z + oz * sample)) {
-      dist = Math.max(2.6, sample - 0.25);
-      break;
+  let used = dist;
+  const focusY = actor.y + (driving ? 0.9 : 0.4);
+  if (driving) {
+    for (let sample = 0.8; sample < used; sample += 0.45) {
+      if (world.cameraBlocked(actor.x + ox * sample, focusY + oy * sample, actor.z + oz * sample)) {
+        used = Math.max(4.4, sample - 0.3);
+        break;
+      }
     }
   }
-  camera.position.set(actor.x + ox * dist, focusY + oy * dist, actor.z + oz * dist);
+  camera.position.set(actor.x + ox * used, focusY + oy * used, actor.z + oz * used);
   camera.lookAt(actor.x, focusY, actor.z);
 
   sun.position.set(actor.x + 26, actor.y + 44, actor.z + 16);
@@ -531,6 +547,7 @@ if (import.meta.env.DEV) {
     avatar,
     carRig,
     world,
+    camera,
     teleport(x, z) {
       state.mode = 'foot';
       state.rest = null;
@@ -543,6 +560,9 @@ if (import.meta.env.DEV) {
     },
     look(yaw) {
       cam.yaw = yaw;
+    },
+    get yaw() {
+      return cam.yaw;
     },
     show(id) {
       showBuild(id);

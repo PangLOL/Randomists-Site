@@ -14,7 +14,8 @@ Then open the URL Vite prints (usually http://localhost:5173). On a phone, use t
 
 The on-screen pad, A, and B are enough. A keyboard is optional, not required.
 
-- Pad: walk, or steer and feed throttle in the car. Drag the view to look.
+- Pad: walk. On foot the camera stays isometric and does not follow the stick.
+- In the car the camera locks behind the trunk. Drag to look around that lock. The pad steers and feeds throttle.
 - A: use whatever you walked up to. In the car, A also accelerates.
 - B: sprint on foot, brake in the car.
 - Exit: leave the car anywhere and keep walking.

@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
     <title>Randomists</title>
     <link rel="icon" href="/assets/logo-mark-dark.jpg" />
     <link rel="stylesheet" href="/src/style.css" />
@@ -23,7 +26,7 @@
       </header>
 
       <p id="zone-pill" class="zone-pill">Garage</p>
-      <p id="hint" class="hint">Walk with the pad. Go up to an object, then tap the prompt or A.</p>
+      <p id="hint" class="hint">Pad moves you. The view stays fixed. In the car, drag to look around the trunk.</p>
 
       <button id="prompt" class="prompt" type="button" hidden>Use</button>
 
@@ -36,7 +39,9 @@
         Touch controls. The pad moves the avatar (or steers and feeds
         throttle in the car). A uses whatever you walked up to, and also
         accelerates while driving. B sprints on foot and brakes in the car.
-        Drag the view to look around. None of this requires a keyboard.
+        On foot the camera stays isometric and the pad only moves you.
+        In the car the camera locks behind the trunk; drag to look around it.
+        None of this requires a keyboard.
       -->
       <div class="gb-controls">
         <div id="dpad" class="gb-dpad" aria-label="Move">

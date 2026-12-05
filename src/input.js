@@ -1,11 +1,46 @@
 // Touch-first controls. The on-screen pad and A/B buttons are enough to
 // play. Keyboard is an extra for desktop and is never required.
 export function createInput() {
+  // Chrome reports a pinch as a wheel event with ctrlKey set. iOS Safari
+  // uses gesture* events, and a second tap within ~300ms double-tap zooms.
+  // touch-action: none is not enough on those browsers by itself.
+  const blockZoom = (event) => event.preventDefault();
+  document.addEventListener('gesturestart', blockZoom, { passive: false });
+  document.addEventListener('gesturechange', blockZoom, { passive: false });
+  document.addEventListener('gestureend', blockZoom, { passive: false });
+  window.addEventListener(
+    'wheel',
+    (event) => {
+      if (event.ctrlKey) event.preventDefault();
+    },
+    { passive: false },
+  );
+  document.addEventListener(
+    'touchmove',
+    (event) => {
+      if (event.touches.length > 1) event.preventDefault();
+    },
+    { passive: false },
+  );
+  let lastTap = 0;
+  document.addEventListener(
+    'touchend',
+    (event) => {
+      const now = Date.now();
+      const clickable = event.target.closest?.('button, a');
+      // A second tap on the view or the pad is what iOS turns into a page zoom.
+      // Leave real buttons alone so their click still fires.
+      if (!clickable && now - lastTap < 320) event.preventDefault();
+      lastTap = now;
+    },
+    { passive: false },
+  );
   const keys = new Set();
   const joy = { x: 0, y: 0 };
   const held = { a: false, b: false };
   const pressed = { a: false, b: false };
   let lookDx = 0;
+  let lookDy = 0;
   let lookId = null;
 
   window.addEventListener('keydown', (event) => {
@@ -94,17 +129,21 @@ export function createInput() {
 
   const canvas = document.getElementById('scene');
   let lastX = 0;
+  let lastY = 0;
   canvas.addEventListener('pointerdown', (event) => {
     if (event.target !== canvas) return;
     lookId = event.pointerId;
     lastX = event.clientX;
+    lastY = event.clientY;
   });
   canvas.addEventListener(
     'pointermove',
     (event) => {
       if (event.pointerId !== lookId) return;
       lookDx += event.clientX - lastX;
+      lookDy += event.clientY - lastY;
       lastX = event.clientX;
+      lastY = event.clientY;
       event.preventDefault();
     },
     { passive: false },
@@ -141,9 +180,10 @@ export function createInput() {
       return snapshot;
     },
     consumeLook() {
-      const dx = lookDx;
+      const look = { dx: lookDx, dy: lookDy };
       lookDx = 0;
-      return dx;
+      lookDy = 0;
+      return look;
     },
   };
 }

@@ -9,7 +9,6 @@ import {
   cityEdgeZ,
   createTrackCurve,
   hillHeight,
-  interiorAt,
   zoneAt,
 } from './layout.js';
 
@@ -298,8 +297,8 @@ export function createWorld(scene, anisotropy = 8) {
   addItem({
     id: 'poster',
     kind: 'inspect',
-    x: 0,
-    z: 6.7,
+    x: -3.2,
+    z: 2.2,
     radius: 1.8,
     prompt: 'A · Read the wall',
     title: 'One coupe, three builds',
@@ -339,8 +338,8 @@ export function createWorld(scene, anisotropy = 8) {
   addItem({
     id: 'about',
     kind: 'inspect',
-    x: 11.4,
-    z: 5.35,
+    x: 11.2,
+    z: -1.5,
     radius: 1.5,
     prompt: 'A · About',
     title: 'About',
@@ -349,8 +348,8 @@ export function createWorld(scene, anisotropy = 8) {
   addItem({
     id: 'contact',
     kind: 'inspect',
-    x: 18.3,
-    z: 5.35,
+    x: 18.8,
+    z: -1.5,
     radius: 1.5,
     prompt: 'A · Contact',
     title: 'Contact',
@@ -467,7 +466,6 @@ export function createWorld(scene, anisotropy = 8) {
     buildingCount: scene.userData.buildingCount,
     updatePartKit: rooms.updatePartKit,
     cameraBlocked(x, y, z) {
-      if (interiorAt(x, z) && y > 4.72) return true;
       for (const box of solids) {
         if (!box.tall || box.active === false) continue;
         if (y > (box.top ?? 40)) continue;
@@ -521,6 +519,7 @@ function addBuildings(scene, solids) {
     }
   }
   scene.userData.buildingCount = blocks.length;
+  addNorthFacePlaque(scene);
   if (!blocks.length) return;
   const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), material, blocks.length);
   const dummy = new THREE.Object3D();
@@ -652,7 +651,9 @@ function addTrack(scene) {
 }
 
 function addWall(scene, solids, minX, maxX, minZ, maxZ, material) {
-  const height = 4.7;
+  // Low enough that the fixed isometric camera, sitting south-east and
+  // above the rooms, can see every object over the near walls.
+  const height = 2.05;
   const mesh = new THREE.Mesh(
     new THREE.BoxGeometry(maxX - minX, height, maxZ - minZ),
     material,
@@ -674,7 +675,6 @@ function addHome(scene, solids) {
   });
   const concrete = new THREE.MeshStandardMaterial({ color: '#c4c0b8', roughness: 0.9 });
   const wood = new THREE.MeshStandardMaterial({ color: '#b58858', roughness: 0.62 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: '#d9d3c8', roughness: 0.8 });
 
   // Garage shell. North door and east lounge door are gaps.
   addWall(scene, solids, -9.5, -4.3, -8.5, -8, garageWall);
@@ -710,23 +710,16 @@ function addHome(scene, solids) {
   loungeFloor.receiveShadow = true;
   scene.add(loungeFloor);
 
-  const garageRoof = new THREE.Mesh(new THREE.BoxGeometry(19.2, 0.16, 17.2), roofMat);
-  garageRoof.position.set(0, 4.85, 0);
-  scene.add(garageRoof);
-  const loungeRoof = new THREE.Mesh(new THREE.BoxGeometry(12.4, 0.16, 13.4), roofMat);
-  loungeRoof.position.set(15.2, 4.85, 0.3);
-  scene.add(loungeRoof);
-
   const trim = new THREE.Mesh(new THREE.BoxGeometry(18.4, 0.08, 0.06), gold);
-  trim.position.set(0, 1.35, -7.95);
+  trim.position.set(0, 2.02, -7.95);
   scene.add(trim);
 
+  // Faces south, toward the isometric camera, just inside the north wall.
   const doorSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.2, 1.6),
+    new THREE.PlaneGeometry(2.8, 1.4),
     new THREE.MeshBasicMaterial({ map: makeLabelTexture('GARAGE', 'LOUNGE'), transparent: true }),
   );
-  doorSign.position.set(0, 3.15, -8.7);
-  doorSign.rotation.y = Math.PI;
+  doorSign.position.set(0, 1.15, -7.15);
   scene.add(doorSign);
 
   addWorkbench(scene, solids);
@@ -786,13 +779,15 @@ function addChest(scene, solids) {
 
 function addPoster(scene) {
   const poster = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.4, 1.2),
+    new THREE.PlaneGeometry(2.2, 1.1),
     new THREE.MeshBasicMaterial({
       map: makeLabelTexture('THREE BUILDS', 'one gold coupe'),
       transparent: true,
     }),
   );
-  poster.position.set(0, 2.1, 7.95);
+  // West wall, facing east so the isometric camera (south-east) can read it.
+  poster.position.set(-4.4, 1.05, 2.2);
+  poster.rotation.y = Math.PI / 2;
   scene.add(poster);
 }
 
@@ -905,13 +900,13 @@ function addLounge(scene, solids) {
     new THREE.PlaneGeometry(1.6, 0.8),
     new THREE.MeshBasicMaterial({ map: makeLabelTexture('ABOUT', 'home'), transparent: true }),
   );
-  about.position.set(11.4, 1.55, 6.35);
+  about.position.set(11.2, 0.85, -1.5);
   scene.add(about);
   const contact = new THREE.Mesh(
     new THREE.PlaneGeometry(1.6, 0.8),
     new THREE.MeshBasicMaterial({ map: makeLabelTexture('CONTACT', 'soon'), transparent: true }),
   );
-  contact.position.set(18.3, 1.5, 6.35);
+  contact.position.set(18.8, 0.85, -1.5);
   scene.add(contact);
 
   const rug = new THREE.Mesh(
@@ -951,6 +946,22 @@ function addRocks(scene, solids) {
     });
     made += 1;
   }
+}
+
+function addNorthFacePlaque(scene) {
+  // North face of the first city block east of the main road. The isometric
+  // camera sits to the south-east, so this side stays hidden until the
+  // chase camera looks around the trunk.
+  const plaque = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.2, 1.1),
+    new THREE.MeshBasicMaterial({
+      map: makeLabelTexture('STILL HERE', 'you looked'),
+      transparent: true,
+    }),
+  );
+  plaque.position.set(24, 2.4, -67.2);
+  plaque.rotation.y = Math.PI;
+  scene.add(plaque);
 }
 
 function rand(n) {
