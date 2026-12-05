@@ -2,20 +2,23 @@ import * as THREE from 'three';
 import { BRAND } from './brand.js';
 import { BUILDS, createCoupe } from './car.js';
 import { yawFromForward } from './facing.js';
+import { buildHome } from './home.js';
 import {
   MAP_HALF,
   MAP_SIZE,
   PLAZA_RADIUS,
+  ceilingY,
   cityEdgeZ,
   createTrackCurve,
   hillHeight,
-  interiorAt,
   zoneAt,
 } from './layout.js';
 
 const PITCH = 48;
 const ROAD = 7;
-const PLINTH_X = [12.3, 15.05, 17.8];
+// The three build plinths live in the garage now. The home follows the plan.
+const PLINTH_X = [-5.4, -2.4, 0.6];
+const PLINTH_Z = 5.35;
 
 function distToPeriod(value) {
   const wrapped = ((value % PITCH) + PITCH) % PITCH;
@@ -57,6 +60,21 @@ export function resolveCircle(x, z, radius, solids) {
         pz += dz * push;
       }
     }
+  }
+  return { x: px, z: pz };
+}
+
+// Step a move so a fast frame cannot skip a thin interior wall.
+export function stepCircle(x, z, dx, dz, radius, solids, maxStep = 0.12) {
+  const dist = Math.hypot(dx, dz);
+  if (dist < 1e-8) return resolveCircle(x, z, radius, solids);
+  const steps = Math.max(1, Math.ceil(dist / maxStep));
+  let px = x;
+  let pz = z;
+  for (let i = 0; i < steps; i += 1) {
+    const solved = resolveCircle(px + dx / steps, pz + dz / steps, radius, solids);
+    px = solved.x;
+    pz = solved.z;
   }
   return { x: px, z: pz };
 }
@@ -305,56 +323,40 @@ export function createWorld(scene, anisotropy = 8) {
     title: 'One coupe, three builds',
     paragraphs: ['Rally, street, and time attack. Body, suspension, tires, aero, and the engine tune all swap together.'],
   });
-  addItem({
-    id: 'sofa',
-    kind: 'rest',
-    x: 14.8,
-    z: 2.15,
-    radius: 1.8,
-    prompt: 'A · Rest',
-    sit: { x: 14.8, z: 3.15, y: 0.12, yaw: 0 },
-    stand: { x: 14.8, z: 1.7 },
-  });
-  addItem({
-    id: 'table',
-    kind: 'menu',
-    x: 14.8,
-    z: 0.85,
-    radius: 1.7,
-    prompt: 'A · Open pre-battle',
-  });
-
   BUILDS.forEach((build, index) => {
     addItem({
       id: `plinth-${build.id}`,
       kind: 'build',
       buildId: build.id,
       x: PLINTH_X[index],
-      z: -3.15,
-      radius: 1.45,
+      z: PLINTH_Z - 0.9,
+      radius: 1.35,
       prompt: `A · View ${build.name}`,
     });
   });
 
+  const home = buildHome(scene, solids);
+  for (const item of home.items) addItem(item);
+
   addItem({
     id: 'about',
     kind: 'inspect',
-    x: 11.4,
-    z: 5.35,
-    radius: 1.5,
+    x: -7.7,
+    z: 5.5,
+    radius: 1.4,
     prompt: 'A · About',
     title: 'About',
-    paragraphs: ['Randomists. This lounge is home base: rest, look at the three builds, then take the coupe outside.'],
+    paragraphs: ['Randomists. The garage is home base for the three builds. The garden door leads into the house.'],
   });
   addItem({
     id: 'contact',
     kind: 'inspect',
-    x: 18.3,
-    z: 5.35,
-    radius: 1.5,
+    x: -7.7,
+    z: 3.5,
+    radius: 1.4,
     prompt: 'A · Contact',
     title: 'Contact',
-    paragraphs: ['Contact is a placeholder. Nothing is sent from this lounge.'],
+    paragraphs: ['Contact is a placeholder. Nothing is sent from the garage.'],
   });
   addItem({
     id: 'street-kiosk',
@@ -448,9 +450,9 @@ export function createWorld(scene, anisotropy = 8) {
     z: -11,
     radius: 2,
     markerY: 0.45,
-    prompt: 'A · Garage & lounge',
-    title: 'Garage & lounge',
-    paragraphs: ['Home. Walk in to rest or swap the coupe, or drive out through the open door.'],
+    prompt: 'A · Garage & home',
+    title: 'Garage & home',
+    paragraphs: ['Home. Drive out the north door, or walk east through the garden into the house.'],
   });
 
   const carSolid = { minX: 0, maxX: 0, minZ: 0, maxZ: 0, active: true, tall: false };
@@ -467,7 +469,8 @@ export function createWorld(scene, anisotropy = 8) {
     buildingCount: scene.userData.buildingCount,
     updatePartKit: rooms.updatePartKit,
     cameraBlocked(x, y, z) {
-      if (interiorAt(x, z) && y > 4.72) return true;
+      const cap = ceilingY(x, z);
+      if (cap != null && y > cap) return true;
       for (const box of solids) {
         if (!box.tall || box.active === false) continue;
         if (y > (box.top ?? 40)) continue;
@@ -666,28 +669,26 @@ function addWall(scene, solids, minX, maxX, minZ, maxZ, material) {
 
 function addHome(scene, solids) {
   const garageWall = new THREE.MeshStandardMaterial({ color: '#e6e0d4', roughness: 0.78 });
-  const loungeWall = new THREE.MeshStandardMaterial({ color: '#f6f0e4', roughness: 0.72 });
   const gold = new THREE.MeshStandardMaterial({
     color: BRAND.figureGold,
     metalness: 0.45,
     roughness: 0.35,
   });
   const concrete = new THREE.MeshStandardMaterial({ color: '#c4c0b8', roughness: 0.9 });
-  const wood = new THREE.MeshStandardMaterial({ color: '#b58858', roughness: 0.62 });
   const roofMat = new THREE.MeshStandardMaterial({ color: '#d9d3c8', roughness: 0.8 });
 
-  // Garage shell. North door and east lounge door are gaps.
+  // Garage shell. North door opens to the street. East door opens to the garden.
   addWall(scene, solids, -9.5, -4.3, -8.5, -8, garageWall);
   addWall(scene, solids, 4.3, 9.5, -8.5, -8, garageWall);
   addWall(scene, solids, -9.5, 9.5, 8, 8.5, garageWall);
   addWall(scene, solids, -9.5, -9, -8.5, 8.5, garageWall);
   addWall(scene, solids, 9, 9.5, -8.5, -1.5, garageWall);
   addWall(scene, solids, 9, 9.5, 1.5, 8.5, garageWall);
-
-  // Lounge shell, open on the west into the garage.
-  addWall(scene, solids, 9.5, 21.4, -6.3, -5.8, loungeWall);
-  addWall(scene, solids, 9.5, 21.4, 6.4, 6.9, loungeWall);
-  addWall(scene, solids, 20.9, 21.4, -6.3, 6.9, loungeWall);
+  // Lintel over the garden door. Visual only — a solid here would block the walk.
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.5, 2.05, 3), garageWall);
+  lintel.position.set(9.25, 3.75, 0);
+  lintel.castShadow = true;
+  scene.add(lintel);
 
   const garageFloor = new THREE.Mesh(new THREE.PlaneGeometry(18, 16.2), concrete);
   garageFloor.rotation.x = -Math.PI / 2;
@@ -704,18 +705,9 @@ function addHome(scene, solids) {
   pad.receiveShadow = true;
   scene.add(pad);
 
-  const loungeFloor = new THREE.Mesh(new THREE.PlaneGeometry(12.2, 12.4), wood);
-  loungeFloor.rotation.x = -Math.PI / 2;
-  loungeFloor.position.set(15.2, 0.025, 0.3);
-  loungeFloor.receiveShadow = true;
-  scene.add(loungeFloor);
-
   const garageRoof = new THREE.Mesh(new THREE.BoxGeometry(19.2, 0.16, 17.2), roofMat);
   garageRoof.position.set(0, 4.85, 0);
   scene.add(garageRoof);
-  const loungeRoof = new THREE.Mesh(new THREE.BoxGeometry(12.4, 0.16, 13.4), roofMat);
-  loungeRoof.position.set(15.2, 4.85, 0.3);
-  scene.add(loungeRoof);
 
   const trim = new THREE.Mesh(new THREE.BoxGeometry(18.4, 0.08, 0.06), gold);
   trim.position.set(0, 1.35, -7.95);
@@ -723,11 +715,18 @@ function addHome(scene, solids) {
 
   const doorSign = new THREE.Mesh(
     new THREE.PlaneGeometry(3.2, 1.6),
-    new THREE.MeshBasicMaterial({ map: makeLabelTexture('GARAGE', 'LOUNGE'), transparent: true }),
+    new THREE.MeshBasicMaterial({ map: makeLabelTexture('GARAGE', 'HOME'), transparent: true }),
   );
   doorSign.position.set(0, 3.15, -8.7);
   doorSign.rotation.y = Math.PI;
   scene.add(doorSign);
+  const gardenSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.8, 0.7),
+    new THREE.MeshBasicMaterial({ map: makeLabelTexture('GARDEN', 'home'), transparent: true }),
+  );
+  gardenSign.position.set(8.55, 1.7, 2.15);
+  gardenSign.rotation.y = -Math.PI / 2;
+  scene.add(gardenSign);
 
   addWorkbench(scene, solids);
   addChest(scene, solids);
@@ -738,14 +737,11 @@ function addHome(scene, solids) {
   const warm = new THREE.PointLight('#ffe0b0', 6, 16, 2);
   warm.position.set(0, 3.6, -1);
   scene.add(warm);
-  const loungeLight = new THREE.PointLight('#ffd7a4', 8, 18, 2);
-  loungeLight.position.set(15, 3.4, 1.2);
-  scene.add(loungeLight);
-  const cyan = new THREE.PointLight(BRAND.atCyan, 3, 8, 2);
-  cyan.position.set(19.4, 1.6, -4.6);
+  const cyan = new THREE.PointLight(BRAND.atCyan, 2.4, 7, 2);
+  cyan.position.set(PLINTH_X[2] + 1.1, 1.6, PLINTH_Z);
   scene.add(cyan);
-  const pink = new THREE.PointLight(BRAND.questionPink, 2.5, 8, 2);
-  pink.position.set(11.2, 1.6, -4.6);
+  const pink = new THREE.PointLight(BRAND.questionPink, 2, 7, 2);
+  pink.position.set(PLINTH_X[0] - 1.1, 1.6, PLINTH_Z);
   scene.add(pink);
 
   return { updatePartKit };
@@ -838,39 +834,30 @@ function addLounge(scene, solids) {
     roughness: 0.38,
   });
   const ink = new THREE.MeshStandardMaterial({ color: '#242424', roughness: 0.6 });
-  const wood = new THREE.MeshStandardMaterial({ color: '#8d6844', roughness: 0.65 });
 
-  // Sofa against the south side, facing the three builds.
-  addBox(scene, solids, [2.6, 0.32, 0.9], [14.8, 0.28, 3.45], cream, true);
-  addBox(scene, null, [2.6, 0.7, 0.22], [14.8, 0.7, 3.82], cream, false);
-  addBox(scene, null, [0.22, 0.42, 0.9], [13.55, 0.4, 3.45], gold, false);
-  addBox(scene, null, [0.22, 0.42, 0.9], [16.05, 0.4, 3.45], gold, false);
-  addBox(scene, null, [0.32, 0.16, 0.2], [14.2, 0.5, 3.15], new THREE.MeshStandardMaterial({
-    color: BRAND.atCyan,
-    roughness: 0.45,
-  }), false);
-  addBox(scene, null, [0.32, 0.16, 0.2], [15.4, 0.5, 3.15], new THREE.MeshStandardMaterial({
-    color: BRAND.questionPink,
-    roughness: 0.45,
-  }), false);
-
-  addBox(scene, solids, [1.5, 0.34, 0.8], [14.8, 0.2, 0.85], wood, true);
-  const card = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.56, 0.28),
-    new THREE.MeshBasicMaterial({ map: makeLabelTexture('MENU', ''), transparent: true }),
+  const about = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.5, 0.75),
+    new THREE.MeshBasicMaterial({ map: makeLabelTexture('ABOUT', 'home'), transparent: true }),
   );
-  card.rotation.x = -Math.PI / 2;
-  card.position.set(14.8, 0.39, 0.85);
-  scene.add(card);
+  about.position.set(-8.95, 1.7, 5.5);
+  about.rotation.y = Math.PI / 2;
+  scene.add(about);
+  const contact = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.5, 0.75),
+    new THREE.MeshBasicMaterial({ map: makeLabelTexture('CONTACT', 'soon'), transparent: true }),
+  );
+  contact.position.set(-8.95, 1.65, 3.5);
+  contact.rotation.y = Math.PI / 2;
+  scene.add(contact);
 
   BUILDS.forEach((build, index) => {
     const x = PLINTH_X[index];
-    addBox(scene, solids, [1.45, 0.55, 1.45], [x, 0.275, -4.05], cream, true);
-    addBox(scene, null, [1.5, 0.05, 1.5], [x, 0.57, -4.05], gold, false);
+    addBox(scene, solids, [1.45, 0.55, 1.45], [x, 0.275, PLINTH_Z - 0.9], cream, true);
+    addBox(scene, null, [1.5, 0.05, 1.5], [x, 0.57, PLINTH_Z - 0.9], gold, false);
     const mini = createCoupe(build);
     mini.scale.setScalar(0.26);
     mini.rotation.y = -Math.PI / 2;
-    mini.position.set(x, 0.6, -4.05);
+    mini.position.set(x, 0.6, PLINTH_Z - 0.9);
     mini.traverse((node) => {
       node.castShadow = false;
     });
@@ -882,7 +869,8 @@ function addLounge(scene, solids) {
         transparent: true,
       }),
     );
-    label.position.set(x, 0.46, -3.28);
+    label.position.set(x, 0.46, PLINTH_Z - 0.9 - 0.78);
+    label.rotation.y = Math.PI;
     scene.add(label);
   });
 
@@ -892,36 +880,14 @@ function addLounge(scene, solids) {
     emissiveIntensity: 0.55,
     roughness: 0.3,
   });
-  const cyanLamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 12), lampMat(BRAND.atCyan));
-  cyanLamp.position.set(19.6, 1.35, -4.8);
+  const cyanLamp = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), lampMat(BRAND.atCyan));
+  cyanLamp.position.set(PLINTH_X[2] + 1.05, 1.15, PLINTH_Z - 0.9);
   scene.add(cyanLamp);
-  const pinkLamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 12), lampMat(BRAND.questionPink));
-  pinkLamp.position.set(11.1, 1.35, -4.8);
+  const pinkLamp = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), lampMat(BRAND.questionPink));
+  pinkLamp.position.set(PLINTH_X[0] - 1.05, 1.15, PLINTH_Z - 0.9);
   scene.add(pinkLamp);
-  addBox(scene, null, [0.08, 1.2, 0.08], [19.6, 0.6, -4.8], ink, false);
-  addBox(scene, null, [0.08, 1.2, 0.08], [11.1, 0.6, -4.8], ink, false);
-
-  const about = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.6, 0.8),
-    new THREE.MeshBasicMaterial({ map: makeLabelTexture('ABOUT', 'home'), transparent: true }),
-  );
-  about.position.set(11.4, 1.55, 6.35);
-  scene.add(about);
-  const contact = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.6, 0.8),
-    new THREE.MeshBasicMaterial({ map: makeLabelTexture('CONTACT', 'soon'), transparent: true }),
-  );
-  contact.position.set(18.3, 1.5, 6.35);
-  scene.add(contact);
-
-  const rug = new THREE.Mesh(
-    new THREE.CircleGeometry(2.1, 32),
-    new THREE.MeshStandardMaterial({ color: '#f3e2b0', roughness: 0.85 }),
-  );
-  rug.rotation.x = -Math.PI / 2;
-  rug.position.set(14.8, 0.03, 2.2);
-  rug.receiveShadow = true;
-  scene.add(rug);
+  addBox(scene, null, [0.07, 1.05, 0.07], [PLINTH_X[2] + 1.05, 0.52, PLINTH_Z - 0.9], ink, false);
+  addBox(scene, null, [0.07, 1.05, 0.07], [PLINTH_X[0] - 1.05, 0.52, PLINTH_Z - 0.9], ink, false);
 }
 
 function addRocks(scene, solids) {

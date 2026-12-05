@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CAMERA_CAP, DOOR_HALF_Z, FLOOR_Y, GARDEN_Y, GLASS_X, inAlcove, inGarden, roomAt } from './homePlan.js';
 
 // Square top-down map. North (−Z) is the street grid, southwest is the
 // elevated off-road, southeast is the flat circuit, and the home building
@@ -49,9 +50,15 @@ export function hillHeight(x, z) {
 }
 
 // Interior volumes. Walls live just outside these boxes; see world.js.
+// The home replaces the old lounge and sits east of the garage, with the
+// garden between the garage door and the living-room slider.
 export function interiorAt(x, z) {
-  if (x >= -9 && x <= 9 && z >= -8 && z <= 8) return 'garage';
-  if (x >= 9 && x <= 21.2 && z >= -5.8 && z <= 6.4) return 'lounge';
+  if (x >= -9 && x <= 9.22 && z >= -8 && z <= 8) return 'garage';
+  const room = roomAt(x, z);
+  if (room) return room;
+  if (x >= GLASS_X - 0.18 && x <= GLASS_X + 0.08 && Math.abs(z) <= DOOR_HALF_Z) return 'living';
+  if (inGarden(x, z)) return 'garden';
+  if (inAlcove(x, z)) return 'alcove';
   return null;
 }
 
@@ -61,15 +68,30 @@ export function surfaceY(x, z) {
   const ground = hillHeight(x, z);
   const room = interiorAt(x, z);
   if (room === 'garage') return Math.max(ground, 0.02);
-  if (room === 'lounge') return Math.max(ground, 0.025);
+  if (room === 'garden' || room === 'alcove') return Math.max(ground, GARDEN_Y);
+  if (room) return Math.max(ground, FLOOR_Y);
   return ground;
+}
+
+// How high the camera may rise before the ceiling pulls it in.
+export function ceilingY(x, z) {
+  const room = interiorAt(x, z);
+  if (room === 'garage') return 4.72;
+  if (room && room !== 'garden' && room !== 'alcove') return CAMERA_CAP;
+  return null;
 }
 
 export function placeName(x, z) {
   const room = interiorAt(x, z);
   if (room === 'garage') return 'Garage';
-  if (room === 'lounge') return 'Lounge';
-  if (Math.hypot(x, z) < PLAZA_RADIUS) return 'Garage & Lounge';
+  if (room === 'living') return 'Living Room';
+  if (room === 'kitchen') return 'Kitchen';
+  if (room === 'toilet') return 'Toilet';
+  if (room === 'bath') return 'Bathroom';
+  if (room === 'bedroom') return 'Bedroom';
+  if (room === 'garden') return 'Garden';
+  if (room === 'alcove') return 'Side court';
+  if (Math.hypot(x, z) < PLAZA_RADIUS) return 'Garage & Home';
   const zone = zoneAt(x, z);
   if (zone === 'city') return 'Street Racer';
   if (zone === 'offroad') return '4×4 / Off-road';

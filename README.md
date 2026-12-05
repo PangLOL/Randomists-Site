@@ -1,6 +1,6 @@
 # Randomists
 
-A playable Three.js slice of the Randomists open-world portfolio. You start on foot in the garage, in third person, and can walk into the lounge or out onto the map.
+A playable Three.js slice of the Randomists open-world portfolio. You start on foot in the garage, in third person, and can walk through the garden into the house or out onto the map.
 
 ## Run locally
 
@@ -23,11 +23,11 @@ The on-screen pad, A, and B are enough. A keyboard is optional, not required.
 - B: sprint on foot, brake in the car.
 - Exit: leave the car anywhere and keep walking.
 
-Walk up to the bench (or the lounge table) and open **Pre-battle**. Pick a build — street, rally, or time attack — and equip it. The coupe swaps body panels, suspension, tires, aero, and engine hardware, and the stat bars update before you drive. Then walk up to the car and enter it.
+Walk up to the bench (or the dining table in the house) and open **Pre-battle**. Pick a build — street, rally, or time attack — and equip it. The coupe swaps body panels, suspension, tires, aero, and engine hardware, and the stat bars update before you drive. Then walk up to the car and enter it.
 
-The lounge is the room east of the garage. Rest on the sofa, look at the three builds on their plinths, or open the same menu from the table.
+The three build plinths are along the south side of the garage. The east door opens onto a garden. Across the garden, the living-room wall is a glass sliding door. The house behind it follows the floor plan: living room, narrow toilet, kitchen, bath, and bedroom. Rest on the sofa or the bed.
 
-Outside, the square map matches the layout reference: garage and lounge in the center, city streets to the north (video), elevated hills to the southwest (gadgets), and a flat Suzuka-style circuit of about 1.5 km to the southeast (games). It is not a Nürburgring layout. Dark walls bound the square.
+Outside, the square map matches the layout reference: garage and home in the center, city streets to the north (video), elevated hills to the southwest (gadgets), and a flat Suzuka-style circuit of about 1.5 km to the southeast (games). It is not a Nürburgring layout. Dark walls bound the square.
 
 ## Where to change colors and logos
 

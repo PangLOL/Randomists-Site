@@ -8,7 +8,7 @@ import { BUILD_BY_ID, BUILDS, createCoupe, spinWheels } from './car.js';
 import { createAvatar, updateAvatar } from './avatar.js';
 import { createInput } from './input.js';
 import { createUI } from './ui.js';
-import { createWorld, nearestItem, resolveCircle } from './world.js';
+import { createWorld, nearestItem, resolveCircle, stepCircle } from './world.js';
 import {
   cameraOffset,
   COUPE_NOSE_YAW,
@@ -17,7 +17,7 @@ import {
   rightFromYaw,
   yawFromForward,
 } from './facing.js';
-import { hillHeight, placeName, surfaceY, zoneAt } from './layout.js';
+import { ceilingY, hillHeight, interiorAt, placeName, surfaceY, zoneAt } from './layout.js';
 
 const rootStyle = document.documentElement.style;
 rootStyle.setProperty('--brand-hash-magenta', BRAND.hashMagenta);
@@ -134,7 +134,9 @@ composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 composer.setPixelRatio(renderer.getPixelRatio());
 
-const AVATAR_RADIUS = 0.36;
+// Narrow rooms in the house are under a metre wide. 0.28 m still
+// clears the avatar's body and fits the toilet and the bedroom passage.
+const AVATAR_RADIUS = 0.28;
 let currentItem = null;
 const clock = new THREE.Clock();
 
@@ -436,9 +438,11 @@ function frame() {
     const vz = (fz * axis.y + rz * axis.x) * speed;
     moving = Math.hypot(vx, vz) > 0.2;
     if (moving) avatar.rotation.y = yawFromForward(vx, vz);
-    const solved = resolveCircle(
-      avatar.position.x + vx * dt,
-      avatar.position.z + vz * dt,
+    const solved = stepCircle(
+      avatar.position.x,
+      avatar.position.z,
+      vx * dt,
+      vz * dt,
       AVATAR_RADIUS,
       world.solids,
     );
@@ -474,7 +478,15 @@ function frame() {
     const fz = forward.z;
     const desiredX = carRig.position.x + fx * state.speed * dt;
     const desiredZ = carRig.position.z + fz * state.speed * dt;
-    const solved = resolveCircle(desiredX, desiredZ, build.collide, world.solids);
+    const solved = stepCircle(
+      carRig.position.x,
+      carRig.position.z,
+      fx * state.speed * dt,
+      fz * state.speed * dt,
+      build.collide,
+      world.solids,
+      0.35,
+    );
     if (Math.hypot(solved.x - desiredX, solved.z - desiredZ) > 0.04) state.speed *= 0.35;
     const ahead = hillHeight(solved.x + fx, solved.z + fz);
     const behind = hillHeight(solved.x - fx, solved.z - fz);
@@ -515,10 +527,23 @@ function frame() {
   const oz = offset.z;
   let dist = cam.dist;
   const focusY = actor.y + (driving ? 0.95 : 1.25);
-  const floor = driving ? 3.8 : 2.3;
-  for (let sample = 0.6; sample < dist; sample += 0.35) {
-    if (world.cameraBlocked(actor.x + ox * sample, focusY + oy * sample, actor.z + oz * sample)) {
-      dist = Math.max(floor, sample - 0.2);
+  // The house is only 2.75 m tall and some rooms are under a metre wide.
+  // Pull the camera in close there so it stays inside the room.
+  const cap = ceilingY(actor.x, actor.z);
+  const here = interiorAt(actor.x, actor.z);
+  const tightRoom = !driving && cap != null && cap < 3;
+  const floor = driving ? 3.8 : tightRoom ? 0.42 : 2.3;
+  const sampleStart = tightRoom ? 0.15 : 0.6;
+  const sampleStep = tightRoom ? 0.05 : 0.35;
+  for (let sample = sampleStart; sample < dist; sample += sampleStep) {
+    const sx = actor.x + ox * sample;
+    const sy = focusY + oy * sample;
+    const sz = actor.z + oz * sample;
+    // Stay in the room. A far camera was leaving through doorways and
+    // sitting in the ceiling of the next room.
+    const leftRoom = tightRoom && interiorAt(sx, sz) !== here;
+    if (leftRoom || world.cameraBlocked(sx, sy, sz)) {
+      dist = Math.max(floor, sample - 0.08);
       break;
     }
   }
@@ -557,6 +582,7 @@ if (import.meta.env.DEV) {
   window.__rw = {
     state,
     avatar,
+    camera,
     carRig,
     world,
     teleport(x, z) {
