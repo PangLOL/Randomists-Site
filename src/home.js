@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { sitOffset } from './avatar.js';
+import { markStructure } from './occlusion.js';
 import {
   ALCOVE,
   CAMERA_CAP,
@@ -151,13 +152,14 @@ function shapeFrom(points) {
   return shape;
 }
 
-function addFloor(scene, points, y, material) {
+function addFloor(scene, points, y, material, label) {
   const geo = new THREE.ShapeGeometry(shapeFrom(points));
   geo.rotateX(-Math.PI / 2);
   const mesh = new THREE.Mesh(geo, material);
   mesh.position.y = y;
   mesh.receiveShadow = true;
   scene.add(mesh);
+  if (label) markStructure(mesh, label);
   return mesh;
 }
 
@@ -189,6 +191,7 @@ function addRoof(scene, material) {
   mesh.castShadow = false;
   mesh.receiveShadow = true;
   scene.add(mesh);
+  markStructure(mesh, 'roof');
 }
 
 function boxAt(scene, solids, x, y, z, w, h, d, material, collide = false) {
@@ -259,6 +262,7 @@ function addWall(scene, solids, ax, ay, bx, by, sample, toward, away, holes, she
     mesh.castShadow = false;
     mesh.receiveShadow = true;
     scene.add(mesh);
+    markStructure(mesh, 'wall');
     let minX = cx - sizeX / 2;
     let maxX = cx + sizeX / 2;
     let minZ = cz - sizeZ / 2;
@@ -317,12 +321,14 @@ function addGlassWall(scene, solids, materials) {
     pane.position.set(x, glassY + glassH / 2, (za + zb) / 2);
     pane.renderOrder = 3;
     scene.add(pane);
+    markStructure(pane, 'glass');
     const frame = new THREE.Mesh(
       new THREE.BoxGeometry(0.06, glassH + 0.04, 0.05),
       materials.frame,
     );
     frame.position.set(x, glassY + glassH / 2, za);
     scene.add(frame);
+    markStructure(frame, 'frame');
     const midCount = Math.max(1, Math.round(width / 0.7));
     for (let i = 1; i < midCount; i += 1) {
       const mullion = new THREE.Mesh(
@@ -331,6 +337,7 @@ function addGlassWall(scene, solids, materials) {
       );
       mullion.position.set(x, glassY + glassH / 2, za + (width * i) / midCount);
       scene.add(mullion);
+      markStructure(mullion, 'frame');
     }
     solids.push({
       minX: x - 0.06,
@@ -350,6 +357,7 @@ function addGlassWall(scene, solids, materials) {
   );
   end.position.set(x, glassY + glassH / 2, z1);
   scene.add(end);
+  markStructure(end, 'frame');
 
   const head = new THREE.Mesh(
     new THREE.BoxGeometry(0.1, CEILING - (glassY + glassH), z1 - z0),
@@ -357,12 +365,14 @@ function addGlassWall(scene, solids, materials) {
   );
   head.position.set(x, (glassY + glassH + CEILING) / 2, (z0 + z1) / 2);
   scene.add(head);
+  markStructure(head, 'frame');
   const track = new THREE.Mesh(
     new THREE.BoxGeometry(0.08, 0.04, z1 - z0),
     materials.frame,
   );
   track.position.set(x, 0.07, (z0 + z1) / 2);
   scene.add(track);
+  markStructure(track, 'frame');
 
   // A parked leaf shows the wall is a slider, not a fixed window.
   const leafW = 0.85;
@@ -373,6 +383,7 @@ function addGlassWall(scene, solids, materials) {
   leaf.position.set(x + 0.04, glassY + glassH / 2, open0 - leafW / 2 + 0.08);
   leaf.renderOrder = 3;
   scene.add(leaf);
+  markStructure(leaf, 'glass');
 
   addDrape(scene, x + 0.18, open0 + 0.22, 0.42, 2.25, 2.5, Math.PI / 2, materials.drape);
   addDrape(scene, x + 0.2, open0 + 0.38, 0.28, 2.15, 2.48, Math.PI / 2, materials.drapeLight);
@@ -385,6 +396,7 @@ function addGlassWall(scene, solids, materials) {
   rod.rotation.x = Math.PI / 2;
   rod.position.set(x + 0.16, 2.48, (z0 + z1) / 2);
   scene.add(rod);
+  markStructure(rod, 'frame');
 }
 
 function addDrape(scene, x, z, w, h, yTop, rotY, material) {
@@ -392,6 +404,7 @@ function addDrape(scene, x, z, w, h, yTop, rotY, material) {
   mesh.position.set(x, yTop - h / 2, z);
   mesh.rotation.y = rotY;
   scene.add(mesh);
+  markStructure(mesh, 'drape');
 }
 
 function addWindow(scene, materials, px, py, w, h, sill, normal) {
@@ -409,6 +422,7 @@ function addWindow(scene, materials, px, py, w, h, sill, normal) {
   pane.renderOrder = 3;
   group.add(frame, pane);
   scene.add(group);
+  markStructure(group, 'window');
 }
 
 function addDoorLeaf(scene, materials, px, py, width, axis, swing) {
@@ -425,12 +439,14 @@ function addDoorLeaf(scene, materials, px, py, width, axis, swing) {
   group.add(panel);
   group.rotation.y = swing;
   scene.add(group);
+  markStructure(group, 'door');
   const header = new THREE.Mesh(
     new THREE.BoxGeometry(axis === 'x' ? width : 0.1, CEILING - 2.08, axis === 'z' ? width : 0.1),
     materials.frame,
   );
   header.position.set(cx, (2.08 + CEILING) / 2, cz);
   scene.add(header);
+  markStructure(header, 'door');
 }
 
 function addShell(scene, solids, materials) {
@@ -439,11 +455,11 @@ function addShell(scene, solids, materials) {
   addFloor(scene, ROOMS.bedroom, FLOOR_Y, materials.floorBed);
   addFloor(scene, ROOMS.toilet, FLOOR_Y, materials.floorToilet);
   addFloor(scene, ROOMS.bath, FLOOR_Y, materials.floorBath);
-  addFloor(scene, ROOMS.living, CEILING - 0.02, materials.ceiling);
-  addFloor(scene, ROOMS.kitchen, CEILING - 0.02, materials.ceiling);
-  addFloor(scene, ROOMS.bedroom, CEILING - 0.02, materials.ceiling);
-  addFloor(scene, ROOMS.toilet, CEILING - 0.02, materials.ceiling);
-  addFloor(scene, ROOMS.bath, CEILING - 0.02, materials.ceiling);
+  addFloor(scene, ROOMS.living, CEILING - 0.02, materials.ceiling, 'ceiling');
+  addFloor(scene, ROOMS.kitchen, CEILING - 0.02, materials.ceiling, 'ceiling');
+  addFloor(scene, ROOMS.bedroom, CEILING - 0.02, materials.ceiling, 'ceiling');
+  addFloor(scene, ROOMS.toilet, CEILING - 0.02, materials.ceiling, 'ceiling');
+  addFloor(scene, ROOMS.bath, CEILING - 0.02, materials.ceiling, 'ceiling');
   addRoof(scene, materials.roof);
 
   const none = [];
@@ -960,6 +976,7 @@ function addTree(scene, solids, x, z, materials) {
 }
 
 export function buildHome(scene, solids) {
+  const markFrom = solids.length;
   const materials = makeMaterials();
   addShell(scene, solids, materials);
   const pole = addPole(scene, solids, materials);
@@ -969,6 +986,7 @@ export function buildHome(scene, solids) {
   addBath(scene, solids, materials);
   const bedroom = addBedroom(scene, solids, materials);
   addGarden(scene, solids, materials);
+  for (let i = markFrom; i < solids.length; i += 1) solids[i].home = true;
 
   return {
     cameraCap: CAMERA_CAP,

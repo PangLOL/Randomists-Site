@@ -6,9 +6,10 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BRAND } from './brand.js';
 import { BUILD_BY_ID, BUILDS, createCoupe, spinWheels } from './car.js';
 import { loadStreetPrelude, STREET_NOSE_YAW } from './prelude.js';
-import { AVATAR_FOCUS, AVATAR_FOCUS_INDOOR, createAvatar, updateAvatar } from './avatar.js';
+import { AVATAR_FOCUS, createAvatar, updateAvatar } from './avatar.js';
 import { createInput } from './input.js';
 import { createUI } from './ui.js';
+import { updateOcclusion } from './occlusion.js';
 import { createWorld, nearestItem, resolveCircle, stepCircle } from './world.js';
 import {
   cameraOffset,
@@ -18,7 +19,7 @@ import {
   rightFromYaw,
   yawFromForward,
 } from './facing.js';
-import { ceilingY, hillHeight, interiorAt, placeName, surfaceY, zoneAt } from './layout.js';
+import { hillHeight, placeName, surfaceY, zoneAt } from './layout.js';
 
 const rootStyle = document.documentElement.style;
 rootStyle.setProperty('--brand-hash-magenta', BRAND.hashMagenta);
@@ -544,39 +545,46 @@ function frame() {
   const oy = offset.y;
   const oz = offset.z;
   let dist = driving ? cam.driveDist : cam.dist;
-  // The house is only 2.75 m tall and some rooms are under a metre wide.
-  // Pull the camera in close there so it stays inside the room.
-  const cap = ceilingY(actor.x, actor.z);
-  const here = interiorAt(actor.x, actor.z);
-  const tightRoom = !driving && cap != null && cap < 3;
-  // Crown aim outdoors. Indoors that aim shoves the camera into a 1.75 m
-  // body under the 2.75 m ceiling, so the look drops to the chest.
-  const focusTarget = driving ? 0.95 : tightRoom ? AVATAR_FOCUS_INDOOR : AVATAR_FOCUS;
+  // Same crown aim in the garage and the house. The old indoor chest aim
+  // only existed so a shortened boom could still see the whole figure.
+  const focusTarget = driving ? 0.95 : AVATAR_FOCUS;
   cam.focusLift = damp(cam.focusLift, focusTarget, driving ? 8 : 4, dt);
   const focusY = actor.y + cam.focusLift;
-  const floor = driving ? 3.8 : tightRoom ? 0.42 : 2.3;
-  const sampleStart = tightRoom ? 0.15 : 0.6;
-  const sampleStep = tightRoom ? 0.05 : 0.35;
   const targetFov = driving ? DRIVE_FOV + DRIVE_FOV_SPEED * pace : FOOT_FOV;
   cam.fov = driving ? damp(cam.fov, targetFov, 5, dt) : FOOT_FOV;
   if (Math.abs(camera.fov - cam.fov) > 0.02) {
     camera.fov = cam.fov;
     camera.updateProjectionMatrix();
   }
-  for (let sample = sampleStart; sample < dist; sample += sampleStep) {
-    const sx = actor.x + ox * sample;
-    const sy = focusY + oy * sample;
-    const sz = actor.z + oz * sample;
-    // Stay in the room. A far camera was leaving through doorways and
-    // sitting in the ceiling of the next room.
-    const leftRoom = tightRoom && interiorAt(sx, sz) !== here;
-    if (leftRoom || world.cameraBlocked(sx, sy, sz)) {
-      dist = Math.max(floor, sample - 0.08);
-      break;
+  if (driving) {
+    const floor = 3.8;
+    for (let sample = 0.6; sample < dist; sample += 0.35) {
+      const sx = actor.x + ox * sample;
+      const sy = focusY + oy * sample;
+      const sz = actor.z + oz * sample;
+      if (world.cameraBlocked(sx, sy, sz)) {
+        dist = Math.max(floor, sample - 0.08);
+        break;
+      }
+    }
+  } else {
+    // Chosen zoom stays. House walls and the 2.75 m ceiling are hidden
+    // by updateOcclusion instead of shoving the lens at the avatar.
+    // City blocks and the map wall still shorten the boom, and only when
+    // the sample is inside that solid.
+    for (let sample = 0.6; sample < dist; sample += 0.35) {
+      const sx = actor.x + ox * sample;
+      const sy = focusY + oy * sample;
+      const sz = actor.z + oz * sample;
+      if (world.cameraBlocked(sx, sy, sz, { ceilings: false, home: false })) {
+        dist = Math.max(2.3, sample - 0.08);
+        break;
+      }
     }
   }
   camera.position.set(actor.x + ox * dist, focusY + oy * dist, actor.z + oz * dist);
   camera.lookAt(actor.x, focusY, actor.z);
+  updateOcclusion(camera, avatar, !driving);
 
   sun.position.set(actor.x + 26, actor.y + 44, actor.z + 16);
   sun.target.position.set(actor.x, actor.y, actor.z);
