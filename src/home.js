@@ -13,6 +13,7 @@ import {
   SHELL,
   WALL_T,
   planToWorld,
+  planYaw,
 } from './homePlan.js';
 
 // Low-poly stand-in for the Planner 5D home. Positions come from the
@@ -374,13 +375,13 @@ function addGlassWall(scene, solids, materials) {
   scene.add(track);
   markStructure(track, 'frame');
 
-  // A parked leaf shows the wall is a slider, not a fixed window.
+  // The leaf is slid fully clear of the opening, parked on the north jamb.
   const leafW = 0.85;
   const leaf = new THREE.Mesh(
     new THREE.BoxGeometry(0.03, glassH - 0.08, leafW),
     materials.glass,
   );
-  leaf.position.set(x + 0.04, glassY + glassH / 2, open0 - leafW / 2 + 0.08);
+  leaf.position.set(x + 0.04, glassY + glassH / 2, open0 - leafW / 2);
   leaf.renderOrder = 3;
   scene.add(leaf);
   markStructure(leaf, 'glass');
@@ -519,11 +520,15 @@ function addShell(scene, solids, materials) {
   addDrape(scene, 25.88, bedWinZ + 0.42, 0.38, 1.15, 2.45, Math.PI / 2, materials.drape);
   addDrape(scene, 25.9, bedWinZ + 0.55, 0.22, 1.05, 2.42, Math.PI / 2, materials.drapeLight);
 
-  addDoorLeaf(scene, materials, 3781.7, 3820.8, 0.78, 'z', -1.2);
-  addDoorLeaf(scene, materials, 3926.6, 3879.6, 0.84, 'x', 1.15);
-  addDoorLeaf(scene, materials, 3971.6, 4085.2, 0.8, 'z', 1.05);
-  addDoorLeaf(scene, materials, 4020.4, 4042.2, 0.9, 'x', -1.1);
-  addDoorLeaf(scene, materials, 3927.2, 4204.9, 0.84, 'x', 1.2);
+  // Swing 0 lies along world +X. On an east–west opening (axis x) that is
+  // closed, so ±π/2 is flat open. On a north–south opening (axis z) swing 0
+  // is already clear of the doorway.
+  const OPEN = Math.PI / 2;
+  addDoorLeaf(scene, materials, 3781.7, 3820.8, 0.78, 'z', 0);
+  addDoorLeaf(scene, materials, 3926.6, 3879.6, 0.84, 'x', OPEN);
+  addDoorLeaf(scene, materials, 3971.6, 4085.2, 0.8, 'z', 0);
+  addDoorLeaf(scene, materials, 4020.4, 4042.2, 0.9, 'x', -OPEN);
+  addDoorLeaf(scene, materials, 3927.2, 4204.9, 0.84, 'x', OPEN);
 }
 
 function addPole(scene, solids, materials) {
@@ -556,21 +561,24 @@ function addPole(scene, solids, materials) {
 function addLiving(scene, solids, materials) {
   const sofa = materials.sofa;
   const seat = 0.4;
-  boxAt(scene, solids, 17.85, FLOOR_Y, 2.42, 1.85, seat, 0.72, sofa, true);
-  boxAt(scene, null, 17.85, FLOOR_Y + seat, 2.7, 1.85, 0.42, 0.14, materials.sofaDark, false);
-  boxAt(scene, null, 17.05, FLOOR_Y, 1.95, 0.72, seat, 1.15, sofa, false);
-  boxAt(scene, null, 16.78, FLOOR_Y + seat, 1.95, 0.14, 0.42, 1.15, materials.sofaDark, false);
-  // One solid for the return so the corner reads as a single seat.
+  // Corner sofa s/21492. Plan centre is (17.20, 2.64), angle 270, so the
+  // long arm runs east–west against the south wall and the return is west.
+  const sofaX = 17.45;
+  const sofaZ = 2.5;
+  boxAt(scene, solids, sofaX, FLOOR_Y, sofaZ, 2.3, seat, 0.75, sofa, true);
+  boxAt(scene, null, sofaX, FLOOR_Y + seat, sofaZ + 0.3, 2.3, 0.42, 0.16, materials.sofaDark, false);
+  boxAt(scene, solids, 16.62, FLOOR_Y, 1.9, 0.75, seat, 1.2, sofa, true);
+  boxAt(scene, null, 16.34, FLOOR_Y + seat, 1.9, 0.16, 0.42, 1.2, materials.sofaDark, false);
   solids.push({
-    minX: 16.7,
-    maxX: 17.42,
-    minZ: 1.4,
-    maxZ: 2.55,
+    minX: 16.25,
+    maxX: 17.0,
+    minZ: 1.3,
+    maxZ: 2.5,
     tall: true,
     top: 0.85,
   });
-  boxAt(scene, null, 17.4, FLOOR_Y + seat, 2.28, 0.42, 0.1, 0.38, materials.tanChair, false);
-  boxAt(scene, null, 18.3, FLOOR_Y + seat, 2.28, 0.42, 0.1, 0.38, materials.leather, false);
+  boxAt(scene, null, 16.95, FLOOR_Y + seat, sofaZ - 0.08, 0.42, 0.1, 0.38, materials.tanChair, false);
+  boxAt(scene, null, 17.9, FLOOR_Y + seat, sofaZ - 0.08, 0.42, 0.1, 0.38, materials.leather, false);
 
   const [rugX, rugZ] = planToWorld(3922.8, 3601.5);
   const rug = new THREE.Mesh(
@@ -582,20 +590,21 @@ function addLiving(scene, solids, materials) {
   rug.receiveShadow = true;
   scene.add(rug);
 
+  // Large mat s/24211 just inside the slider.
+  const [matX, matZ] = planToWorld(4069.77, 3415.67);
   const entry = new THREE.Mesh(
-    new THREE.CircleGeometry(0.85, 28),
+    new THREE.CircleGeometry(1.05, 28),
     mat('#cbb89a', { roughness: 0.92 }),
   );
   entry.rotation.x = -Math.PI / 2;
-  entry.scale.set(1.35, 1, 0.85);
-  entry.position.set(16.85, FLOOR_Y + 0.006, -0.15);
+  entry.position.set(matX, FLOOR_Y + 0.006, matZ);
   entry.receiveShadow = true;
   scene.add(entry);
 
-  // Dining table s/17418, just inside and north of the pole.
-  const [tableX, tableZ] = planToWorld(4055.3, 3573.4);
-  boxAt(scene, solids, tableX, FLOOR_Y, tableZ, 1.15, 0.74, 0.72, materials.wood, true);
-  for (const [dx, dz] of [[0, -0.55], [0.72, 0], [-0.72, 0], [0, 0.5]]) {
+  // Dining set s/17418, 1.7 m square, angle 270.
+  const [tableX, tableZ] = planToWorld(4055.35, 3573.37);
+  boxAt(scene, solids, tableX, FLOOR_Y, tableZ, 1.7, 0.74, 1.7, materials.wood, true);
+  for (const [dx, dz] of [[0, -1.08], [1.08, 0], [-1.08, 0], [0, 1.08]]) {
     const chair = new THREE.Group();
     chair.position.set(tableX + dx, FLOOR_Y, tableZ + dz);
     chair.rotation.y = Math.atan2(dx, dz);
@@ -607,9 +616,17 @@ function addLiving(scene, solids, materials) {
     scene.add(chair);
   }
 
-  const [armX, armZ] = planToWorld(4205.4, 3504.3);
-  boxAt(scene, null, armX, FLOOR_Y, armZ, 0.7, 0.42, 0.7, materials.leather, false);
-  boxAt(scene, null, armX, FLOOR_Y + 0.42, armZ - 0.28, 0.7, 0.42, 0.12, materials.ink, false);
+  // Armchair s/574, plan angle 225°.
+  const [armX, armZ] = planToWorld(4205.41, 3504.26);
+  const arm = new THREE.Group();
+  arm.position.set(armX, FLOOR_Y, armZ);
+  arm.rotation.y = planYaw(225);
+  const armSeat = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.42, 0.7), materials.leather);
+  armSeat.position.y = 0.21;
+  const armBack = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.42, 0.12), materials.ink);
+  armBack.position.set(0, 0.63, -0.28);
+  arm.add(armSeat, armBack);
+  scene.add(arm);
 
   // Dark corner shelves, garden-north corner.
   boxAt(scene, solids, 16.85, FLOOR_Y, -2.55, 0.85, 1.15, 0.36, materials.ink, true);
@@ -658,7 +675,9 @@ function addLiving(scene, solids, materials) {
   led.position.set(tvX + tvW / 2 - 0.08, FLOOR_Y + cabH + 0.03, tvZ + 0.23);
   scene.add(led);
 
-  boxAt(scene, solids, 20.6, FLOOR_Y, -2.68, 1.05, 0.78, 0.4, materials.woodDark, true);
+  // Long north-wall cabinet, catalog 508, just east of the TV.
+  const [cabX, cabZ] = planToWorld(4294.2, 3818.31);
+  boxAt(scene, solids, cabX, FLOOR_Y, Math.min(cabZ, -2.62), 1.9, 0.78, 0.48, materials.woodDark, true);
   boxAt(scene, solids, 20.28, FLOOR_Y, 1.55, 0.38, 0.62, 0.9, materials.wood, true);
   boxAt(scene, null, 18.5, 1.05, 2.84, 0.7, 1.05, 0.04, materials.frame, false);
   const mirrorPane = new THREE.Mesh(
@@ -687,27 +706,31 @@ function addLiving(scene, solids, materials) {
   boxAt(scene, null, 16.58, FLOOR_Y, 2.55, 0.7, 0.42, 0.32, materials.wood, false);
 
   return {
-    sofa: { x: 17.7, z: 2.15 },
+    sofa: { x: sofaX, z: sofaZ - 0.15 },
     table: { x: tableX, z: tableZ },
     tv: { x: tvX, z: tvZ + 0.7 },
   };
 }
 
 function addKitchen(scene, solids, materials) {
-  // West run, clear of the door on the south-east corner.
-  boxAt(scene, solids, 21.85, FLOOR_Y, -0.95, 0.62, 0.9, 1.35, materials.ink, true);
-  boxAt(scene, null, 21.85, FLOOR_Y + 0.9, -0.95, 0.68, 0.05, 1.4, materials.counter, false);
+  // West run s/2782, along the north–south wall. Kept inside the room.
+  const [runX] = planToWorld(4252.71, 3954.62);
+  const runZ = -1.9;
+  boxAt(scene, solids, runX, FLOOR_Y, runZ, 0.62, 0.9, 1.9, materials.ink, true);
+  boxAt(scene, null, runX, FLOOR_Y + 0.9, runZ, 0.68, 0.05, 1.95, materials.counter, false);
   const sink = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.06, 0.32), materials.steel);
-  sink.position.set(21.85, FLOOR_Y + 0.96, -1.25);
+  sink.position.set(runX, FLOOR_Y + 0.96, runZ - 0.35);
   scene.add(sink);
   const tap = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.22, 8), materials.chrome);
-  tap.position.set(21.85, FLOOR_Y + 1.08, -1.12);
+  tap.position.set(runX, FLOOR_Y + 1.08, runZ - 0.22);
   scene.add(tap);
-  boxAt(scene, null, 21.85, FLOOR_Y + 0.92, -0.55, 0.5, 0.025, 0.5, materials.ink, false);
+  boxAt(scene, null, runX, FLOOR_Y + 0.92, runZ + 0.45, 0.5, 0.025, 0.5, materials.ink, false);
 
-  boxAt(scene, solids, 22.35, FLOOR_Y, -2.62, 1.15, 0.9, 0.58, materials.ink, true);
-  boxAt(scene, null, 22.35, FLOOR_Y + 0.9, -2.62, 1.2, 0.05, 0.64, materials.counter, false);
-  boxAt(scene, null, 22.35, FLOOR_Y + 1.45, -2.72, 1.15, 0.62, 0.34, materials.kitchen, false);
+  // North counter s/3091.
+  const [northX, northZ] = planToWorld(4290.72, 4035.91);
+  boxAt(scene, solids, northX, FLOOR_Y, Math.min(northZ, -2.58), 1.15, 0.9, 0.58, materials.ink, true);
+  boxAt(scene, null, northX, FLOOR_Y + 0.9, Math.min(northZ, -2.58), 1.2, 0.05, 0.64, materials.counter, false);
+  boxAt(scene, null, northX, FLOOR_Y + 1.45, Math.min(northZ, -2.58) - 0.1, 1.15, 0.62, 0.34, materials.kitchen, false);
 
   const [fridgeX, fridgeZ] = planToWorld(4230.2, 3962);
   boxAt(scene, solids, fridgeX, FLOOR_Y, fridgeZ, 0.7, 1.8, 0.7, materials.steel, true);
@@ -720,8 +743,7 @@ function addKitchen(scene, solids, materials) {
 }
 
 function addToilet(scene, materials) {
-  const [sinkX] = planToWorld(3845.7, 3934.6);
-  const sinkZ = 1.72;
+  const [sinkX, sinkZ] = planToWorld(3845.72, 3934.61);
   const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.72, 10), materials.ceramic);
   pedestal.position.set(sinkX, FLOOR_Y + 0.36, sinkZ);
   scene.add(pedestal);
@@ -732,14 +754,14 @@ function addToilet(scene, materials) {
   faucet.position.set(sinkX, FLOOR_Y + 0.9, sinkZ - 0.08);
   scene.add(faucet);
 
-  const [toiletX] = planToWorld(3878.5, 4029.7);
-  addToiletBowl(scene, materials, toiletX, 1.7);
+  const [toiletX, toiletZ] = planToWorld(3878.52, 4029.71);
+  addToiletBowl(scene, materials, toiletX, toiletZ);
 
   const glass = new THREE.Mesh(
     new THREE.PlaneGeometry(0.32, 0.5),
     mat('#e7eef2', { roughness: 0.08, metalness: 0.7 }),
   );
-  glass.position.set(sinkX, 1.45, 1.9);
+  glass.position.set(sinkX, 1.45, sinkZ + 0.22);
   scene.add(glass);
 }
 
@@ -757,68 +779,76 @@ function addToiletBowl(scene, materials, x, z) {
 }
 
 function addBath(scene, solids, materials) {
-  boxAt(scene, solids, 25.42, FLOOR_Y, 2.2, 0.72, 0.52, 1.25, materials.ceramic, true);
-  boxAt(scene, null, 25.42, FLOOR_Y + 0.5, 2.2, 0.58, 0.08, 1.05, mat('#d5e4ea', { roughness: 0.3 }), false);
+  // Tub s/11609, about 1.7 m along the east wall.
+  const [tubX, tubZ] = planToWorld(3807.56, 4308.81);
+  boxAt(scene, solids, tubX, FLOOR_Y, tubZ, 0.72, 0.52, 1.65, materials.ceramic, true);
+  boxAt(scene, null, tubX, FLOOR_Y + 0.5, tubZ, 0.58, 0.08, 1.45, mat('#d5e4ea', { roughness: 0.3 }), false);
   const head = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.16, 8), materials.chrome);
   head.rotation.z = Math.PI / 2;
-  head.position.set(25.7, 2.05, 2.55);
+  head.position.set(tubX + 0.28, 2.05, tubZ + 0.55);
   scene.add(head);
   const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.28, 6), materials.chrome);
-  arm.position.set(25.55, 1.95, 2.55);
+  arm.position.set(tubX + 0.12, 1.95, tubZ + 0.55);
   scene.add(arm);
-  addDrape(scene, 25.05, 2.55, 0.35, 1.5, 2.15, Math.PI / 2, materials.drapeLight);
+  addDrape(scene, tubX - 0.4, tubZ + 0.4, 0.35, 1.5, 2.15, Math.PI / 2, materials.drapeLight);
 
-  const [vanX, vanZ] = planToWorld(3764.1, 4209.7);
-  boxAt(scene, solids, vanX, FLOOR_Y, Math.min(vanZ, 2.55), 0.48, 0.8, 0.4, materials.wood, true);
-  boxAt(scene, null, vanX, FLOOR_Y + 0.8, Math.min(vanZ, 2.55), 0.52, 0.05, 0.44, materials.counter, false);
+  const [vanX, vanZ] = planToWorld(3764.1, 4209.71);
+  boxAt(scene, solids, vanX, FLOOR_Y, vanZ, 0.48, 0.8, 0.45, materials.wood, true);
+  boxAt(scene, null, vanX, FLOOR_Y + 0.8, vanZ, 0.52, 0.05, 0.48, materials.counter, false);
   const vMirror = new THREE.Mesh(
     new THREE.PlaneGeometry(0.4, 0.7),
     mat('#e4ecef', { roughness: 0.08, metalness: 0.75 }),
   );
-  vMirror.position.set(vanX, 1.55, 2.78);
+  vMirror.position.set(vanX, 1.55, vanZ + 0.16);
   scene.add(vMirror);
 
-  const [bathToiletX, bathToiletZ] = planToWorld(3894.6, 4341.8);
-  addToiletBowl(scene, materials, Math.min(bathToiletX, 25.72), Math.max(bathToiletZ, 1.28));
+  const [bathToiletX, bathToiletZ] = planToWorld(3894.64, 4341.8);
+  addToiletBowl(scene, materials, bathToiletX, bathToiletZ);
   solids.push({
-    minX: 25.5,
-    maxX: 25.9,
-    minZ: 1.1,
-    maxZ: 1.55,
+    minX: bathToiletX - 0.22,
+    maxX: bathToiletX + 0.22,
+    minZ: bathToiletZ - 0.22,
+    maxZ: bathToiletZ + 0.28,
     tall: true,
     top: 0.7,
   });
 }
 
 function addBedroom(scene, solids, materials) {
-  const bedX = 25.22;
-  const bedZ = -1.72;
-  boxAt(scene, solids, bedX, FLOOR_Y, bedZ, 1.5, 0.32, 1.9, materials.woodDark, true);
-  boxAt(scene, null, bedX - 0.02, FLOOR_Y + 0.32, bedZ, 1.42, 0.18, 1.82, materials.bed, false);
-  boxAt(scene, null, bedX + 0.62, FLOOR_Y + 0.32, bedZ, 0.1, 0.55, 1.9, materials.woodDark, false);
+  // Bed catalog 75. Plan centre (25.29, −1.74), angle 90°.
+  const [bedX, bedZ] = planToWorld(4200.3, 4299.88);
+  boxAt(scene, solids, bedX, FLOOR_Y, bedZ, 1.6, 0.32, 2.0, materials.woodDark, true);
+  boxAt(scene, null, bedX - 0.02, FLOOR_Y + 0.32, bedZ, 1.5, 0.18, 1.9, materials.bed, false);
+  boxAt(scene, null, bedX + 0.7, FLOOR_Y + 0.32, bedZ, 0.1, 0.55, 2.0, materials.woodDark, false);
   boxAt(scene, null, bedX + 0.35, FLOOR_Y + 0.5, bedZ - 0.45, 0.28, 0.12, 0.4, materials.bedSheet, false);
   boxAt(scene, null, bedX + 0.35, FLOOR_Y + 0.5, bedZ + 0.45, 0.28, 0.12, 0.4, materials.bedSheet, false);
 
-  const [chairX, chairZ] = planToWorld(4021.2, 4277.5);
-  boxAt(scene, null, chairX - 0.35, FLOOR_Y, chairZ + 0.25, 0.62, 0.4, 0.62, materials.leather, false);
-  boxAt(scene, null, chairX - 0.35, FLOOR_Y + 0.4, chairZ + 0.5, 0.62, 0.4, 0.1, materials.ink, false);
+  const [chairX, chairZ] = planToWorld(4021.2, 4277.46);
+  const chair = new THREE.Group();
+  chair.position.set(chairX, FLOOR_Y, chairZ);
+  chair.rotation.y = planYaw(40);
+  const chairSeat = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.4, 0.62), materials.leather);
+  chairSeat.position.y = 0.2;
+  const chairBack = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.4, 0.1), materials.ink);
+  chairBack.position.set(0, 0.6, -0.26);
+  chair.add(chairSeat, chairBack);
+  scene.add(chair);
 
-  boxAt(scene, solids, 23.85, FLOOR_Y, -2.55, 0.9, 1.7, 0.48, materials.ink, true);
-  boxAt(scene, solids, 23.48, FLOOR_Y, -0.45, 0.4, 0.7, 1.15, materials.woodDark, true);
+  // Dresser s/16902 on the north wall, and the two s/519 cabinets.
+  const [dressX, dressZ] = planToWorld(4306.34, 4300.47);
+  boxAt(scene, solids, dressX, FLOOR_Y, Math.min(dressZ, -2.68), 0.9, 1.5, 0.4, materials.ink, true);
+  const [cabAX, cabAZ] = planToWorld(4133.92, 4115.38);
+  const [cabBX, cabBZ] = planToWorld(4203.38, 4115.38);
+  boxAt(scene, solids, cabAX, FLOOR_Y, cabAZ, 0.7, 0.72, 0.42, materials.woodDark, true);
+  boxAt(scene, solids, cabBX, FLOOR_Y, cabBZ, 0.85, 0.72, 0.42, materials.woodDark, true);
   const dressMirror = new THREE.Mesh(
     new THREE.PlaneGeometry(0.7, 0.85),
     mat('#e5ecef', { roughness: 0.08, metalness: 0.8 }),
   );
-  dressMirror.position.set(23.26, 1.45, -0.45);
-  dressMirror.rotation.y = Math.PI / 2;
+  dressMirror.position.set(dressX, 1.35, Math.min(dressZ, -2.68) + 0.22);
   scene.add(dressMirror);
 
-  const [stoolA, stoolAz] = planToWorld(4133.9, 4115.4);
-  const [, stoolBz] = planToWorld(4203.4, 4115.4);
-  boxAt(scene, null, stoolA + 0.15, FLOOR_Y, stoolAz, 0.4, 0.42, 0.4, materials.wood, false);
-  boxAt(scene, null, stoolA + 0.15, FLOOR_Y, stoolBz, 0.4, 0.42, 0.4, materials.wood, false);
-
-  return { bed: { x: bedX - 1.05, z: bedZ } };
+  return { bed: { x: bedX - 0.9, z: bedZ } };
 }
 
 function addPlant(scene, x, z, height, materials, collide) {
