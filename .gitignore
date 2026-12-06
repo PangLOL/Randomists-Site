@@ -5,6 +5,9 @@ node_modules/
 dist/
 .vite/
 
+# Local Durable Object state from `npm run room`
+.wrangler/
+
 # Editor and OS
 .DS_Store
 *.local
