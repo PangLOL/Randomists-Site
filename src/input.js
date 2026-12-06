@@ -27,7 +27,7 @@ export function createInput() {
     'touchend',
     (event) => {
       const now = Date.now();
-      const clickable = event.target.closest?.('button, a, .map-card, .sheet-card');
+      const clickable = event.target.closest?.('button, a, input, .map-card, .sheet-card, .presence-card, .backup-prompt');
       if (!clickable && now - lastTap < 320) event.preventDefault();
       lastTap = now;
     },
@@ -42,7 +42,7 @@ export function createInput() {
   );
 
   function overScrollableUI(target) {
-    return Boolean(target?.closest?.('.sheet-card, .map-card'));
+    return Boolean(target?.closest?.('.sheet-card, .map-card, .presence-card, .backup-prompt'));
   }
 
   window.addEventListener(
@@ -61,6 +61,7 @@ export function createInput() {
   );
 
   window.addEventListener('keydown', (event) => {
+    if (event.target?.closest?.('input, textarea')) return;
     keys.add(event.code);
     if (event.code === 'Space' || event.code === 'KeyE') {
       if (!event.repeat) pressed.a = true;
@@ -74,6 +75,7 @@ export function createInput() {
     }
   });
   window.addEventListener('keyup', (event) => {
+    if (event.target?.closest?.('input, textarea')) return;
     keys.delete(event.code);
     if (event.code === 'Space' || event.code === 'KeyE') held.a = false;
     if (event.code === 'ShiftLeft' || event.code === 'ShiftRight' || event.code === 'KeyQ') {
