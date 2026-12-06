@@ -6,9 +6,10 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BRAND } from './brand.js';
 import { BUILD_BY_ID, BUILDS, createCoupe, spinWheels } from './car.js';
 import { loadStreetPrelude, STREET_NOSE_YAW } from './prelude.js';
-import { AVATAR_FOCUS, AVATAR_FOCUS_INDOOR, createAvatar, updateAvatar } from './avatar.js';
+import { AVATAR_FOCUS, createAvatar, updateAvatar } from './avatar.js';
 import { createInput } from './input.js';
 import { createUI } from './ui.js';
+import { updateOcclusion } from './occlusion.js';
 import { createWorld, nearestItem, resolveCircle, stepCircle } from './world.js';
 import {
   cameraOffset,
@@ -18,7 +19,7 @@ import {
   rightFromYaw,
   yawFromForward,
 } from './facing.js';
-import { ceilingY, hillHeight, interiorAt, placeName, surfaceY, zoneAt } from './layout.js';
+import { hillHeight, placeName, surfaceY, zoneAt } from './layout.js';
 
 const rootStyle = document.documentElement.style;
 rootStyle.setProperty('--brand-hash-magenta', BRAND.hashMagenta);
@@ -148,6 +149,7 @@ composer.setPixelRatio(renderer.getPixelRatio());
 // Narrow rooms in the house are under a metre wide. 0.28 m still
 // clears the avatar's body and fits the toilet and the bedroom passage.
 const AVATAR_RADIUS = 0.28;
+const _lookTarget = new THREE.Vector3();
 let currentItem = null;
 const clock = new THREE.Clock();
 
@@ -493,6 +495,9 @@ function frame() {
     const forward = forwardFromYaw(state.driveYaw);
     const fx = forward.x;
     const fz = forward.z;
+    const side = rightFromYaw(state.driveYaw);
+    const rx = side.x;
+    const rz = side.z;
     const desiredX = carRig.position.x + fx * state.speed * dt;
     const desiredZ = carRig.position.z + fz * state.speed * dt;
     const solved = stepCircle(
@@ -505,12 +510,27 @@ function frame() {
       0.35,
     );
     if (Math.hypot(solved.x - desiredX, solved.z - desiredZ) > 0.04) state.speed *= 0.35;
-    const ahead = hillHeight(solved.x + fx, solved.z + fz);
-    const behind = hillHeight(solved.x - fx, solved.z - fz);
-    carRig.position.set(solved.x, hillHeight(solved.x, solved.z), solved.z);
+    // Nose is local −Z. Positive pitch lifts the nose; positive roll lifts
+    // the right side. Sample the dirt under the four contact patches so the
+    // body follows the slope instead of staying level to the horizon.
+    const wheelBase = 1.25;
+    const halfTrack = 0.76;
+    const patches = [
+      [fx * wheelBase + rx * halfTrack, fz * wheelBase + rz * halfTrack],
+      [fx * wheelBase - rx * halfTrack, fz * wheelBase - rz * halfTrack],
+      [-fx * wheelBase + rx * halfTrack, -fz * wheelBase + rz * halfTrack],
+      [-fx * wheelBase - rx * halfTrack, -fz * wheelBase - rz * halfTrack],
+    ];
+    const heights = patches.map(([dx, dz]) => hillHeight(solved.x + dx, solved.z + dz));
+    const frontH = (heights[0] + heights[1]) * 0.5;
+    const rearH = (heights[2] + heights[3]) * 0.5;
+    const rightH = (heights[0] + heights[2]) * 0.5;
+    const leftH = (heights[1] + heights[3]) * 0.5;
+    const ground = (frontH + rearH) * 0.5;
+    carRig.position.set(solved.x, ground, solved.z);
     carRig.rotation.y = state.driveYaw;
-    carRig.rotation.x = Math.max(-0.4, Math.min(0.4, Math.atan2(behind - ahead, 2)));
-    carRig.rotation.z = -axis.x * Math.min(0.1, Math.abs(state.speed) / 90);
+    carRig.rotation.x = Math.atan2(frontH - rearH, wheelBase * 2);
+    carRig.rotation.z = Math.atan2(rightH - leftH, halfTrack * 2);
     state.travel += state.speed * dt;
     spinWheels(cars[state.visualId], state.travel);
     moving = Math.abs(state.speed) > 0.4;
@@ -544,39 +564,47 @@ function frame() {
   const oy = offset.y;
   const oz = offset.z;
   let dist = driving ? cam.driveDist : cam.dist;
-  // The house is only 2.75 m tall and some rooms are under a metre wide.
-  // Pull the camera in close there so it stays inside the room.
-  const cap = ceilingY(actor.x, actor.z);
-  const here = interiorAt(actor.x, actor.z);
-  const tightRoom = !driving && cap != null && cap < 3;
-  // Crown aim outdoors. Indoors that aim shoves the camera into a 1.75 m
-  // body under the 2.75 m ceiling, so the look drops to the chest.
-  const focusTarget = driving ? 0.95 : tightRoom ? AVATAR_FOCUS_INDOOR : AVATAR_FOCUS;
+  // Same crown aim in the garage and the house. The old indoor chest aim
+  // only existed so a shortened boom could still see the whole figure.
+  const focusTarget = driving ? 0.95 : AVATAR_FOCUS;
   cam.focusLift = damp(cam.focusLift, focusTarget, driving ? 8 : 4, dt);
   const focusY = actor.y + cam.focusLift;
-  const floor = driving ? 3.8 : tightRoom ? 0.42 : 2.3;
-  const sampleStart = tightRoom ? 0.15 : 0.6;
-  const sampleStep = tightRoom ? 0.05 : 0.35;
   const targetFov = driving ? DRIVE_FOV + DRIVE_FOV_SPEED * pace : FOOT_FOV;
   cam.fov = driving ? damp(cam.fov, targetFov, 5, dt) : FOOT_FOV;
   if (Math.abs(camera.fov - cam.fov) > 0.02) {
     camera.fov = cam.fov;
     camera.updateProjectionMatrix();
   }
-  for (let sample = sampleStart; sample < dist; sample += sampleStep) {
-    const sx = actor.x + ox * sample;
-    const sy = focusY + oy * sample;
-    const sz = actor.z + oz * sample;
-    // Stay in the room. A far camera was leaving through doorways and
-    // sitting in the ceiling of the next room.
-    const leftRoom = tightRoom && interiorAt(sx, sz) !== here;
-    if (leftRoom || world.cameraBlocked(sx, sy, sz)) {
-      dist = Math.max(floor, sample - 0.08);
-      break;
+  if (driving) {
+    const floor = 3.8;
+    for (let sample = 0.6; sample < dist; sample += 0.35) {
+      const sx = actor.x + ox * sample;
+      const sy = focusY + oy * sample;
+      const sz = actor.z + oz * sample;
+      if (world.cameraBlocked(sx, sy, sz)) {
+        dist = Math.max(floor, sample - 0.08);
+        break;
+      }
+    }
+  } else {
+    // Chosen zoom stays. Structure between the lens and the figure fades
+    // instead of shoving the lens at the avatar.
+    // City blocks and the map wall still shorten the boom, and only when
+    // the sample is inside that solid.
+    for (let sample = 0.6; sample < dist; sample += 0.35) {
+      const sx = actor.x + ox * sample;
+      const sy = focusY + oy * sample;
+      const sz = actor.z + oz * sample;
+      if (world.cameraBlocked(sx, sy, sz, { ceilings: false, home: false })) {
+        dist = Math.max(2.3, sample - 0.08);
+        break;
+      }
     }
   }
   camera.position.set(actor.x + ox * dist, focusY + oy * dist, actor.z + oz * dist);
   camera.lookAt(actor.x, focusY, actor.z);
+  _lookTarget.set(actor.x, focusY, actor.z);
+  updateOcclusion(camera, _lookTarget, !driving);
 
   sun.position.set(actor.x + 26, actor.y + 44, actor.z + 16);
   sun.target.position.set(actor.x, actor.y, actor.z);
@@ -611,6 +639,7 @@ if (import.meta.env.DEV) {
     state,
     avatar,
     camera,
+    scene,
     carRig,
     world,
     teleport(x, z) {
@@ -623,8 +652,22 @@ if (import.meta.env.DEV) {
       ui.closeSheet();
       ui.setMode('foot');
     },
-    look(yaw) {
+    look(yaw, pitch) {
       cam.yaw = yaw;
+      if (pitch != null) cam.pitch = Math.max(0.16, Math.min(1.2, pitch));
+    },
+    zoom(dist) {
+      cam.dist = Math.max(2.3, Math.min(34, dist));
+    },
+    driveAt(x, z, yaw, lookYaw = 0.9) {
+      state.mode = 'drive';
+      state.equippedId = 'street';
+      state.visualId = 'street';
+      state.driveYaw = yaw;
+      cam.lookYaw = lookYaw;
+      cam.lookPitch = -0.42;
+      cam.driveDist = 7;
+      carRig.position.set(x, 0, z);
     },
     get yaw() {
       return cam.yaw;

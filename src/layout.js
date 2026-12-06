@@ -73,7 +73,8 @@ export function surfaceY(x, z) {
   return ground;
 }
 
-// How high the camera may rise before the ceiling pulls it in.
+// Driving camera pulls in above this. The foot camera ignores it and
+// hides the ceiling instead, so the chosen zoom stays put.
 export function ceilingY(x, z) {
   const room = interiorAt(x, z);
   if (room === 'garage') return 4.72;

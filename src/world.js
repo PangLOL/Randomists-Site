@@ -5,6 +5,7 @@ import { BUILDS, createCoupe } from './car.js';
 import { STREET_NOSE_YAW } from './prelude.js';
 import { yawFromForward } from './facing.js';
 import { buildHome } from './home.js';
+import { markStructure } from './occlusion.js';
 import {
   MAP_HALF,
   MAP_SIZE,
@@ -580,11 +581,16 @@ export function createWorld(scene, anisotropy = 8) {
     trackLength: scene.userData.trackLength,
     buildingCount: scene.userData.buildingCount,
     updatePartKit: rooms.updatePartKit,
-    cameraBlocked(x, y, z) {
-      const cap = ceilingY(x, z);
-      if (cap != null && y > cap) return true;
+    cameraBlocked(x, y, z, options) {
+      const ceilings = options?.ceilings !== false;
+      const home = options?.home !== false;
+      if (ceilings) {
+        const cap = ceilingY(x, z);
+        if (cap != null && y > cap) return true;
+      }
       for (const box of solids) {
         if (!box.tall || box.active === false) continue;
+        if (!home && box.home) continue;
         if (y > (box.top ?? 40)) continue;
         if (x > box.minX && x < box.maxX && z > box.minZ && z < box.maxZ) return true;
       }
@@ -776,7 +782,8 @@ function addWall(scene, solids, minX, maxX, minZ, maxZ, material) {
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   scene.add(mesh);
-  solids.push({ minX, maxX, minZ, maxZ, tall: true, top: height });
+  markStructure(mesh, 'garage-wall');
+  solids.push({ minX, maxX, minZ, maxZ, tall: true, top: height, home: true });
 }
 
 function addHome(scene, solids) {
@@ -801,6 +808,7 @@ function addHome(scene, solids) {
   lintel.position.set(9.25, 3.75, 0);
   lintel.castShadow = true;
   scene.add(lintel);
+  markStructure(lintel, 'garage-lintel');
 
   const garageFloor = new THREE.Mesh(new THREE.PlaneGeometry(18, 16.2), concrete);
   garageFloor.rotation.x = -Math.PI / 2;
@@ -820,6 +828,7 @@ function addHome(scene, solids) {
   const garageRoof = new THREE.Mesh(new THREE.BoxGeometry(19.2, 0.16, 17.2), roofMat);
   garageRoof.position.set(0, 4.85, 0);
   scene.add(garageRoof);
+  markStructure(garageRoof, 'garage-roof');
 
   const trim = new THREE.Mesh(new THREE.BoxGeometry(18.4, 0.08, 0.06), gold);
   trim.position.set(0, 1.35, -7.95);

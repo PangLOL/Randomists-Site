@@ -10,12 +10,9 @@ export const AVATAR_HEIGHT = 1.75;
 const HEIGHT_SCALE = AVATAR_HEIGHT / RIG_HEIGHT;
 
 // Third-person aim just above the crown. The old rig used 1.25 m.
+// Garage and house share this aim. The boom is not shortened indoors;
+// walls and ceilings in the way are hidden instead.
 export const AVATAR_FOCUS = AVATAR_HEIGHT + (1.25 - RIG_HEIGHT);
-
-// Under the 2.75 m ceiling, aiming at the crown pulls the camera into
-// the body and crops the feet. A chest aim lets the existing cap keep
-// the camera far enough back to frame the whole figure.
-export const AVATAR_FOCUS_INDOOR = 1.2;
 
 const HIP = 0.44 * HEIGHT_SCALE;
 
