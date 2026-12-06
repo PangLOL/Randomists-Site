@@ -10,6 +10,7 @@ import { AVATAR_FOCUS, createAvatar, updateAvatar } from './avatar.js';
 import { createInput } from './input.js';
 import { createUI } from './ui.js';
 import { updateOcclusion } from './occlusion.js';
+import { createPlacement } from './placement.js';
 import { createWorld, nearestItem, resolveCircle, stepCircle } from './world.js';
 import {
   cameraOffset,
@@ -130,6 +131,18 @@ const cam = {
 
 const input = createInput();
 const ui = createUI();
+const placement = createPlacement({
+  scene,
+  camera,
+  canvas,
+  ui,
+  getMode: () => state.mode,
+  setMode: (mode) => {
+    state.mode = mode;
+    ui.setMode(mode);
+    input.setSuppressLook(mode === 'place');
+  },
+});
 world.updatePartKit(BUILD_BY_ID.street);
 ui.setMode('foot');
 ui.setZone('Garage');
@@ -184,7 +197,8 @@ window.addEventListener('keydown', (event) => {
   if (event.code === 'KeyM') setMapOpen(mapPanel.hidden);
   if (event.code !== 'Escape') return;
   setMapOpen(false);
-  if (state.mode === 'menu') closeMenu();
+  if (state.mode === 'place') placement.exit();
+  else if (state.mode === 'menu') closeMenu();
   else if (state.mode === 'inspect') closeSheet();
 });
 
@@ -417,7 +431,7 @@ function frame() {
   const axis = input.axes();
   const press = input.consumePress();
   const look = input.consumeLook();
-  const uiLocked = state.mode === 'menu' || state.mode === 'inspect';
+  const uiLocked = state.mode === 'menu' || state.mode === 'inspect' || state.mode === 'place';
 
   if (!uiLocked && (look.dx || look.dy)) {
     if (state.mode === 'drive') {
@@ -430,7 +444,8 @@ function frame() {
     cam.lookUntil = performance.now() + 700;
   }
   const zoom = input.consumeZoom();
-  if (!uiLocked && zoom) {
+  if (state.mode === 'place') placement.applyZoom(zoom);
+  else if (!uiLocked && zoom) {
     if (state.mode === 'drive') {
       cam.driveDist = Math.max(3.8, Math.min(40, cam.driveDist + zoom));
     } else {
@@ -553,6 +568,9 @@ function frame() {
   if (!uiLocked && state.mode !== 'drive') ui.setMode(state.mode);
   ui.setZone(placeName(actor.x, actor.z));
 
+  if (state.mode === 'place') {
+    placement.writeCamera(camera);
+  } else {
   const driving = state.mode === 'drive';
   const pace = Math.min(1, Math.abs(state.speed) / 32);
   if (driving) cam.driveDist = Math.max(3.8, Math.min(40, cam.driveDist));
@@ -604,7 +622,15 @@ function frame() {
   camera.position.set(actor.x + ox * dist, focusY + oy * dist, actor.z + oz * dist);
   camera.lookAt(actor.x, focusY, actor.z);
   _lookTarget.set(actor.x, focusY, actor.z);
-  updateOcclusion(camera, _lookTarget, !driving);
+  }
+  // Walk fade is off unless the Furnish control turns it back on. The
+  // shader in occlusion.js is unchanged; this only decides whether it runs.
+  // Furnishing uses the CAD camera, so the avatar test stays off there too.
+  updateOcclusion(
+    camera,
+    _lookTarget,
+    placement.walkFadeEnabled() && state.mode !== 'drive' && state.mode !== 'place',
+  );
 
   sun.position.set(actor.x + 26, actor.y + 44, actor.z + 16);
   sun.target.position.set(actor.x, actor.y, actor.z);
@@ -642,6 +668,7 @@ if (import.meta.env.DEV) {
     scene,
     carRig,
     world,
+    placement,
     teleport(x, z) {
       state.mode = 'foot';
       state.rest = null;

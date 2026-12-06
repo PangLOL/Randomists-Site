@@ -17,6 +17,7 @@ export function createInput() {
   let lookDy = 0;
   let zoomDelta = 0;
   let lookId = null;
+  let suppressLook = false;
   const canvasPointers = new Map();
   let pinchDistance = 0;
 
@@ -42,7 +43,15 @@ export function createInput() {
   );
 
   function overScrollableUI(target) {
-    return Boolean(target?.closest?.('.sheet-card, .map-card'));
+    return Boolean(target?.closest?.('.sheet-card, .map-card, .place-panel'));
+  }
+
+  function setSuppressLook(value) {
+    suppressLook = value;
+    if (!value) return;
+    lookId = null;
+    lookDx = 0;
+    lookDy = 0;
   }
 
   window.addEventListener(
@@ -158,6 +167,11 @@ export function createInput() {
     if (event.target !== canvas) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     rememberPointer(event);
+    if (suppressLook) {
+      lookId = null;
+      if (canvasPointers.size >= 2) pinchDistance = pinchSpan();
+      return;
+    }
     if (canvasPointers.size === 1) {
       lookId = event.pointerId;
     } else {
@@ -178,7 +192,7 @@ export function createInput() {
         event.preventDefault();
         return;
       }
-      if (event.pointerId !== lookId) return;
+      if (suppressLook || event.pointerId !== lookId) return;
       lookDx += event.clientX - previous.x;
       lookDy += event.clientY - previous.y;
       event.preventDefault();
@@ -233,5 +247,6 @@ export function createInput() {
       zoomDelta = 0;
       return zoom;
     },
+    setSuppressLook,
   };
 }
