@@ -569,8 +569,8 @@ function frame() {
       }
     }
   } else {
-    // Chosen zoom stays. A shader band fades house structure instead of
-    // shoving the lens at the avatar.
+    // Chosen zoom stays. Structure between the lens and the figure fades
+    // instead of shoving the lens at the avatar.
     // City blocks and the map wall still shorten the boom, and only when
     // the sample is inside that solid.
     for (let sample = 0.6; sample < dist; sample += 0.35) {
@@ -621,6 +621,7 @@ if (import.meta.env.DEV) {
     state,
     avatar,
     camera,
+    scene,
     carRig,
     world,
     teleport(x, z) {
@@ -633,8 +634,12 @@ if (import.meta.env.DEV) {
       ui.closeSheet();
       ui.setMode('foot');
     },
-    look(yaw) {
+    look(yaw, pitch) {
       cam.yaw = yaw;
+      if (pitch != null) cam.pitch = Math.max(0.16, Math.min(1.2, pitch));
+    },
+    zoom(dist) {
+      cam.dist = Math.max(2.3, Math.min(34, dist));
     },
     get yaw() {
       return cam.yaw;
