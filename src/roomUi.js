@@ -1,5 +1,38 @@
-import { normalizeRoomCode } from '../shared/protocol.js';
-import { roomLink, setWorkerOrigin, workerOrigin } from './roomClient.js';
+import { normalizeRoomCode, panelBoxAboveKeyboard } from '../shared/protocol.js';
+import { PREVIEW_WORKER_ORIGIN, roomLink, setWorkerOrigin, workerOrigin } from './roomClient.js';
+
+function bindKeyboard(panel) {
+  const place = () => {
+    const viewport = window.visualViewport;
+    const box = viewport
+      ? panelBoxAboveKeyboard({
+          layoutHeight: window.innerHeight,
+          visualHeight: viewport.height,
+          visualOffsetTop: viewport.offsetTop,
+        })
+      : null;
+    if (!box) {
+      panel.classList.remove('is-keyboard');
+      panel.style.top = '';
+      panel.style.maxHeight = '';
+      return;
+    }
+    panel.classList.add('is-keyboard');
+    panel.style.top = `${box.top}px`;
+    panel.style.maxHeight = `${box.height}px`;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && panel.contains(active)) {
+      const target = active.closest('.room-server-block') || active;
+      target.scrollIntoView({ block: 'end', inline: 'nearest' });
+    }
+  };
+  window.visualViewport?.addEventListener('resize', place);
+  window.visualViewport?.addEventListener('scroll', place);
+  panel.addEventListener('focusin', () => {
+    place();
+    requestAnimationFrame(place);
+  });
+}
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -62,37 +95,36 @@ export function mountRoom({ onCreate, onJoin, onLeave, onToast }) {
   leave.hidden = true;
   actions.append(create, copyLink, leave);
 
+  const serverBlock = el('div', 'room-server-block');
   const serverNote = el('p', 'presence-copy');
   const serverInput = document.createElement('input');
   serverInput.className = 'room-input room-server';
   serverInput.type = 'url';
-  serverInput.placeholder = 'https://randomists-multiplayer-preview.example.workers.dev';
+  serverInput.placeholder = PREVIEW_WORKER_ORIGIN;
   serverInput.setAttribute('aria-label', 'Room server origin');
   serverInput.autocomplete = 'off';
+  serverInput.enterKeyHint = 'done';
   if (import.meta.env.DEV) {
     serverNote.textContent = 'This preview uses the local room server. In another terminal: npm run room';
+    serverBlock.append(serverNote);
   } else {
     serverInput.value = workerOrigin();
-    serverNote.textContent = workerOrigin()
-      ? 'Room server for this browser. Copy link includes it, so the other phone can open the link as-is.'
-      : 'Deploy the preview worker with npx wrangler deploy, then paste its https://….workers.dev origin here. Copy link will include it.';
-  }
-
-  panel.append(head, copy, status, codeLine, joinRow, actions);
-  if (!import.meta.env.DEV) {
+    serverNote.textContent = 'The room server is already set. Join with the code. Save a different address only if you need one.';
     const saveServer = el('button', 'presence-secondary', 'Save server');
     saveServer.type = 'button';
     saveServer.addEventListener('click', () => {
-      setWorkerOrigin(serverInput.value);
-      serverNote.textContent = workerOrigin()
+      const saved = setWorkerOrigin(serverInput.value);
+      serverInput.value = saved || workerOrigin();
+      serverNote.textContent = saved
         ? 'Saved on this device. Create or join again.'
-        : 'Paste the worker origin, including https://.';
-      onToast?.(workerOrigin() ? 'Room server saved.' : 'Enter the room server address.');
+        : 'The preview room server is still in use.';
+      onToast?.(saved ? 'Room server saved.' : 'That address was not saved.');
     });
-    panel.append(serverNote, serverInput, saveServer);
-  } else {
-    panel.append(serverNote);
+    serverBlock.append(serverNote, serverInput, saveServer);
   }
+
+  panel.append(head, copy, status, codeLine, joinRow, actions, serverBlock);
+  bindKeyboard(panel);
 
   function render() {
     const inRoom = connected && code;

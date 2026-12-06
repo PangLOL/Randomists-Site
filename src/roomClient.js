@@ -2,13 +2,19 @@
 
 import { configHash, diffConfig, normalizeConfig } from '../shared/avatarConfig.js';
 import { POSE_INTERVAL_MS } from '../shared/pose.js';
-import { buildPoseFrame, normalizeRoomCode, ROOM_LIMIT } from '../shared/protocol.js';
+import {
+  buildPoseFrame,
+  isCreatedRoom,
+  joinDecision,
+  normalizeRoomCode,
+  roomServerBase,
+} from '../shared/protocol.js';
 
 const SERVER_KEY = 'randomists.multiplayer.url';
 
-// Set after `npx wrangler deploy` if the Pages preview should find the worker
-// without pasting the origin. Empty until that deploy exists.
-export const PREVIEW_WORKER_ORIGIN = '';
+// Pages preview of this branch. Phones join this worker without pasting it.
+// workers.dev only. Not a route on randomists.com.
+export const PREVIEW_WORKER_ORIGIN = 'https://randomists-multiplayer-preview.randomist.workers.dev';
 
 export function workerOrigin() {
   const fromEnv = import.meta.env.VITE_MULTIPLAYER_URL;
@@ -16,9 +22,14 @@ export function workerOrigin() {
   if (import.meta.env.DEV) return '';
   try {
     const stored = localStorage.getItem(SERVER_KEY);
-    if (stored && stored.trim()) return stored.trim().replace(/\/$/, '');
+    if (stored && stored.trim()) {
+      const url = new URL(stored.trim());
+      if ((url.protocol === 'https:' || url.protocol === 'http:') && url.origin !== location.origin) {
+        return url.origin;
+      }
+    }
   } catch {
-    // Private mode can block storage. The room panel field still works for this visit.
+    // Private mode can block storage. The baked preview origin still works.
   }
   return PREVIEW_WORKER_ORIGIN;
 }
@@ -27,7 +38,9 @@ export function setWorkerOrigin(value) {
   let next = '';
   try {
     const url = new URL(String(value || '').trim());
-    if (url.protocol === 'https:' || url.protocol === 'http:') next = url.origin;
+    if ((url.protocol === 'https:' || url.protocol === 'http:') && url.origin !== location.origin) {
+      next = url.origin;
+    }
   } catch {
     next = '';
   }
@@ -45,13 +58,15 @@ export function applyLinkedServer() {
   return setWorkerOrigin(server);
 }
 
-function httpBase() {
-  return workerOrigin() || location.origin;
+function serverBase() {
+  return roomServerBase({
+    configured: workerOrigin(),
+    pageOrigin: location.origin,
+    devSameOrigin: import.meta.env.DEV === true,
+  });
 }
 
-function wsBase() {
-  return httpBase().replace(/^http/i, 'ws');
-}
+const NOT_THE_ROOM_SERVER = 'This page is not the room server, so the room was not joined.';
 
 export function roomLink(code) {
   const url = new URL(location.href);
@@ -146,10 +161,14 @@ export function createRoomClient({ getPose, getConfig, onEvent, onStatus }) {
     onEvent?.(message);
   }
 
-  function connect(code) {
+  function connect(code, base = serverBase()) {
     const normal = normalizeRoomCode(code);
     if (!normal) {
       onEvent?.({ t: 'error', message: 'Enter a 4-character room code.' });
+      return;
+    }
+    if (!base) {
+      onEvent?.({ t: 'error', message: NOT_THE_ROOM_SERVER });
       return;
     }
     wantRoom = normal;
@@ -162,7 +181,7 @@ export function createRoomClient({ getPose, getConfig, onEvent, onStatus }) {
       socket.close();
     }
     status({ connecting: true, connected: false, code: normal });
-    const next = new WebSocket(`${wsBase()}/rooms/${normal}/ws`);
+    const next = new WebSocket(`${base.replace(/^http/i, 'ws')}/rooms/${normal}/ws`);
     socket = next;
     next.onopen = async () => {
       if (socket !== next) return;
@@ -205,7 +224,7 @@ export function createRoomClient({ getPose, getConfig, onEvent, onStatus }) {
       if (wantRoom === normal && retries < 3) {
         retries += 1;
         window.setTimeout(() => {
-          if (wantRoom === normal) connect(normal);
+          if (wantRoom === normal) connect(normal, base);
         }, 700);
         return;
       }
@@ -221,20 +240,25 @@ export function createRoomClient({ getPose, getConfig, onEvent, onStatus }) {
       return roomCode;
     },
     async create() {
+      const base = serverBase();
+      if (!base) {
+        onEvent?.({ t: 'error', message: NOT_THE_ROOM_SERVER });
+        return '';
+      }
       let response;
       try {
-        response = await fetch(`${workerOrigin()}/rooms`, { method: 'POST' });
+        response = await fetch(`${base}/rooms`, { method: 'POST' });
       } catch {
         onEvent?.({ t: 'error', message: 'The room server is not reachable.' });
         return '';
       }
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok || !body.code) {
-        onEvent?.({ t: 'error', message: body.error || 'Could not create a room.' });
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !isCreatedRoom(body)) {
+        onEvent?.({ t: 'error', message: 'Could not create a room.' });
         return '';
       }
       retries = 0;
-      connect(body.code);
+      connect(body.code, base);
       return body.code;
     },
     async join(code) {
@@ -243,27 +267,26 @@ export function createRoomClient({ getPose, getConfig, onEvent, onStatus }) {
         onEvent?.({ t: 'error', message: 'Enter a 4-character room code.' });
         return;
       }
+      const base = serverBase();
+      if (!base) {
+        onEvent?.({ t: 'error', message: NOT_THE_ROOM_SERVER });
+        return;
+      }
+      let response;
       try {
-        const response = await fetch(`${workerOrigin()}/rooms/${normal}`);
-        const body = await response.json().catch(() => ({}));
-        if (response.status === 404) {
-          onEvent?.({ t: 'error', message: 'No room with that code.' });
-          return;
-        }
-        if (!response.ok) {
-          onEvent?.({ t: 'error', message: body.error || 'Could not join that room.' });
-          return;
-        }
-        if (body.members >= ROOM_LIMIT) {
-          onEvent?.({ t: 'error', message: 'That room is full (16).' });
-          return;
-        }
+        response = await fetch(`${base}/rooms/${normal}`);
       } catch {
         onEvent?.({ t: 'error', message: 'The room server is not reachable.' });
         return;
       }
+      const body = await response.json().catch(() => null);
+      const decision = joinDecision(response.status, body);
+      if (!decision.connect) {
+        onEvent?.({ t: 'error', message: decision.message });
+        return;
+      }
       retries = 0;
-      connect(normal);
+      connect(normal, base);
     },
     leave() {
       wantRoom = '';

@@ -720,6 +720,17 @@ body[data-mode="inspect"] .hint-dock {
   outline: 3px solid var(--brand-at-cyan);
 }
 
+.presence-card.is-keyboard {
+  right: max(12px, env(safe-area-inset-right));
+  left: max(12px, env(safe-area-inset-left));
+  bottom: auto;
+  width: auto;
+}
+
+.room-server-block {
+  scroll-margin-bottom: 12px;
+}
+
 .presence-head {
   display: flex;
   align-items: center;

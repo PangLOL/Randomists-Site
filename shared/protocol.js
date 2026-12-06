@@ -28,6 +28,72 @@ export function normalizeRoomCode(raw) {
   return code;
 }
 
+// A real room lookup. The Pages app answers /rooms/* with the site HTML
+// and status 200, which is not this shape.
+export function isRoomLookup(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  if (body.created !== true) return false;
+  if (typeof body.members !== 'number' || !Number.isFinite(body.members)) return false;
+  if (typeof body.limit !== 'number' || !Number.isFinite(body.limit)) return false;
+  if (typeof body.code !== 'string' || !normalizeRoomCode(body.code)) return false;
+  return true;
+}
+
+// Whether a join may open a socket. Anything that is not a room payload
+// stays single-player, including the Pages site answering for /rooms/*.
+export function joinDecision(status, body) {
+  if (status === 404) return { connect: false, message: 'No room with that code.' };
+  if (!isRoomLookup(body)) {
+    return { connect: false, message: 'This page is not the room server, so the room was not joined.' };
+  }
+  if (body.members >= ROOM_LIMIT) return { connect: false, message: 'That room is full (16).' };
+  return { connect: true, message: '' };
+}
+
+export function isCreatedRoom(body) {
+  return Boolean(body && typeof body === 'object' && !Array.isArray(body) && normalizeRoomCode(body.code));
+}
+
+// Dev may use the page origin because Vite proxies /rooms to the worker.
+// A deployed page must not. An explicit origin that is the page itself is ignored.
+export function roomServerBase({ configured, pageOrigin, devSameOrigin }) {
+  const raw = typeof configured === 'string' ? configured.trim() : '';
+  if (raw) {
+    try {
+      const url = new URL(raw);
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
+      if (url.origin === pageOrigin) return '';
+      return url.origin;
+    } catch {
+      return '';
+    }
+  }
+  if (devSameOrigin) return pageOrigin;
+  return '';
+}
+
+// Lift a panel into the visible area while the iOS keyboard is open.
+// Returns null when the keyboard is closed so the normal CSS position applies.
+export function panelBoxAboveKeyboard({
+  layoutHeight,
+  visualHeight,
+  visualOffsetTop,
+  margin = 12,
+}) {
+  if (![layoutHeight, visualHeight, visualOffsetTop].every((value) => Number.isFinite(value))) return null;
+  const covered = layoutHeight - (visualOffsetTop + visualHeight);
+  if (covered < 80) return null;
+  const top = Math.max(margin, visualOffsetTop + margin);
+  const height = Math.max(160, visualHeight - margin * 2);
+  return {
+    top,
+    height,
+    keyboard: covered,
+    bottom: top + height,
+    visibleBottom: visualOffsetTop + visualHeight,
+  };
+}
+
 export function randomRoomCode(bytes = crypto.getRandomValues(new Uint8Array(CODE_LENGTH))) {
   let code = '';
   for (let index = 0; index < CODE_LENGTH; index += 1) {
