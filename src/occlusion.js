@@ -1,30 +1,27 @@
 import * as THREE from 'three';
 
-// On foot, structure in a band around the avatar stays solid. Outside that
-// band — toward the top and bottom of the frame, and anything closer to
-// the lens than the clear margin — walls, ceilings, and roofs fade out in
-// the fragment shader. The screen edge of the band is horizontal, so a
-// foreground wall is cut in a straight line instead of popping as a mesh.
-// The clear margin is a fixed world distance, so the band's screen height
-// shrinks as the boom gets longer and the space around the figure stays
-// about the same size. Floors, furniture, the avatar, and the car are not
-// registered.
+// On foot, structure between the lens and the figure fades in the fragment
+// shader. There is no solid pocket in front of the avatar: a wall or
+// ceiling a few centimetres in front still dissolves, which is what a
+// fixed world-space margin was leaving opaque. A second cut fades the top
+// and bottom of the frame so the remaining edge stays horizontal, and that
+// band's height follows the boom. Floors, furniture, the avatar, and the
+// car are not registered.
 
-const CLEAR_MARGIN = 1.65;
-const BAND_MIN = 0.18;
-const BAND_MAX = 0.78;
-const BAND_SOFT = 0.12;
-const DEPTH_SOFT = 0.7;
+const BAND_MIN = 0.22;
+const BAND_MAX = 0.62;
+const BAND_SOFT = 0.1;
+// Structure is already fully gone this far in front of the look point.
+const DEPTH_FULL = 0.04;
 
 const uOccOn = { value: 0 };
 const uOccCam = { value: new THREE.Vector3() };
 const uOccForward = { value: new THREE.Vector3() };
 const uOccDepth = { value: 4 };
-const uOccDepthSoft = { value: DEPTH_SOFT };
+const uOccDepthSoft = { value: 0.18 };
 const uOccBand = { value: 0.45 };
 const uOccBandSoft = { value: BAND_SOFT };
 
-const _focus = new THREE.Vector3();
 const _forward = new THREE.Vector3();
 const patched = new Set();
 
@@ -35,8 +32,8 @@ if (uOccOn > 0.5) {
   float occAlong = dot(vOccWorld - uOccCam, uOccForward);
   float occDepthFade = 1.0 - smoothstep(uOccDepth - uOccDepthSoft, uOccDepth, occAlong);
   float occFade = max(occBandFade, occDepthFade);
-  if (occFade > 0.985) discard;
-  diffuseColor.a *= 1.0 - occFade;
+  if (occFade > 0.97) discard;
+  gl_FragColor.a *= 1.0 - occFade;
 }
 `;
 
@@ -75,7 +72,7 @@ function patchMaterial(material) {
     shader.fragmentShader = `varying vec4 vOccClip;\nvarying vec3 vOccWorld;\nuniform float uOccOn;\nuniform vec3 uOccCam;\nuniform vec3 uOccForward;\nuniform float uOccDepth;\nuniform float uOccDepthSoft;\nuniform float uOccBand;\nuniform float uOccBandSoft;\n${shader.fragmentShader}`;
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>',
-      `${FADE_CHUNK}\n#include <opaque_fragment>`,
+      `#include <opaque_fragment>\n${FADE_CHUNK}`,
     );
   };
   material.needsUpdate = true;
@@ -93,27 +90,27 @@ export function markStructure(root, label = 'occluder') {
   return root;
 }
 
-// Clear margin stays a world distance. Screen half-height of that margin
-// at the current boom is the band; outside it, structure fades.
+// Screen half-height of a 1.1 m vertical slice at this boom. Zooming out
+// narrows the solid band so the horizontal cut stays in the same kind of
+// place around the figure.
 function bandFor(dist, fovDeg) {
   const halfFov = THREE.MathUtils.degToRad(fovDeg) * 0.5;
-  const ndc = (CLEAR_MARGIN / Math.max(dist, 0.4)) / Math.tan(halfFov);
+  const ndc = (1.1 / Math.max(dist, 0.4)) / Math.tan(halfFov);
   return THREE.MathUtils.clamp(ndc, BAND_MIN, BAND_MAX);
 }
 
-export function updateOcclusion(camera, avatar, enabled) {
+export function updateOcclusion(camera, focus, enabled) {
   if (!enabled) {
     uOccOn.value = 0;
     return 0;
   }
-  _focus.copy(avatar.position);
-  _focus.y += 1.35;
   camera.getWorldDirection(_forward);
-  const dist = Math.max(camera.position.distanceTo(_focus), 0.4);
+  const dist = Math.max(camera.position.distanceTo(focus), 0.4);
   uOccOn.value = 1;
   uOccCam.value.copy(camera.position);
   uOccForward.value.copy(_forward);
-  uOccDepth.value = Math.max(0.35, dist - CLEAR_MARGIN);
+  // Fully gone until just in front of the look point. No solid pocket.
+  uOccDepth.value = Math.max(0.2, dist - DEPTH_FULL);
   uOccBand.value = bandFor(dist, camera.fov);
   return uOccBand.value;
 }

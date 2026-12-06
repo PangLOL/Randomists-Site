@@ -149,6 +149,7 @@ composer.setPixelRatio(renderer.getPixelRatio());
 // Narrow rooms in the house are under a metre wide. 0.28 m still
 // clears the avatar's body and fits the toilet and the bedroom passage.
 const AVATAR_RADIUS = 0.28;
+const _lookTarget = new THREE.Vector3();
 let currentItem = null;
 const clock = new THREE.Clock();
 
@@ -584,7 +585,8 @@ function frame() {
   }
   camera.position.set(actor.x + ox * dist, focusY + oy * dist, actor.z + oz * dist);
   camera.lookAt(actor.x, focusY, actor.z);
-  updateOcclusion(camera, avatar, !driving);
+  _lookTarget.set(actor.x, focusY, actor.z);
+  updateOcclusion(camera, _lookTarget, !driving);
 
   sun.position.set(actor.x + 26, actor.y + 44, actor.z + 16);
   sun.target.position.set(actor.x, actor.y, actor.z);
