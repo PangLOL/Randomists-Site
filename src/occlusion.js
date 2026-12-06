@@ -2,17 +2,20 @@ import * as THREE from 'three';
 
 // On foot, a wall, ceiling, roof, door, frame, glass pane, or drape fades
 // when its face actually separates the lens from the figure. The whole face
-// goes, so a ceiling cannot leave a solid strip and then a hole. A screen
-// band used to do exactly that: it kept one horizontal slice and discarded
-// the rest of the same slab. Floors, furniture, the avatar, and the car are
-// not registered.
+// goes. Wall-mounted decor uses that same test, so it leaves with the wall.
+// Ground items stay put until a fragment is close to the lens. Floors, the
+// avatar, and the car are not registered.
 
-// How far past the crown the test point sits, so a wall through the body
-// still counts as crossed. Short enough that the next wall in a small room
-// stays solid.
-const PAST_FIGURE = 0.32;
+// The test point stays this far on the camera side of the crown. A wall the
+// figure is bumping — even if the origin has just reached it — is still in
+// front of that point, so it stays solid. A wall between the lens and the
+// body is past the point and fades.
+const BODY_CLEAR = 0.26;
 // The whole face eases out over this many metres as the test point reaches it.
 const APPROACH = 0.18;
+// Ground items stay visible until the lens is almost on them.
+const NEAR_GONE = 0.4;
+const NEAR_SOLID = 0.9;
 
 // House ceiling sheet, then the roof skin above it (including the vertical lip).
 const HOUSE_SLAB_Y = 2.73;
@@ -30,7 +33,7 @@ const uOccHouse = { value: new THREE.Vector3(HOUSE_SLAB_Y, HOUSE_SLAB_LO, HOUSE_
 const uOccGarage = { value: new THREE.Vector3(GARAGE_SLAB_Y, GARAGE_SLAB_LO, GARAGE_SLAB_HI) };
 
 const _back = new THREE.Vector3();
-const patched = new Set();
+const patched = new Map();
 
 const FADE_CHUNK = /* glsl */ `
 if (uOccOn > 0.5) {
@@ -45,6 +48,9 @@ if (uOccOn > 0.5) {
   occFade = 1.0 - smoothstep(-0.04, ${APPROACH.toFixed(2)}, occDb);
   occFade = max(occFade, occSlab(uOccHouse));
   occFade = max(occFade, occSlab(uOccGarage));
+  if (uOccKind > 0.5) {
+    occFade = 1.0 - smoothstep(${NEAR_GONE.toFixed(2)}, ${NEAR_SOLID.toFixed(2)}, distance(vOccWorld, uOccCam));
+  }
   if (occFade > 0.97) discard;
   gl_FragColor.a *= 1.0 - occFade;
 }
@@ -62,13 +68,13 @@ float occSlab(vec3 slab) {
 }
 `;
 
-function patchMaterial(material) {
-  if (!material || patched.has(material)) return;
-  patched.add(material);
+function patchMaterial(material, kind) {
   if (!material.transparent) {
     material.transparent = true;
     material.depthWrite = true;
   }
+  material.userData.occKind = kind;
+  const uKind = { value: kind === 'near' ? 1 : 0 };
   const previous = material.onBeforeCompile;
   const previousKey = material.customProgramCacheKey?.bind(material);
   material.customProgramCacheKey = function customProgramCacheKey() {
@@ -81,6 +87,7 @@ function patchMaterial(material) {
     shader.uniforms.uOccBack = uOccBack;
     shader.uniforms.uOccHouse = uOccHouse;
     shader.uniforms.uOccGarage = uOccGarage;
+    shader.uniforms.uOccKind = uKind;
     shader.vertexShader = `varying vec3 vOccWorld;\nvarying vec3 vOccN;\n${shader.vertexShader}`;
     shader.vertexShader = shader.vertexShader.replace(
       '#include <project_vertex>',
@@ -92,7 +99,7 @@ function patchMaterial(material) {
       vOccWorld = (modelMatrix * occWorld).xyz;
       vOccN = normalize(mat3(modelMatrix) * normal);`,
     );
-    shader.fragmentShader = `varying vec3 vOccWorld;\nvarying vec3 vOccN;\nuniform float uOccOn;\nuniform vec3 uOccCam;\nuniform vec3 uOccBack;\nuniform vec3 uOccHouse;\nuniform vec3 uOccGarage;\n${SLAB_FN}\n${shader.fragmentShader}`;
+    shader.fragmentShader = `varying vec3 vOccWorld;\nvarying vec3 vOccN;\nuniform float uOccOn;\nuniform float uOccKind;\nuniform vec3 uOccCam;\nuniform vec3 uOccBack;\nuniform vec3 uOccHouse;\nuniform vec3 uOccGarage;\n${SLAB_FN}\n${shader.fragmentShader}`;
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>',
       `#include <opaque_fragment>\n${FADE_CHUNK}`,
@@ -101,16 +108,44 @@ function patchMaterial(material) {
   material.needsUpdate = true;
 }
 
-export function markStructure(root, label = 'occluder') {
+function materialFor(material, kind) {
+  if (!material) return material;
+  const existing = patched.get(material);
+  if (existing === kind) return material;
+  if (existing != null) {
+    const clone = material.clone();
+    patched.set(clone, kind);
+    patchMaterial(clone, kind);
+    return clone;
+  }
+  patched.set(material, kind);
+  patchMaterial(material, kind);
+  return material;
+}
+
+function tagMeshes(root, kind, label) {
   if (!root) return root;
   root.traverse((node) => {
     if (!node.isMesh || node.userData.occlude) return;
-    node.userData.occlude = 'structure';
+    node.userData.occlude = kind === 'near' ? 'near' : 'structure';
     if (!node.name) node.name = label;
-    const materials = Array.isArray(node.material) ? node.material : [node.material];
-    for (const material of materials) patchMaterial(material);
+    if (Array.isArray(node.material)) {
+      node.material = node.material.map((material) => materialFor(material, kind));
+    } else {
+      node.material = materialFor(node.material, kind);
+    }
   });
   return root;
+}
+
+export function markStructure(root, label = 'occluder') {
+  return tagMeshes(root, 'structure', label);
+}
+
+// Ground and floor items. They stay solid behind the figure and only
+// dissolve when a fragment is close enough to sit on the lens.
+export function markNear(root, label = 'item') {
+  return tagMeshes(root, 'near', label);
 }
 
 export function updateOcclusion(camera, focus, enabled) {
@@ -120,7 +155,8 @@ export function updateOcclusion(camera, focus, enabled) {
   }
   _back.copy(focus).sub(camera.position);
   const dist = Math.max(_back.length(), 0.4);
-  _back.multiplyScalar((dist + PAST_FIGURE) / dist).add(camera.position);
+  const reach = Math.max(0.35, dist - BODY_CLEAR);
+  _back.multiplyScalar(reach / dist).add(camera.position);
   uOccOn.value = 1;
   uOccCam.value.copy(camera.position);
   uOccBack.value.copy(_back);

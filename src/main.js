@@ -495,6 +495,9 @@ function frame() {
     const forward = forwardFromYaw(state.driveYaw);
     const fx = forward.x;
     const fz = forward.z;
+    const side = rightFromYaw(state.driveYaw);
+    const rx = side.x;
+    const rz = side.z;
     const desiredX = carRig.position.x + fx * state.speed * dt;
     const desiredZ = carRig.position.z + fz * state.speed * dt;
     const solved = stepCircle(
@@ -507,12 +510,27 @@ function frame() {
       0.35,
     );
     if (Math.hypot(solved.x - desiredX, solved.z - desiredZ) > 0.04) state.speed *= 0.35;
-    const ahead = hillHeight(solved.x + fx, solved.z + fz);
-    const behind = hillHeight(solved.x - fx, solved.z - fz);
-    carRig.position.set(solved.x, hillHeight(solved.x, solved.z), solved.z);
+    // Nose is local −Z. Positive pitch lifts the nose; positive roll lifts
+    // the right side. Sample the dirt under the four contact patches so the
+    // body follows the slope instead of staying level to the horizon.
+    const wheelBase = 1.25;
+    const halfTrack = 0.76;
+    const patches = [
+      [fx * wheelBase + rx * halfTrack, fz * wheelBase + rz * halfTrack],
+      [fx * wheelBase - rx * halfTrack, fz * wheelBase - rz * halfTrack],
+      [-fx * wheelBase + rx * halfTrack, -fz * wheelBase + rz * halfTrack],
+      [-fx * wheelBase - rx * halfTrack, -fz * wheelBase - rz * halfTrack],
+    ];
+    const heights = patches.map(([dx, dz]) => hillHeight(solved.x + dx, solved.z + dz));
+    const frontH = (heights[0] + heights[1]) * 0.5;
+    const rearH = (heights[2] + heights[3]) * 0.5;
+    const rightH = (heights[0] + heights[2]) * 0.5;
+    const leftH = (heights[1] + heights[3]) * 0.5;
+    const ground = (frontH + rearH) * 0.5;
+    carRig.position.set(solved.x, ground, solved.z);
     carRig.rotation.y = state.driveYaw;
-    carRig.rotation.x = Math.max(-0.4, Math.min(0.4, Math.atan2(behind - ahead, 2)));
-    carRig.rotation.z = -axis.x * Math.min(0.1, Math.abs(state.speed) / 90);
+    carRig.rotation.x = Math.atan2(frontH - rearH, wheelBase * 2);
+    carRig.rotation.z = Math.atan2(rightH - leftH, halfTrack * 2);
     state.travel += state.speed * dt;
     spinWheels(cars[state.visualId], state.travel);
     moving = Math.abs(state.speed) > 0.4;
@@ -640,6 +658,16 @@ if (import.meta.env.DEV) {
     },
     zoom(dist) {
       cam.dist = Math.max(2.3, Math.min(34, dist));
+    },
+    driveAt(x, z, yaw, lookYaw = 0.9) {
+      state.mode = 'drive';
+      state.equippedId = 'street';
+      state.visualId = 'street';
+      state.driveYaw = yaw;
+      cam.lookYaw = lookYaw;
+      cam.lookPitch = -0.42;
+      cam.driveDist = 7;
+      carRig.position.set(x, 0, z);
     },
     get yaw() {
       return cam.yaw;
