@@ -568,8 +568,8 @@ function frame() {
       }
     }
   } else {
-    // Chosen zoom stays. House walls and the 2.75 m ceiling are hidden
-    // by updateOcclusion instead of shoving the lens at the avatar.
+    // Chosen zoom stays. A shader band fades house structure instead of
+    // shoving the lens at the avatar.
     // City blocks and the map wall still shorten the boom, and only when
     // the sample is inside that solid.
     for (let sample = 0.6; sample < dist; sample += 0.35) {
