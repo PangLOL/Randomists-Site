@@ -343,8 +343,10 @@ button:focus-visible {
 
 body[data-mode="menu"] .gb-controls,
 body[data-mode="inspect"] .gb-controls,
+body[data-mode="place"] .gb-controls,
 body[data-mode="menu"] .hint-dock,
-body[data-mode="inspect"] .hint-dock {
+body[data-mode="inspect"] .hint-dock,
+body[data-mode="place"] .hint-dock {
   visibility: hidden;
 }
 
@@ -645,6 +647,131 @@ body[data-mode="inspect"] .hint-dock {
   text-align: center;
   transform: translate(-50%, -50%);
   pointer-events: none;
+}
+
+.furnish-stack {
+  position: fixed;
+  z-index: 14;
+  top: calc(max(12px, env(safe-area-inset-top)) + 128px);
+  left: max(12px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(168px, calc(100vw - 24px));
+}
+
+.stack-btn,
+.place-card button {
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: #111;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.stack-btn[aria-pressed="true"],
+.place-card button[aria-pressed="true"],
+.place-prop.is-armed {
+  background: var(--brand-at-cyan);
+  color: #062028;
+}
+
+.place-panel {
+  position: fixed;
+  z-index: 16;
+  top: calc(max(12px, env(safe-area-inset-top)) + 56px);
+  right: max(12px, env(safe-area-inset-right));
+  width: min(320px, calc(100vw - 24px));
+  max-height: calc(100dvh - 72px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.place-card {
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 10px 28px rgba(17, 17, 17, 0.16);
+}
+
+.place-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.place-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.place-help,
+.place-status,
+.place-note {
+  margin: 8px 0;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.place-status {
+  font-weight: 700;
+}
+
+.place-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.place-row button,
+.place-wide {
+  flex: 1;
+}
+
+.place-wide {
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.place-palette {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.place-prop {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+}
+
+.place-prop span,
+.place-note {
+  font-weight: 500;
+  color: #333;
+}
+
+.place-prop.is-armed span {
+  color: #062028;
+}
+
+.place-note {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 720px) {
+  .place-panel {
+    top: auto;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    max-height: 48dvh;
+  }
 }
 
 .webgl-error {

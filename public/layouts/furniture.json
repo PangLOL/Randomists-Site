@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "units": "meters",
+  "rotation": {
+    "type": "euler",
+    "order": "XYZ",
+    "units": "radians"
+  },
+  "grid": {
+    "size": 0.1,
+    "origin": [16.2, 0, 2.9312548828125]
+  },
+  "props": []
+}
