@@ -192,11 +192,15 @@ export function createPlacement({ editor = false, scene, camera, canvas, ui, get
       button.type = 'button';
       button.className = 'place-prop';
       button.dataset.asset = entry.asset;
+      const thumb = document.createElement('span');
+      thumb.className = 'place-thumb';
+      thumb.setAttribute('aria-hidden', 'true');
       const name = document.createElement('strong');
       name.textContent = entry.name;
       const tag = document.createElement('span');
+      tag.className = 'place-kind';
       tag.textContent = entry.kind === 'glb' ? 'GLB' : 'Stand-in';
-      button.append(name, tag);
+      button.append(thumb, name, tag);
       button.addEventListener('click', () => arm(entry.asset));
       palette.append(button);
     }
@@ -205,6 +209,28 @@ export function createPlacement({ editor = false, scene, camera, canvas, ui, get
     note.textContent = 'Drop a .glb in public/assets/furniture/ and refresh. It is listed here without a code change. The pieces already in the lounge stay put.';
     palette.append(note);
     highlightPalette();
+    fillPaletteThumbs();
+  }
+
+  function fillPaletteThumbs() {
+    const buttons = [...palette.querySelectorAll('.place-prop')];
+    if (!buttons.length) return;
+    import('./paletteThumb.js')
+      .then(({ requestPaletteThumb }) => {
+        for (const button of buttons) {
+          const thumb = button.querySelector('.place-thumb');
+          const asset = button.dataset.asset;
+          if (!thumb || !asset) continue;
+          requestPaletteThumb(asset).then((url) => {
+            if (!url || !thumb.isConnected) return;
+            thumb.style.backgroundImage = `url("${url}")`;
+            thumb.classList.add('is-ready');
+          });
+        }
+      })
+      .catch((error) => {
+        console.warn('Furniture thumbnails did not load', error);
+      });
   }
 
   function highlightPalette() {
