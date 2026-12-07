@@ -24,8 +24,8 @@ export const GLASS_X = 16.2;
 export const FLOOR_Y = 0.045;
 export const GARDEN_Y = 0.02;
 export const CEILING = 2.75;
-// Camera stays under the ceiling mesh. The standing avatar is 1.75 m;
-// indoors the look drops to the chest so this cap can still frame them.
+// Driving camera stays under the ceiling. On foot the boom keeps its
+// zoom and the ceiling is hidden instead of pulling the lens in.
 export const CAMERA_CAP = 2.48;
 
 export const WALL_T = 0.1;

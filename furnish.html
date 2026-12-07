@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Furnish · Randomists</title>
+    <link rel="icon" href="/assets/logo-mark-dark.jpg" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body data-page="furnish">
+    <div id="app">
+      <canvas id="scene"></canvas>
+
+      <header class="hud" aria-label="Randomists">
+        <img
+          class="hud-mark"
+          src="/assets/logo-mark-dark.jpg"
+          alt=""
+          width="52"
+          height="52"
+        />
+        <img class="hud-wordmark" src="/assets/wordmark.jpg" alt="Randomists" />
+      </header>
+
+      <p id="zone-pill" class="zone-pill">Garage</p>
+      <button id="map-toggle" class="map-toggle" type="button" aria-expanded="false" aria-controls="map-panel">Map</button>
+      <div id="map-panel" class="map-panel" hidden>
+        <div class="map-card" role="dialog" aria-labelledby="map-title">
+          <div class="map-head">
+            <h2 id="map-title">Map</h2>
+            <button id="map-close" type="button">Close</button>
+          </div>
+          <div class="map-square" aria-hidden="true">
+            <span class="map-city">Street</span>
+            <span class="map-hills">Off-road</span>
+            <span class="map-circuit">Circuit</span>
+            <span class="map-home">Home</span>
+          </div>
+          <p>North is the street grid. Hills are southwest. The circuit is southeast. The garage opens through a garden into the home.</p>
+        </div>
+      </div>
+      <div class="furnish-stack">
+        <button id="furnish-toggle" class="stack-btn" type="button" aria-expanded="false" aria-controls="place-panel">Furnish</button>
+        <button id="place-walls" class="stack-btn" type="button" aria-pressed="false" title="Hide walls, ceilings, glass, doors, and wall-mounted pieces. Floors, furniture, and the plan stay.">Walls: shown</button>
+        <button id="place-fade" class="stack-btn" type="button" aria-pressed="false" title="Off keeps every wall solid. On restores the walk-in fade between the camera and the avatar. Furnishing always leaves that fade off.">Walk fade: off</button>
+      </div>
+      <aside id="place-panel" class="place-panel" hidden>
+        <div class="place-card">
+          <div class="place-head">
+            <h2>Furnish</h2>
+            <button id="place-exit" type="button">Done</button>
+          </div>
+          <p class="place-help">Middle mouse orbits. Right mouse or Space-drag pans. Scroll zooms. Drag a prop to move it. Drag the gold ring to rotate. Arrows nudge. R turns. Hide walls for a clear view of the plan.</p>
+          <p id="place-status" class="place-status">Pick a prop, then click the floor.</p>
+          <div class="place-row">
+            <button id="place-snap" type="button" aria-pressed="true">Snap: on</button>
+            <button id="place-rotate" type="button">Turn</button>
+            <button id="place-delete" type="button">Delete</button>
+          </div>
+          <div class="place-row">
+            <button id="place-save" type="button">Save JSON</button>
+            <button id="place-reset" type="button">Reset</button>
+            <button id="place-frame" type="button">Frame home</button>
+          </div>
+          <button id="place-authored" class="place-wide" type="button" aria-pressed="false">Existing items: shown</button>
+          <div id="place-palette" class="place-palette"></div>
+        </div>
+      </aside>
+      <div id="hint-dock" class="hint-dock">
+        <p id="hint" class="hint">Developer page. Middle mouse orbits, right mouse or Space-drag pans, scroll zooms. Look changes your avatar. Room shares it. Done returns the walk camera on this page.</p>
+        <button id="hint-help" class="hint-help" type="button" aria-expanded="true" aria-controls="hint">?</button>
+      </div>
+
+      <button id="prompt" class="prompt" type="button" hidden>Use</button>
+
+      <div id="drive-hud" hidden>
+        <p id="drive-readout" class="drive-readout">0 km/h</p>
+        <button id="exit-car" type="button">Exit</button>
+      </div>
+
+      <!--
+        Touch controls. The pad moves the avatar (or steers and feeds
+        throttle in the car). A uses whatever you walked up to, and also
+        accelerates while driving. B sprints on foot and brakes in the car.
+        The pad and WASD only move. Click-drag the view on a computer, or a second
+        finger on a phone, to look. Scroll or pinch zooms the camera, not the page.
+        Map in the upper left stays clickable.
+      -->
+      <div class="gb-controls">
+        <div id="dpad" class="gb-dpad" aria-label="Move">
+          <span class="gb-dpad-arm gb-dpad-x"></span>
+          <span class="gb-dpad-arm gb-dpad-y"></span>
+          <span class="gb-dpad-nub"></span>
+        </div>
+        <div class="gb-ab">
+          <button id="btn-b" type="button" class="gb-btn gb-btn-b" aria-label="Sprint">B</button>
+          <button id="btn-a" type="button" class="gb-btn gb-btn-a" aria-label="Use">A</button>
+        </div>
+      </div>
+
+      <div id="build-menu" class="overlay" hidden>
+        <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="menu-title">
+          <div class="menu-head">
+            <h2 id="menu-title">Pre-battle</h2>
+            <button id="menu-close" type="button">Close</button>
+          </div>
+          <p class="lead">Equip a build before you drive. Each one swaps body, suspension, tires, aero, and the engine tune.</p>
+          <p id="menu-status" class="menu-status">Nothing equipped yet</p>
+          <div id="build-grid" class="build-grid"></div>
+          <ul id="parts-list" class="parts"></ul>
+          <div id="stat-rows"></div>
+          <button id="equip-btn" class="equip-btn" type="button">Equip build</button>
+        </div>
+      </div>
+
+      <div id="sheet" class="overlay" hidden>
+        <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+          <h2 id="sheet-title"></h2>
+          <div id="sheet-body" class="sheet-copy"></div>
+          <div id="sheet-stats"></div>
+          <div id="sheet-actions" class="actions"></div>
+        </div>
+      </div>
+
+      <p id="toast" class="toast" role="status" hidden></p>
+      <p id="webgl-error" class="webgl-error" hidden>This browser needs WebGL to walk the portfolio.</p>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
