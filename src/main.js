@@ -131,7 +131,9 @@ const cam = {
 
 const input = createInput();
 const ui = createUI();
+const editorPage = document.body.dataset.page === 'furnish';
 const placement = createPlacement({
+  editor: editorPage,
   scene,
   camera,
   canvas,
@@ -623,9 +625,9 @@ function frame() {
   camera.lookAt(actor.x, focusY, actor.z);
   _lookTarget.set(actor.x, focusY, actor.z);
   }
-  // Walk fade is off unless the Furnish control turns it back on. The
-  // shader in occlusion.js is unchanged; this only decides whether it runs.
-  // Furnishing uses the CAD camera, so the avatar test stays off there too.
+  // The lounge fades structure between the lens and the figure, same as
+  // before the editor existed. /furnish can turn that dissolve off. The
+  // shader itself is unchanged, and the CAD camera never runs it.
   updateOcclusion(
     camera,
     _lookTarget,

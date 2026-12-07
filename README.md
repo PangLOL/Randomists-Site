@@ -23,7 +23,7 @@ The on-screen pad, A, and B are enough. A keyboard is optional, not required.
 - B: sprint on foot, brake in the car.
 - Exit: leave the car anywhere and keep walking.
 
-**Furnish**, on the left, opens placement. Pick a stand-in (or a GLB dropped in `public/assets/furniture/`) and click the floor. Drag moves a prop. The gold ring rotates it. Snap locks to the 10 cm plan grid. Save JSON downloads the layout and, on a preview host, reloads it next visit. Middle mouse orbits, right mouse or Space-drag pans, and scroll zooms while furnishing. Done returns the walk camera. Walls hides the shell, glass, ceilings, and wall-mounted pieces. Walk fade is off in this preview; turn it on to restore the walk-in wall dissolve. The format is in `LAYOUT.md`.
+The lounge is not a furniture editor. Layout authoring is at `/furnish`, which is not linked from the walk HUD. That page places stand-ins (or a GLB dropped in `public/assets/furniture/`), snaps to the 10 cm plan grid, and can hide walls. Save JSON downloads the layout and, on a preview host, reloads it on `/furnish` only. The format is in `LAYOUT.md`. A public home that each visitor furnishes is parked.
 
 Walk up to the bench (or the dining table in the house) and open **Pre-battle**. Pick a build — street, rally, or time attack — and equip it. The coupe swaps body panels, suspension, tires, aero, and engine hardware, and the stat bars update before you drive. Then walk up to the car and enter it.
 

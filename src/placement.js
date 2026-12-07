@@ -22,12 +22,12 @@ function vec3(v) {
   return [round(v.x), round(v.y), round(v.z)];
 }
 
-export function createPlacement({ scene, camera, canvas, ui, getMode, setMode }) {
+export function createPlacement({ editor = false, scene, camera, canvas, ui, getMode, setMode }) {
   const layer = new THREE.Group();
   layer.name = 'placed-furniture';
   layer.userData.placedLayer = true;
   scene.add(layer);
-  scene.add(createFloorOverlay());
+  if (editor) scene.add(createFloorOverlay());
 
   const gizmo = makeGizmo();
   scene.add(gizmo);
@@ -64,46 +64,52 @@ export function createPlacement({ scene, camera, canvas, ui, getMode, setMode })
   };
   frameHome();
 
-  const furnishButton = document.getElementById('furnish-toggle');
-  const panel = document.getElementById('place-panel');
-  const status = document.getElementById('place-status');
-  const palette = document.getElementById('place-palette');
-  const wallsButton = document.getElementById('place-walls');
-  const fadeButton = document.getElementById('place-fade');
-  const snapButton = document.getElementById('place-snap');
-  const authoredButton = document.getElementById('place-authored');
+  const furnishButton = editor ? document.getElementById('furnish-toggle') : null;
+  const panel = editor ? document.getElementById('place-panel') : null;
+  const status = editor ? document.getElementById('place-status') : null;
+  const palette = editor ? document.getElementById('place-palette') : null;
+  const wallsButton = editor ? document.getElementById('place-walls') : null;
+  const fadeButton = editor ? document.getElementById('place-fade') : null;
+  const snapButton = editor ? document.getElementById('place-snap') : null;
+  const authoredButton = editor ? document.getElementById('place-authored') : null;
 
-  furnishButton.addEventListener('click', toggle);
-  document.getElementById('place-exit').addEventListener('click', exit);
-  wallsButton.addEventListener('click', () => setWallsHidden(!wallsHidden));
-  fadeButton.addEventListener('click', () => setWalkFade(!walkFade));
-  snapButton.addEventListener('click', () => setSnap(!snap));
-  authoredButton.addEventListener('click', () => setAuthoredHidden(!authoredHidden));
-  document.getElementById('place-save').addEventListener('click', save);
-  document.getElementById('place-reset').addEventListener('click', resetLayout);
-  document.getElementById('place-delete').addEventListener('click', removeSelected);
-  document.getElementById('place-rotate').addEventListener('click', () => turn(Math.PI / 2));
-  document.getElementById('place-frame').addEventListener('click', () => {
-    frameHome();
-    if (active) writeCamera(camera);
-  });
+  if (editor) {
+    furnishButton.addEventListener('click', toggle);
+    document.getElementById('place-exit').addEventListener('click', exit);
+    wallsButton.addEventListener('click', () => setWallsHidden(!wallsHidden));
+    fadeButton.addEventListener('click', () => setWalkFade(!walkFade));
+    snapButton.addEventListener('click', () => setSnap(!snap));
+    authoredButton.addEventListener('click', () => setAuthoredHidden(!authoredHidden));
+    document.getElementById('place-save').addEventListener('click', save);
+    document.getElementById('place-reset').addEventListener('click', resetLayout);
+    document.getElementById('place-delete').addEventListener('click', removeSelected);
+    document.getElementById('place-rotate').addEventListener('click', () => turn(Math.PI / 2));
+    document.getElementById('place-frame').addEventListener('click', () => {
+      frameHome();
+      if (active) writeCamera(camera);
+    });
 
-  canvas.addEventListener('pointerdown', onPointerDown);
-  canvas.addEventListener('pointermove', onPointerMove);
-  canvas.addEventListener('pointerup', onPointerUp);
-  canvas.addEventListener('pointercancel', onPointerUp);
-  canvas.addEventListener('pointerleave', () => {
-    if (ghost) ghost.visible = false;
-  });
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', (event) => keys.delete(event.code));
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerUp);
+    canvas.addEventListener('pointerleave', () => {
+      if (ghost) ghost.visible = false;
+    });
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', (event) => keys.delete(event.code));
+  }
 
   loadFurnitureCatalog().then((entries) => {
-    renderPalette(entries);
+    if (editor) renderPalette(entries);
     return loadInitial();
+  }).then(() => {
+    if (editor) enter();
   }).catch((error) => {
     console.error(error);
+    if (!editor) return;
     setStatus('Furniture list failed to load.');
+    enter();
   });
 
   function frameHome() {
@@ -176,7 +182,7 @@ export function createPlacement({ scene, camera, canvas, ui, getMode, setMode })
   }
 
   function setStatus(text) {
-    status.textContent = text;
+    if (status) status.textContent = text;
   }
 
   function renderPalette(entries) {
@@ -449,7 +455,7 @@ export function createPlacement({ scene, camera, canvas, ui, getMode, setMode })
     } catch (error) {
       console.warn(error);
     }
-    if (isPreviewHost()) {
+    if (editor && isPreviewHost()) {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         try {
@@ -746,7 +752,8 @@ export function createPlacement({ scene, camera, canvas, ui, getMode, setMode })
     applyZoom,
     exit,
     walkFadeEnabled() {
-      return walkFade;
+      // The lounge always uses the walk-in dissolve. Only /furnish can turn it off.
+      return editor ? walkFade : true;
     },
     get active() {
       return active;

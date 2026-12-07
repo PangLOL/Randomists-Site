@@ -1,8 +1,10 @@
 # Furniture layout
 
-`public/layouts/furniture.json` is the layout the site loads on start. Placement mode writes the same shape. On a preview host (`localhost` or `*.pages.dev`) Save also stores it in `localStorage` under `randomists.furnitureLayout.v1` and downloads `furniture.json`. Commit that download over the file in `public/layouts/` when a layout should ship.
+The public lounge (`/`) loads `public/layouts/furniture.json` as a static layer. It does not read a visitor's saved layout, and it has no placement controls. A public home that each person furnishes themselves is parked until other parts of the site are further along.
 
-The authored lounge is not in this file. Placed props are a second layer. "Existing items" in the Furnish panel hides the authored pieces without deleting them.
+Developers edit the file at `/furnish`. That page is a separate entry, and the lounge does not link to it. Open the URL directly. On a preview host (`localhost` or `*.pages.dev`) Save, on that page only, stores the layout in `localStorage` under `randomists.furnitureLayout.v1` and downloads `furniture.json`. Commit the download over `public/layouts/furniture.json` when it should ship. The lounge never applies the `localStorage` copy.
+
+The authored lounge pieces are not in this file. Placed props are a second layer. "Existing items" on `/furnish` hides the authored pieces without deleting them.
 
 ## Shape
 
@@ -43,7 +45,7 @@ A new GLB is picked up from that folder by the build. It does not need a code ch
 
 `id` is a stable name for that placed copy. The editor generates `<name>-1`, `<name>-2`, and so on.
 
-New props are ground items in the walk-fade shader. They stay solid behind the avatar and only dissolve when the lens is very close, and only while Walk fade is on.
+New props are ground items in the walk-in dissolve. On the lounge that dissolve stays on. On `/furnish` it stays off until Walk fade is turned on, and it stays off while the CAD camera is active.
 
 ## Grid
 
