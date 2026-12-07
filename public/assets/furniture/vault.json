@@ -42,6 +42,27 @@
       "license": "original",
       "credit": "",
       "tags": ["shoe_cabinet", "storage", "living_room"]
+    },
+    {
+      "id": "vault.dining_chair",
+      "name": "dining_chair",
+      "source": "vault_glb",
+      "mesh": {
+        "glb_path": "assets/furniture/dining_chair.glb"
+      },
+      "transform": {
+        "position": [0, 0, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "material_id": "embedded",
+      "stats": {
+        "triangle_count": 4078,
+        "file_size_bytes": 724284
+      },
+      "license": "original",
+      "credit": "",
+      "tags": ["dining", "chair", "wood"]
     }
   ]
 }

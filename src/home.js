@@ -668,18 +668,32 @@ function addLiving(scene, solids, materials) {
     anchorY: 'min',
     anchorZ: 'origin',
   });
-  for (const [dx, dz] of [[1.08, 0], [-1.08, 0], [0, 1.08]]) {
-    const chair = new THREE.Group();
-    chair.position.set(tableX + dx, FLOOR_Y, tableZ + dz);
-    chair.rotation.y = Math.atan2(dx, dz);
-    const seatM = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.08, 0.38), materials.wood);
-    seatM.position.y = 0.46;
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.36, 0.06), materials.woodDark);
-    back.position.set(0, 0.68, -0.16);
-    chair.add(seatM, back);
-    scene.add(chair);
-    markNear(chair, 'item');
-  }
+  // Two chairs in an L at the open-leaf corner. Front is local +Z.
+  // 70% of each chair's depth sits under the usable top; the back 30% sticks out.
+  // East faces west. South faces north. A few centimetres of plan gap keeps the boxes apart.
+  const eastEdge = tableX + 0.863;
+  const southEdge = tableZ + 0.4;
+  const chairDepth = 0.4624;
+  const chairFront = 0.2317;
+  const tuck = eastEdge - chairDepth * 0.7 + chairFront;
+  addVaultMesh(scene, '/assets/furniture/dining_chair.glb', 'dining-chair-east', {
+    yaw: -Math.PI / 2,
+    x: tuck,
+    y: FLOOR_Y,
+    z: southEdge - 0.2175 - 0.04,
+    anchorX: 'origin',
+    anchorY: 'min',
+    anchorZ: 'origin',
+  });
+  addVaultMesh(scene, '/assets/furniture/dining_chair.glb', 'dining-chair-south', {
+    yaw: Math.PI,
+    x: tuck - chairFront - 0.2175 - 0.04,
+    y: FLOOR_Y,
+    z: southEdge - chairDepth * 0.7 + chairFront,
+    anchorX: 'origin',
+    anchorY: 'min',
+    anchorZ: 'origin',
+  });
 
   // Armchair s/574 used to sit just west of the TV. It is removed.
 

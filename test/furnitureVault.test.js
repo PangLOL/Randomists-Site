@@ -50,6 +50,28 @@ test('shoe cabinet is a valid vault entry with empty credit', () => {
   assert.equal(fs.statSync('public/assets/furniture/shoe_cabinet.glb').size, item.stats.file_size_bytes);
 });
 
+test('dining chair is a valid vault entry with empty credit', () => {
+  const vault = JSON.parse(fs.readFileSync('public/assets/furniture/vault.json', 'utf8'));
+  const item = vaultItems(vault).find((entry) => entry.id === 'vault.dining_chair');
+  assert.ok(item);
+  assert.equal(vaultEntryError(item), null);
+  assert.equal(item.name, 'dining_chair');
+  assert.equal(item.source, 'vault_glb');
+  assert.equal(item.mesh.glb_path, 'assets/furniture/dining_chair.glb');
+  assert.deepEqual(item.transform, {
+    position: [0, 0, 0],
+    rotation: [0, 0, 0],
+    scale: [1, 1, 1],
+  });
+  assert.equal(item.material_id, 'embedded');
+  assert.equal(item.stats.triangle_count, 4078);
+  assert.equal(item.license, 'original');
+  assert.equal(item.credit, '');
+  assert.deepEqual(item.tags, ['dining', 'chair', 'wood']);
+  assert.equal(fs.statSync('public/assets/furniture/dining_chair.glb').size, 724284);
+  assert.equal(item.stats.file_size_bytes, 724284);
+});
+
 test('a missing credit is rejected and an empty credit is kept', () => {
   const vault = JSON.parse(fs.readFileSync('public/assets/furniture/vault.json', 'utf8'));
   const item = vaultItems(vault).find((entry) => entry.id === 'vault.dining_table_foldable');
