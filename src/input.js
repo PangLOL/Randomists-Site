@@ -28,7 +28,7 @@ export function createInput() {
     'touchend',
     (event) => {
       const now = Date.now();
-      const clickable = event.target.closest?.('button, a, input, .map-card, .sheet-card, .presence-card, .backup-prompt');
+      const clickable = event.target.closest?.('button, a, input, .map-card, .sheet-card, .presence-card, .backup-prompt, .dim-panel');
       if (!clickable && now - lastTap < 320) event.preventDefault();
       lastTap = now;
     },
@@ -43,7 +43,7 @@ export function createInput() {
   );
 
   function overScrollableUI(target) {
-    return Boolean(target?.closest?.('.sheet-card, .map-card, .place-panel, .presence-card, .backup-prompt'));
+    return Boolean(target?.closest?.('.sheet-card, .map-card, .place-panel, .presence-card, .backup-prompt, .dim-panel'));
   }
 
   function setSuppressLook(value) {
