@@ -687,9 +687,11 @@ function addLiving(scene, solids, materials) {
   });
   addVaultMesh(scene, '/assets/furniture/dining_chair.glb', 'dining-chair-south', {
     yaw: Math.PI,
-    x: tuck - chairFront - 0.2175 - 0.04,
+    // +0.10 m toward the open leaf clears the cabinet face. +0.03 m toward
+    // the sofa keeps the chair off the east chair. Tuck drops only a little.
+    x: tuck - chairFront - 0.2175 - 0.04 + 0.10,
     y: FLOOR_Y,
-    z: southEdge - chairDepth * 0.7 + chairFront,
+    z: southEdge - chairDepth * 0.7 + chairFront + 0.03,
     anchorX: 'origin',
     anchorY: 'min',
     anchorZ: 'origin',
