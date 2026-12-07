@@ -21,7 +21,7 @@ test('foldable dining table is a valid vault entry with empty credit', () => {
   });
   assert.equal(item.material_id, 'embedded');
   assert.equal(item.stats.triangle_count, 760);
-  assert.equal(item.stats.file_size_bytes, 1054884);
+  assert.equal(item.stats.file_size_bytes, 1055024);
   assert.equal(item.license, 'original');
   assert.equal(item.credit, '');
   assert.deepEqual(item.tags, ['foldable', 'dining', 'wood']);

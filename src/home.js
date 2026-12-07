@@ -571,6 +571,7 @@ function addVaultMesh(scene, url, name, { yaw = 0, x, y, z, anchorX, anchorY = '
   const bound = (box, axis, anchor) => {
     if (anchor === 'min') return box.min[axis];
     if (anchor === 'max') return box.max[axis];
+    if (anchor === 'origin') return 0;
     return (box.min[axis] + box.max[axis]) / 2;
   };
   loader.load(
@@ -645,27 +646,27 @@ function addLiving(scene, solids, materials) {
   scene.add(entry);
   markNear(entry, 'item');
 
-  // Dining set s/17418. The stand-in was a 1.7 m square box with no yaw
-  // (the plan angle of 270 was never applied). The vault GLB takes that
-  // same center and facing. Its origin is the bbox center, 0.38 m above
-  // the cabinet bottom, so the loader lifts it until that bottom is on
-  // FLOOR_Y. The north chair, toward the TV, is not part of the set.
+  // Production stand-in: 1.7 m square at this plan point, yaw 0.
+  // The plan note said angle 270; the box never used it. Yaw stays 0 so
+  // local −X (the folded leaf) points at the garden and local +X (open
+  // leaf, stands out) points into the house, toward the bedroom passage.
+  // The file origin is that table center, 0.38 m above the floor contact.
   const [tableX, tableZ] = planToWorld(4055.35, 3573.37);
   solids.push({
-    minX: tableX - 0.863,
+    minX: tableX - 0.188,
     maxX: tableX + 0.863,
     minZ: tableZ - 0.4,
     maxZ: tableZ + 0.4,
     tall: true,
     top: FLOOR_Y + 0.76,
   });
-  // Origin is the bbox center, 0.38 m above the cabinet bottom. Seat the
-  // bottom on FLOOR_Y and keep the old XZ center. Yaw stays 0.
   addVaultMesh(scene, '/assets/furniture/dining_table_foldable.glb', 'dining-table-foldable', {
     x: tableX,
     y: FLOOR_Y,
     z: tableZ,
+    anchorX: 'origin',
     anchorY: 'min',
+    anchorZ: 'origin',
   });
   for (const [dx, dz] of [[1.08, 0], [-1.08, 0], [0, 1.08]]) {
     const chair = new THREE.Group();
@@ -735,36 +736,24 @@ function addLiving(scene, solids, materials) {
   // Long north-wall cabinet, catalog 508, just east of the TV.
   const [cabX, cabZ] = planToWorld(4294.2, 3818.31);
   boxAt(scene, solids, cabX, FLOOR_Y, Math.min(cabZ, -2.62), 1.9, 0.78, 0.48, materials.woodDark, true);
-  // Brown chest on the return wall, just inside the side door. Left in place.
-  boxAt(scene, solids, 20.28, FLOOR_Y, 1.55, 0.38, 0.62, 0.9, materials.wood, true);
-  // Older plan: glass display cabinet on the west wall (world south),
-  // immediately toward the garden from the side-door corner. The live
-  // scene has no cabinet there, so this is placed rather than swapped.
-  // The garden-wall unit and the chest above stay. Brass faces local +Z;
-  // yaw π turns that face into the room. Origin is the bbox center, so
-  // the bottom (local y = -1.05) is seated on FLOOR_Y. One centimetre
-  // clear of the wall faces.
-  const [doorWallX] = planToWorld(3781.7, 3820.8);
-  const southWallZ = planToWorld(3733.6, 3600)[1];
-  const shoeClear = 0.01;
-  const shoeX = doorWallX - WALL_T / 2 - shoeClear;
-  const shoeZ = southWallZ - WALL_T / 2 - shoeClear;
+  // The mid-lounge brown chest used to sit here. The shoe cabinet takes
+  // that center. Brass is local +Z; yaw −π/2 turns it toward the garden.
+  const shoeX = 20.28;
+  const shoeZ = 1.55;
   solids.push({
-    minX: shoeX - 1,
-    maxX: shoeX,
-    minZ: shoeZ - 0.371,
-    maxZ: shoeZ,
+    minX: shoeX - 0.1855,
+    maxX: shoeX + 0.1855,
+    minZ: shoeZ - 0.5,
+    maxZ: shoeZ + 0.5,
     tall: true,
     top: FLOOR_Y + 2.1,
   });
   addVaultMesh(scene, '/assets/furniture/shoe_cabinet.glb', 'shoe-cabinet', {
-    yaw: Math.PI,
+    yaw: -Math.PI / 2,
     x: shoeX,
     y: FLOOR_Y,
     z: shoeZ,
-    anchorX: 'max',
     anchorY: 'min',
-    anchorZ: 'max',
   });
   boxAt(scene, null, 18.5, 1.05, 2.84, 0.7, 1.05, 0.04, materials.frame, false, 'wall');
   const mirrorPane = new THREE.Mesh(
