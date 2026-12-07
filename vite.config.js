@@ -6,9 +6,8 @@ import { defineConfig } from 'vite';
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
 // /furnish is a second HTML entry. Dev rewrites the clean path onto
-// furnish.html. Cloudflare Pages serves that file at /furnish as well;
-// public/_redirects repeats the rewrite so the preview does not depend on
-// clean-URL guessing.
+// furnish.html. Cloudflare Pages already serves furnish.html at /furnish,
+// so a _redirects rewrite back to the .html file would loop.
 function furnishRoute() {
   return {
     name: 'furnish-route',
