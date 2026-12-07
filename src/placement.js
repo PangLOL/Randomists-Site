@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { cameraOffset } from './facing.js';
+import { createDimensionLabels } from './dimensionLabel.js';
 import { createFloorOverlay } from './floorOverlay.js';
 import { createProp, furnitureName, loadFurnitureCatalog } from './furniture.js';
 import { GRID_ORIGIN, GRID_SIZE, PROP_FLOOR_Y, snapAngle, snapToGrid } from './grid.js';
@@ -100,6 +101,17 @@ export function createPlacement({ editor = false, scene, camera, canvas, ui, get
     window.addEventListener('keyup', (event) => keys.delete(event.code));
   }
 
+  const dimensions = editor
+    ? createDimensionLabels({
+      onResize(prop) {
+        if (prop === selected) fitGizmo();
+      },
+      onStatus(text) {
+        setStatus(text);
+      },
+    })
+    : null;
+
   loadFurnitureCatalog().then((entries) => {
     if (editor) renderPalette(entries);
     return loadInitial();
@@ -163,8 +175,14 @@ export function createPlacement({ editor = false, scene, camera, canvas, ui, get
       helper.visible = true;
       fitGizmo();
     }
+    syncDimensions();
     writeCamera(camera);
-    setStatus(armed ? `Click the floor to place ${furnitureName(armed)}.` : 'Pick a prop, then click the floor.');
+    if (selected) {
+      const sizing = selected.userData.primitive ? ' Drag Width, Length, or Height to resize.' : '';
+      setStatus(`${selected.userData.layoutId} · drag to move, drag the ring to rotate.${sizing}`);
+    } else {
+      setStatus(armed ? `Click the floor to place ${furnitureName(armed)}.` : 'Pick a prop, then click the floor.');
+    }
   }
 
   function exit() {
@@ -176,6 +194,7 @@ export function createPlacement({ editor = false, scene, camera, canvas, ui, get
     furnishButton.textContent = 'Furnish';
     gizmo.visible = false;
     helper.visible = false;
+    syncDimensions();
     if (ghost) ghost.visible = false;
     const back = resumeMode === 'place' ? 'foot' : resumeMode;
     setMode(back || 'foot');
@@ -283,11 +302,19 @@ export function createPlacement({ editor = false, scene, camera, canvas, ui, get
       helper.visible = true;
       gizmo.visible = true;
       fitGizmo();
-      setStatus(`${prop.userData.layoutId} · drag to move, drag the ring to rotate.`);
+      const sizing = prop.userData.primitive ? ' Drag Width, Length, or Height to resize.' : '';
+      setStatus(`${prop.userData.layoutId} · drag to move, drag the ring to rotate.${sizing}`);
     } else {
       helper.visible = false;
       gizmo.visible = false;
     }
+    syncDimensions();
+  }
+
+  function syncDimensions() {
+    if (!dimensions) return;
+    if (active && selected?.userData?.primitive) dimensions.show(selected);
+    else dimensions.hide();
   }
 
   function fitGizmo() {
@@ -338,7 +365,8 @@ export function createPlacement({ editor = false, scene, camera, canvas, ui, get
     layer.add(prop);
     select(prop);
     disarm();
-    setStatus(`Placed ${prop.userData.layoutId}. Drag to move, drag the ring to rotate.`);
+    const sizing = prop.userData.primitive ? ' Drag Width, Length, or Height to resize.' : '';
+    setStatus(`Placed ${prop.userData.layoutId}. Drag to move, drag the ring to rotate.${sizing}`);
   }
 
   function removeSelected() {
@@ -729,6 +757,7 @@ export function createPlacement({ editor = false, scene, camera, canvas, ui, get
   }
 
   function onKeyDown(event) {
+    if (event.target?.closest?.('input, textarea')) return;
     keys.add(event.code);
     if (!active) return;
     if (event.code === 'Escape') return;

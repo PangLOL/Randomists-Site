@@ -173,6 +173,25 @@ function buildFridge() {
   return group;
 }
 
+// Unit primitive. Group scale is the size in meters: X width, Y height,
+// Z length. The mesh sits with its base on the group origin so scaling
+// keeps it on the floor.
+function buildPrimitive(kind) {
+  const group = new THREE.Group();
+  const mat = material(kind === 'box' ? '#d7c4a3' : '#c5d0d6', {
+    roughness: kind === 'box' ? 0.72 : 0.4,
+    metalness: kind === 'box' ? 0 : 0.16,
+  });
+  const mesh = kind === 'box'
+    ? new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat)
+    : new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 28), mat);
+  mesh.position.y = 0.5;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  group.add(mesh);
+  return group;
+}
+
 const BUILTINS = [
   ['builtin:sofa', 'Corner sofa', buildSofa],
   ['builtin:armchair', 'Armchair', buildArmchair],
@@ -186,10 +205,12 @@ const BUILTINS = [
   ['builtin:rug', 'Rug', buildRug],
   ['builtin:plant', 'Plant', buildPlant],
   ['builtin:fridge', 'Fridge', buildFridge],
+  ['builtin:box', 'Box', () => buildPrimitive('box'), 'box'],
+  ['builtin:cylinder', 'Cylinder', () => buildPrimitive('cylinder'), 'cylinder'],
 ];
 
-for (const [asset, name, create] of BUILTINS) {
-  catalog.set(asset, { asset, name, kind: 'stand-in', create });
+for (const [asset, name, create, primitive = null] of BUILTINS) {
+  catalog.set(asset, { asset, name, kind: 'stand-in', create, primitive });
 }
 
 function getLoader() {
@@ -259,6 +280,7 @@ export async function createProp(asset, { near = true } = {}) {
   const group = await entry.create();
   group.name = 'placed-prop';
   group.userData.asset = asset;
+  if (entry.primitive) group.userData.primitive = entry.primitive;
   group.rotation.order = 'XYZ';
   if (near) markNear(group, 'placed-item');
   return group;
