@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Dog cycle · Randomists</title>
+    <link rel="icon" href="/assets/logo-mark-dark.jpg" />
+    <link rel="stylesheet" href="/src/dogCycle.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <img src="/assets/logo-mark-dark.jpg" alt="" width="44" height="44" />
+        <div>
+          <p class="kicker">Randomists</p>
+          <h1>Dog cycle</h1>
+          <p class="sub">Chest and hip share a spine. Each leg is root, knee, ankle, paw. The tail sits on the hip.</p>
+        </div>
+      </header>
+
+      <div class="stage">
+        <canvas id="scene"></canvas>
+        <p id="webgl-error" class="webgl-error" hidden>This browser needs WebGL to pose the skeleton.</p>
+        <div class="tools" role="group" aria-label="Pose tool">
+          <button id="tool-rotate" type="button" aria-pressed="true">Rotate</button>
+          <button id="tool-move" type="button" aria-pressed="false">Move</button>
+        </div>
+        <ul class="legend">
+          <li><i class="swatch gold"></i>Joint</li>
+          <li><i class="swatch cyan"></i>IK</li>
+          <li><i class="swatch tail"></i>Tail</li>
+        </ul>
+        <p id="readout" class="readout">Rotate · chest</p>
+      </div>
+
+      <section class="timeline" aria-label="Cycle timeline">
+        <div class="transport">
+          <label class="field field-cycle" for="cycle">
+            <span>Cycle</span>
+            <select id="cycle" name="cycle">
+              <option value="idle">Idle</option>
+              <option value="walk" selected>Walk</option>
+              <option value="run">Run</option>
+              <option value="sit">Sit</option>
+            </select>
+          </label>
+          <label class="field field-fps" for="fps">
+            <span>FPS</span>
+            <input id="fps" name="fps" type="number" min="1" max="48" step="1" value="8" inputmode="numeric" />
+          </label>
+          <button id="play" class="play" type="button" aria-pressed="false">Play</button>
+          <button id="declare" class="declare" type="button">Declare frame</button>
+        </div>
+        <label class="scrub" for="scrub">
+          <span>Scrub</span>
+          <input id="scrub" type="range" min="0" max="0" value="0" step="1" disabled />
+        </label>
+        <div id="frames" class="frames" role="listbox" aria-label="Declared frames"></div>
+        <p id="status" class="status" role="status">Walk has no frames. Pose the skeleton, then declare a frame.</p>
+        <div class="transport">
+          <button id="replace" type="button">Replace</button>
+          <button id="earlier" type="button">Earlier</button>
+          <button id="later" type="button">Later</button>
+          <button id="delete" type="button">Delete</button>
+          <button id="reset" type="button">Reset pose</button>
+          <button id="view" type="button">Reset view</button>
+          <button id="export" type="button">Export JSON</button>
+          <button id="import" type="button">Import JSON</button>
+          <input id="import-file" type="file" accept="application/json,.json" hidden />
+        </div>
+        <p class="hint">
+          Drag empty space to orbit. Right-drag or a second finger pans. Scroll or pinch zooms.
+          Drag a joint to rotate it, or turn on Move to slide it. Cyan handles are IK on the paws, head, and tail.
+          The dropdown keeps idle, walk, run, and sit on separate timelines. Scrub jumps to that frame.
+          Frames stay in this browser until you export.
+        </p>
+      </section>
+    </div>
+    <script type="module" src="/src/dogCycle/main.js"></script>
+  </body>
+</html>
