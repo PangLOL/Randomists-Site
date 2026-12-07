@@ -5,16 +5,16 @@ import { defineConfig } from 'vite';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
-// /furnish is a second HTML entry. Dev rewrites the clean path onto
-// furnish.html. Cloudflare Pages already serves furnish.html at /furnish,
-// so a _redirects rewrite back to the .html file would loop.
-function furnishRoute() {
+// /furnish and /dog-cycle are extra HTML entries. Dev rewrites the clean
+// path onto the file. Cloudflare Pages already serves the html file at the
+// extensionless path, so a _redirects rewrite back to the file would loop.
+function htmlRoute(cleanPath, file) {
   return {
-    name: 'furnish-route',
+    name: `${cleanPath.slice(1)}-route`,
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
         const url = req.url?.split('?')[0];
-        if (url === '/furnish' || url === '/furnish/') req.url = '/furnish.html';
+        if (url === cleanPath || url === `${cleanPath}/`) req.url = file;
         next();
       });
     },
@@ -60,7 +60,7 @@ function furnitureManifest() {
 // Static build output lands in dist/, which is suitable for a later
 // Cloudflare Pages deploy. This config does not deploy anything.
 export default defineConfig({
-  plugins: [furnishRoute(), furnitureManifest()],
+  plugins: [htmlRoute('/furnish', '/furnish.html'), htmlRoute('/dog-cycle', '/dog-cycle.html'), furnitureManifest()],
   server: {
     host: true,
     // Local room server: npm run room (wrangler on 8787). Production Pages
@@ -80,6 +80,7 @@ export default defineConfig({
       input: {
         main: path.resolve(rootDir, 'index.html'),
         furnish: path.resolve(rootDir, 'furnish.html'),
+        dogCycle: path.resolve(rootDir, 'dog-cycle.html'),
       },
     },
   },
