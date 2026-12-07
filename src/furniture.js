@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { markNear } from './occlusion.js';
+import { vaultEntryError, vaultItems, vaultMeshPath } from './furnitureVault.js';
 
 // Placeable props. The authored lounge in home.js stays where it is.
 // Stand-ins are procedural so the mode works before Shapr GLBs arrive.
@@ -212,8 +213,9 @@ function seatOnFloor(root) {
   root.position.y -= box.min.y;
 }
 
-async function instantiateGlb(asset) {
-  let template = templates.get(asset);
+async function instantiateGlb(asset, transform) {
+  const cacheKey = transform ? `${asset}\n${JSON.stringify(transform)}` : asset;
+  let template = templates.get(cacheKey);
   if (!template) {
     const gltf = await getLoader().loadAsync(`/${asset}`);
     template = gltf.scene;
@@ -222,8 +224,17 @@ async function instantiateGlb(asset) {
       node.castShadow = true;
       node.receiveShadow = true;
     });
+    if (transform) {
+      template.rotation.set(transform.rotation[0], transform.rotation[1], transform.rotation[2]);
+      template.scale.set(transform.scale[0], transform.scale[1], transform.scale[2]);
+    }
+    // Position from a vault transform is not applied. seatOnFloor puts the
+    // bounding-box bottom on y = 0 and centers X/Z, which is how /furnish
+    // sits every GLB before the placement pass drops the group on the floor.
+    // This table's cabinet bottom is 0.38 m below the file origin; seating
+    // lifts it. Adding that offset in the catalog would float the top.
     seatOnFloor(template);
-    templates.set(asset, template);
+    templates.set(cacheKey, template);
   }
   return template.clone(true);
 }
@@ -233,6 +244,34 @@ export function furnitureName(asset) {
 }
 
 export async function loadFurnitureCatalog() {
+  const covered = new Set();
+  let vault = [];
+  try {
+    const response = await fetch('/assets/furniture/vault.json');
+    if (response.ok) vault = vaultItems(await response.json());
+  } catch (error) {
+    console.warn('Furniture vault unavailable', error);
+  }
+  for (const item of vault) {
+    const problem = vaultEntryError(item);
+    if (problem) {
+      console.warn('Skipping vault furniture', item?.id || item, problem);
+      continue;
+    }
+    const mesh = vaultMeshPath(item.mesh.glb_path);
+    covered.add(mesh);
+    // material_id is stored on the entry and not applied. A vault_glb keeps
+    // the materials embedded in the file. There is no material library.
+    catalog.set(item.id, {
+      asset: item.id,
+      name: item.name,
+      kind: 'glb',
+      tags: item.tags,
+      materialId: item.material_id,
+      create: () => instantiateGlb(mesh, item.transform),
+    });
+  }
+
   let files = [];
   try {
     const response = await fetch('/assets/furniture/manifest.json');
@@ -242,7 +281,7 @@ export async function loadFurnitureCatalog() {
   }
   if (!Array.isArray(files)) files = [];
   for (const file of files) {
-    if (!file?.asset) continue;
+    if (!file?.asset || covered.has(file.asset)) continue;
     catalog.set(file.asset, {
       asset: file.asset,
       name: file.name || file.asset.split('/').pop(),

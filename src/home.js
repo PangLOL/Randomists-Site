@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { sitOffset } from './avatar.js';
 import { markNear, markStructure } from './occlusion.js';
 import {
@@ -563,6 +564,36 @@ function addPole(scene, solids, materials) {
   return { x, z };
 }
 
+// Vault GLB for dining set s/17418. The file origin is the bbox center
+// and the cabinet bottom is at local y = -0.38, so the placed position
+// is the old table center plus that lift. Rotation stays identity, matching
+// the unrotated stand-in box.
+function addFoldableDiningTable(scene, tableX, tableZ) {
+  const loader = new GLTFLoader();
+  loader.load(
+    '/assets/furniture/dining_table_foldable.glb',
+    (gltf) => {
+      const root = gltf.scene;
+      root.name = 'dining-table-foldable';
+      root.rotation.set(0, 0, 0);
+      root.position.set(0, 0, 0);
+      root.traverse((node) => {
+        if (!node.isMesh) return;
+        node.castShadow = true;
+        node.receiveShadow = true;
+      });
+      root.updateWorldMatrix(true, true);
+      const box = new THREE.Box3().setFromObject(root);
+      const center = box.getCenter(new THREE.Vector3());
+      root.position.set(tableX - center.x, FLOOR_Y - box.min.y, tableZ - center.z);
+      scene.add(root);
+      markNear(root, 'dining-table');
+    },
+    undefined,
+    (error) => console.error('Dining table failed to load', error),
+  );
+}
+
 function addLiving(scene, solids, materials) {
   const sofa = materials.sofa;
   const seat = 0.4;
@@ -608,10 +639,22 @@ function addLiving(scene, solids, materials) {
   scene.add(entry);
   markNear(entry, 'item');
 
-  // Dining set s/17418, 1.7 m square, angle 270.
+  // Dining set s/17418. The stand-in was a 1.7 m square box with no yaw
+  // (the plan angle of 270 was never applied). The vault GLB takes that
+  // same center and facing. Its origin is the bbox center, 0.38 m above
+  // the cabinet bottom, so the loader lifts it until that bottom is on
+  // FLOOR_Y. The north chair, toward the TV, is not part of the set.
   const [tableX, tableZ] = planToWorld(4055.35, 3573.37);
-  boxAt(scene, solids, tableX, FLOOR_Y, tableZ, 1.7, 0.74, 1.7, materials.wood, true);
-  for (const [dx, dz] of [[0, -1.08], [1.08, 0], [-1.08, 0], [0, 1.08]]) {
+  solids.push({
+    minX: tableX - 0.863,
+    maxX: tableX + 0.863,
+    minZ: tableZ - 0.4,
+    maxZ: tableZ + 0.4,
+    tall: true,
+    top: FLOOR_Y + 0.76,
+  });
+  addFoldableDiningTable(scene, tableX, tableZ);
+  for (const [dx, dz] of [[1.08, 0], [-1.08, 0], [0, 1.08]]) {
     const chair = new THREE.Group();
     chair.position.set(tableX + dx, FLOOR_Y, tableZ + dz);
     chair.rotation.y = Math.atan2(dx, dz);
@@ -624,18 +667,7 @@ function addLiving(scene, solids, materials) {
     markNear(chair, 'item');
   }
 
-  // Armchair s/574, plan angle 225°.
-  const [armX, armZ] = planToWorld(4205.41, 3504.26);
-  const arm = new THREE.Group();
-  arm.position.set(armX, FLOOR_Y, armZ);
-  arm.rotation.y = planYaw(225);
-  const armSeat = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.42, 0.7), materials.leather);
-  armSeat.position.y = 0.21;
-  const armBack = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.42, 0.12), materials.ink);
-  armBack.position.set(0, 0.63, -0.28);
-  arm.add(armSeat, armBack);
-  scene.add(arm);
-  markNear(arm, 'item');
+  // Armchair s/574 used to sit just west of the TV. It is removed.
 
   // Dark corner shelves, garden-north corner.
   boxAt(scene, solids, 16.85, FLOOR_Y, -2.55, 0.85, 1.15, 0.36, materials.ink, true);

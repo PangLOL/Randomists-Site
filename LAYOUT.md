@@ -39,9 +39,10 @@ Scale is the prop group's scale. `[1, 1, 1]` is the authored size.
 `asset` is either:
 
 - `builtin:sofa`, `builtin:armchair`, `builtin:dining-table`, `builtin:dining-chair`, `builtin:bed`, `builtin:desk`, `builtin:office-chair`, `builtin:cabinet`, `builtin:television`, `builtin:rug`, `builtin:plant`, `builtin:fridge` — procedural stand-ins, so the mode works before real models arrive
-- `assets/furniture/<file>.glb` — a file in `public/assets/furniture/`
+- `assets/furniture/<file>.glb` — a loose file in `public/assets/furniture/`
+- `vault.<name>` — an entry in `public/assets/furniture/vault.json`. The mesh loaded is that entry's `mesh.glb_path`. The same seating applies, so the catalog transform stays at identity unless a mesh needs a correction seating does not already do.
 
-A new GLB is picked up from that folder by the build. It does not need a code change. GLBs should be meters and Y-up.
+A new loose GLB is picked up from that folder by the build. It does not need a code change. A file named by a vault entry is listed once, under the vault id, and not again as a loose path. GLBs should be meters and Y-up. The loader sits the bounding-box bottom on the floor and centers X and Z.
 
 `id` is a stable name for that placed copy. The editor generates `<name>-1`, `<name>-2`, and so on.
 
