@@ -21,6 +21,27 @@
       "license": "original",
       "credit": "",
       "tags": ["foldable", "dining", "wood"]
+    },
+    {
+      "id": "vault.shoe_cabinet",
+      "name": "shoe_cabinet",
+      "source": "vault_glb",
+      "mesh": {
+        "glb_path": "assets/furniture/shoe_cabinet.glb"
+      },
+      "transform": {
+        "position": [0, 0, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "material_id": "embedded",
+      "stats": {
+        "triangle_count": 9683,
+        "file_size_bytes": 812040
+      },
+      "license": "original",
+      "credit": "",
+      "tags": ["shoe_cabinet", "storage", "living_room"]
     }
   ]
 }

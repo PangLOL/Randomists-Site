@@ -564,18 +564,21 @@ function addPole(scene, solids, materials) {
   return { x, z };
 }
 
-// Vault GLB for dining set s/17418. The file origin is the bbox center
-// and the cabinet bottom is at local y = -0.38, so the placed position
-// is the old table center plus that lift. Rotation stays identity, matching
-// the unrotated stand-in box.
-function addFoldableDiningTable(scene, tableX, tableZ) {
+// Place a vault GLB. anchor* picks which side of the bbox lands on x/y/z.
+// 'min' and 'max' use that bound; anything else uses the center.
+function addVaultMesh(scene, url, name, { yaw = 0, x, y, z, anchorX, anchorY = 'min', anchorZ } = {}) {
   const loader = new GLTFLoader();
+  const bound = (box, axis, anchor) => {
+    if (anchor === 'min') return box.min[axis];
+    if (anchor === 'max') return box.max[axis];
+    return (box.min[axis] + box.max[axis]) / 2;
+  };
   loader.load(
-    '/assets/furniture/dining_table_foldable.glb',
+    url,
     (gltf) => {
       const root = gltf.scene;
-      root.name = 'dining-table-foldable';
-      root.rotation.set(0, 0, 0);
+      root.name = name;
+      root.rotation.set(0, yaw, 0);
       root.position.set(0, 0, 0);
       root.traverse((node) => {
         if (!node.isMesh) return;
@@ -584,13 +587,16 @@ function addFoldableDiningTable(scene, tableX, tableZ) {
       });
       root.updateWorldMatrix(true, true);
       const box = new THREE.Box3().setFromObject(root);
-      const center = box.getCenter(new THREE.Vector3());
-      root.position.set(tableX - center.x, FLOOR_Y - box.min.y, tableZ - center.z);
+      root.position.set(
+        x - bound(box, 'x', anchorX),
+        y - bound(box, 'y', anchorY),
+        z - bound(box, 'z', anchorZ),
+      );
       scene.add(root);
-      markNear(root, 'dining-table');
+      markNear(root, name);
     },
     undefined,
-    (error) => console.error('Dining table failed to load', error),
+    (error) => console.error(`${name} failed to load`, error),
   );
 }
 
@@ -653,7 +659,14 @@ function addLiving(scene, solids, materials) {
     tall: true,
     top: FLOOR_Y + 0.76,
   });
-  addFoldableDiningTable(scene, tableX, tableZ);
+  // Origin is the bbox center, 0.38 m above the cabinet bottom. Seat the
+  // bottom on FLOOR_Y and keep the old XZ center. Yaw stays 0.
+  addVaultMesh(scene, '/assets/furniture/dining_table_foldable.glb', 'dining-table-foldable', {
+    x: tableX,
+    y: FLOOR_Y,
+    z: tableZ,
+    anchorY: 'min',
+  });
   for (const [dx, dz] of [[1.08, 0], [-1.08, 0], [0, 1.08]]) {
     const chair = new THREE.Group();
     chair.position.set(tableX + dx, FLOOR_Y, tableZ + dz);
@@ -722,7 +735,37 @@ function addLiving(scene, solids, materials) {
   // Long north-wall cabinet, catalog 508, just east of the TV.
   const [cabX, cabZ] = planToWorld(4294.2, 3818.31);
   boxAt(scene, solids, cabX, FLOOR_Y, Math.min(cabZ, -2.62), 1.9, 0.78, 0.48, materials.woodDark, true);
+  // Brown chest on the return wall, just inside the side door. Left in place.
   boxAt(scene, solids, 20.28, FLOOR_Y, 1.55, 0.38, 0.62, 0.9, materials.wood, true);
+  // Older plan: glass display cabinet on the west wall (world south),
+  // immediately toward the garden from the side-door corner. The live
+  // scene has no cabinet there, so this is placed rather than swapped.
+  // The garden-wall unit and the chest above stay. Brass faces local +Z;
+  // yaw π turns that face into the room. Origin is the bbox center, so
+  // the bottom (local y = -1.05) is seated on FLOOR_Y. One centimetre
+  // clear of the wall faces.
+  const [doorWallX] = planToWorld(3781.7, 3820.8);
+  const southWallZ = planToWorld(3733.6, 3600)[1];
+  const shoeClear = 0.01;
+  const shoeX = doorWallX - WALL_T / 2 - shoeClear;
+  const shoeZ = southWallZ - WALL_T / 2 - shoeClear;
+  solids.push({
+    minX: shoeX - 1,
+    maxX: shoeX,
+    minZ: shoeZ - 0.371,
+    maxZ: shoeZ,
+    tall: true,
+    top: FLOOR_Y + 2.1,
+  });
+  addVaultMesh(scene, '/assets/furniture/shoe_cabinet.glb', 'shoe-cabinet', {
+    yaw: Math.PI,
+    x: shoeX,
+    y: FLOOR_Y,
+    z: shoeZ,
+    anchorX: 'max',
+    anchorY: 'min',
+    anchorZ: 'max',
+  });
   boxAt(scene, null, 18.5, 1.05, 2.84, 0.7, 1.05, 0.04, materials.frame, false, 'wall');
   const mirrorPane = new THREE.Mesh(
     new THREE.PlaneGeometry(0.58, 0.9),
