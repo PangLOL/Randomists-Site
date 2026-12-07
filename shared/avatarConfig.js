@@ -1,0 +1,141 @@
+// Character configuration shared by the browser and the room worker.
+// A pose tick never carries this object. Peers get it once on join,
+// then as a delta, and they reconcile with the hash on each pose.
+
+export const STORAGE_KEY = 'randomists.avatar.v1';
+export const CONFIG_VERSION = 1;
+
+// The uncustomized body. Height stays 1.75 m until a slider moves.
+export const DEFAULT_HEIGHT = 1.75;
+
+// Widest point of the unscaled rig: arm pivots at ±0.30 m with 0.10 m girth.
+export const BASE_BODY_WIDTH = 0.7;
+
+// Pedestrian doors in the house are 0.78 m. Girth stays inside that.
+export const DOOR_WIDTH = 0.78;
+
+export const MAX_PAINT_CHARS = 80_000;
+
+export const SLIDERS = {
+  height: { min: 1.55, max: 1.9, step: 0.01, default: DEFAULT_HEIGHT, label: 'Height', unit: 'm' },
+  girth: { min: 0.82, max: 1.08, step: 0.01, default: 1, label: 'Girth', unit: '' },
+  head: { min: 0.85, max: 1.2, step: 0.01, default: 1, label: 'Head', unit: '' },
+  visor: { min: 0.45, max: 1.55, step: 0.01, default: 1, label: 'Visor', unit: '' },
+};
+
+export const SLIDER_KEYS = Object.keys(SLIDERS);
+
+export const HATS = [
+  { id: 'none', label: 'None' },
+  { id: 'cap', label: 'Cap' },
+  { id: 'beanie', label: 'Beanie' },
+  { id: 'crown', label: 'Crown' },
+  { id: 'bow', label: 'Bow' },
+];
+
+const HAT_IDS = new Set(HATS.map((hat) => hat.id));
+
+export function defaultConfig() {
+  const sliders = {};
+  for (const key of SLIDER_KEYS) sliders[key] = SLIDERS[key].default;
+  return {
+    v: CONFIG_VERSION,
+    sliders,
+    hat: 'none',
+    paint: '',
+  };
+}
+
+export function clampSlider(key, value) {
+  const spec = SLIDERS[key];
+  const number = Number(value);
+  if (!spec || !Number.isFinite(number)) return spec ? spec.default : 1;
+  const clamped = Math.min(spec.max, Math.max(spec.min, number));
+  return Math.round(clamped * 1000) / 1000;
+}
+
+export function normalizeConfig(input) {
+  const config = defaultConfig();
+  const source = input && typeof input === 'object' && input.config && typeof input.config === 'object'
+    ? input.config
+    : input;
+  if (!source || typeof source !== 'object') return config;
+  const sliders = source.sliders && typeof source.sliders === 'object' ? source.sliders : {};
+  for (const key of SLIDER_KEYS) config.sliders[key] = clampSlider(key, sliders[key]);
+  config.hat = typeof source.hat === 'string' && HAT_IDS.has(source.hat) ? source.hat : 'none';
+  config.paint = typeof source.paint === 'string' && source.paint.length <= MAX_PAINT_CHARS ? source.paint : '';
+  return config;
+}
+
+// Horizontal span after the girth slider. Height does not widen the body.
+export function bodyWidth(config) {
+  return BASE_BODY_WIDTH * normalizeConfig(config).sliders.girth;
+}
+
+// Default girth keeps the existing 0.28 m body radius used by the world.
+export function collisionRadius(config) {
+  return 0.28 * normalizeConfig(config).sliders.girth;
+}
+
+export function fitsDoor(config) {
+  const width = bodyWidth(config);
+  const diameter = collisionRadius(config) * 2;
+  return width < DOOR_WIDTH && diameter < DOOR_WIDTH;
+}
+
+export function canonicalConfig(config) {
+  const normal = normalizeConfig(config);
+  return JSON.stringify({
+    v: normal.v,
+    sliders: {
+      height: normal.sliders.height,
+      girth: normal.sliders.girth,
+      head: normal.sliders.head,
+      visor: normal.sliders.visor,
+    },
+    hat: normal.hat,
+    paint: normal.paint,
+  });
+}
+
+export async function configHash(config) {
+  const bytes = new TextEncoder().encode(canonicalConfig(config));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  let hex = '';
+  for (const byte of new Uint8Array(digest)) hex += byte.toString(16).padStart(2, '0');
+  return hex.slice(0, 16);
+}
+
+export function diffConfig(prev, next) {
+  const before = normalizeConfig(prev);
+  const after = normalizeConfig(next);
+  const patch = {};
+  const sliders = {};
+  for (const key of SLIDER_KEYS) {
+    if (before.sliders[key] !== after.sliders[key]) sliders[key] = after.sliders[key];
+  }
+  if (Object.keys(sliders).length) patch.sliders = sliders;
+  if (before.hat !== after.hat) patch.hat = after.hat;
+  if (before.paint !== after.paint) patch.paint = after.paint;
+  return patch;
+}
+
+export function applyPatch(config, patch) {
+  const next = normalizeConfig(config);
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return next;
+  if (patch.sliders && typeof patch.sliders === 'object' && !Array.isArray(patch.sliders)) {
+    for (const key of SLIDER_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(patch.sliders, key)) {
+        next.sliders[key] = clampSlider(key, patch.sliders[key]);
+      }
+    }
+  }
+  if (typeof patch.hat === 'string' && HAT_IDS.has(patch.hat)) next.hat = patch.hat;
+  if (typeof patch.paint === 'string' && patch.paint.length <= MAX_PAINT_CHARS) next.paint = patch.paint;
+  return next;
+}
+
+// Backup file. The localStorage flag that hides the prompt stays out of this.
+export function exportConfig(config) {
+  return normalizeConfig(config);
+}

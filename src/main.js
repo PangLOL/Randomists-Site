@@ -6,7 +6,14 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BRAND } from './brand.js';
 import { BUILD_BY_ID, BUILDS, createCoupe, spinWheels } from './car.js';
 import { loadStreetPrelude, STREET_NOSE_YAW } from './prelude.js';
-import { AVATAR_FOCUS, createAvatar, updateAvatar } from './avatar.js';
+import { applyAvatarConfig, createAvatar, outdoorFocus, updateAvatar } from './avatar.js';
+import { collisionRadius, normalizeConfig } from '../shared/avatarConfig.js';
+import { normalizeRoomCode } from '../shared/protocol.js';
+import { loadAvatarStore, saveAvatarStore } from './avatarStore.js';
+import { mountLook } from './lookUi.js';
+import { applyLinkedServer, createRoomClient } from './roomClient.js';
+import { mountRoom } from './roomUi.js';
+import { createRemoteAvatars } from './remoteAvatars.js';
 import { createInput } from './input.js';
 import { createUI } from './ui.js';
 import { updateOcclusion } from './occlusion.js';
@@ -82,7 +89,11 @@ scene.add(fill);
 
 const world = createWorld(scene, renderer.capabilities.getMaxAnisotropy());
 
-const avatar = createAvatar();
+const storedLook = loadAvatarStore();
+let avatarConfig = storedLook.config;
+let avatarSaved = storedLook.hasSave;
+let backupDismissed = storedLook.backupDismissed;
+const avatar = createAvatar(avatarConfig);
 avatar.position.set(3.2, surfaceY(3.2, 4.4), 4.4);
 scene.add(avatar);
 
@@ -123,7 +134,7 @@ const cam = {
   dist: 6.4,
   driveDist: DRIVE_DIST,
   fov: FOOT_FOV,
-  focusLift: AVATAR_FOCUS,
+  focusLift: outdoorFocus(avatarConfig.sliders.height),
   lookYaw: 0,
   lookPitch: 0,
   lookUntil: 0,
@@ -145,6 +156,116 @@ const placement = createPlacement({
     input.setSuppressLook(mode === 'place');
   },
 });
+
+function editAvatar(next, meta = {}) {
+  const previous = avatarConfig;
+  avatarConfig = normalizeConfig(next);
+  applyAvatarConfig(avatar, avatarConfig);
+  avatarSaved = true;
+  saveAvatarStore(avatarConfig, backupDismissed);
+  if (meta.network) void room.publish(previous, avatarConfig);
+}
+
+const remotes = createRemoteAvatars(scene, {
+  onNeed(id, hash) {
+    room.notePeerHash(id, hash);
+  },
+});
+
+function syncRoomPanel(open = false) {
+  roomPanel.setRoom({
+    nextCode: room.code(),
+    nextConnected: roomStatus.connected,
+    nextConnecting: roomStatus.connecting,
+    nextOthers: remotes.count(),
+    open,
+  });
+}
+
+const roomStatus = { connecting: false, connected: false };
+const room = createRoomClient({
+  getPose() {
+    const driving = state.mode === 'drive';
+    const actor = driving ? carRig : avatar;
+    return {
+      x: actor.position.x,
+      y: actor.position.y,
+      z: actor.position.z,
+      yaw: driving ? state.driveYaw : avatar.rotation.y,
+      speed: driving ? Math.abs(state.speed) : motionSpeed,
+      sitting: state.mode === 'rest' || driving,
+    };
+  },
+  getConfig: () => avatarConfig,
+  onStatus(patch) {
+    roomStatus.connecting = Boolean(patch.connecting);
+    roomStatus.connected = Boolean(patch.connected);
+    syncRoomPanel(patch.connecting || patch.connected);
+  },
+  onEvent(message) {
+    if (message.t === 'welcome') {
+      remotes.welcome(message.peers || []);
+      syncRoomPanel(true);
+      ui.toast(remotes.count() ? 'Joined. They can see your look.' : 'Room ready. Share the code.');
+      return;
+    }
+    if (message.t === 'joined') {
+      remotes.upsert(message);
+      syncRoomPanel();
+      return;
+    }
+    if (message.t === 'left') {
+      remotes.remove(message.id);
+      syncRoomPanel();
+      return;
+    }
+    if (message.t === 'pose') {
+      remotes.pose(message);
+      return;
+    }
+    if (message.t === 'delta') {
+      void remotes.delta(message);
+      return;
+    }
+    if (message.t === 'config') {
+      void remotes.config(message);
+      return;
+    }
+    if (message.t === 'cleared') {
+      remotes.clear();
+      roomPanel.setRoom({ nextCode: '', nextConnected: false, nextConnecting: false, nextOthers: 0 });
+      return;
+    }
+    if (message.t === 'error') ui.toast(message.message || 'Room problem.');
+  },
+});
+
+const look = mountLook({
+  initial: avatarConfig,
+  hasSave: avatarSaved,
+  backupDismissed,
+  onEdit: editAvatar,
+  onDismissBackup() {
+    backupDismissed = true;
+    if (avatarSaved) saveAvatarStore(avatarConfig, true);
+  },
+  onToast: (text) => ui.toast(text),
+});
+
+const roomPanel = mountRoom({
+  onCreate: () => void room.create(),
+  onJoin: (code) => void room.join(code),
+  onLeave: () => room.leave(),
+  onToast: (text) => ui.toast(text),
+});
+
+applyLinkedServer();
+const linkedRoom = normalizeRoomCode(new URLSearchParams(location.search).get('room') || '');
+if (linkedRoom) {
+  roomPanel.fillCode(linkedRoom);
+  void room.join(linkedRoom);
+}
+
 world.updatePartKit(BUILD_BY_ID.street);
 ui.setMode('foot');
 ui.setZone('Garage');
@@ -162,8 +283,12 @@ composer.addPass(new OutputPass());
 composer.setPixelRatio(renderer.getPixelRatio());
 
 // Narrow rooms in the house are under a metre wide. 0.28 m still
-// clears the avatar's body and fits the toilet and the bedroom passage.
-const AVATAR_RADIUS = 0.28;
+// clears the default body and fits the toilet and the bedroom passage.
+// Girth scales that radius, and the slider cap stays inside the 0.78 m doors.
+function avatarRadius() {
+  return collisionRadius(avatarConfig);
+}
+let motionSpeed = 0;
 const _lookTarget = new THREE.Vector3();
 let currentItem = null;
 const clock = new THREE.Clock();
@@ -199,6 +324,8 @@ window.addEventListener('keydown', (event) => {
   if (event.code === 'KeyM') setMapOpen(mapPanel.hidden);
   if (event.code !== 'Escape') return;
   setMapOpen(false);
+  look.close();
+  roomPanel.close();
   if (state.mode === 'place') placement.exit();
   else if (state.mode === 'menu') closeMenu();
   else if (state.mode === 'inspect') closeSheet();
@@ -323,7 +450,7 @@ function standUp() {
   state.mode = 'foot';
   const x = item?.stand?.x ?? avatar.position.x;
   const z = item?.stand?.z ?? avatar.position.z + 1.2;
-  const solved = resolveCircle(x, z, AVATAR_RADIUS, world.solids);
+  const solved = resolveCircle(x, z, avatarRadius(), world.solids);
   avatar.position.set(solved.x, surfaceY(solved.x, solved.z), solved.z);
   ui.setMode('foot');
 }
@@ -345,7 +472,7 @@ function exitCar() {
   const solved = resolveCircle(
     carRig.position.x + rx * (spec.halfW + 0.9),
     carRig.position.z + rz * (spec.halfW + 0.9),
-    AVATAR_RADIUS,
+    avatarRadius(),
     world.solids,
   );
   avatar.position.set(solved.x, surfaceY(solved.x, solved.z), solved.z);
@@ -459,6 +586,7 @@ function frame() {
   updateCarItem();
 
   let moving = false;
+  motionSpeed = 0;
   if (state.mode === 'foot') {
     const speed = input.held.b ? 7.6 : 4.5;
     const forward = forwardFromYaw(cam.yaw);
@@ -469,25 +597,28 @@ function frame() {
     const rz = right.z;
     const vx = (fx * axis.y + rx * axis.x) * speed;
     const vz = (fz * axis.y + rz * axis.x) * speed;
-    moving = Math.hypot(vx, vz) > 0.2;
+    motionSpeed = Math.hypot(vx, vz);
+    moving = motionSpeed > 0.2;
     if (moving) avatar.rotation.y = yawFromForward(vx, vz);
     const solved = stepCircle(
       avatar.position.x,
       avatar.position.z,
       vx * dt,
       vz * dt,
-      AVATAR_RADIUS,
+      avatarRadius(),
       world.solids,
     );
     avatar.position.set(solved.x, surfaceY(solved.x, solved.z), solved.z);
-    updateAvatar(avatar, dt, Math.hypot(vx, vz), false);
+    updateAvatar(avatar, dt, motionSpeed, false);
     if (press.a && currentItem) useItem(currentItem);
   } else if (state.mode === 'rest') {
+    motionSpeed = 0;
     const ground = surfaceY(avatar.position.x, avatar.position.z);
     avatar.position.y = ground + (state.rest?.sit.y || 0);
     updateAvatar(avatar, dt, 0, true);
     if (press.a) standUp();
   } else if (state.mode === 'drive') {
+    motionSpeed = 0;
     const build = BUILD_BY_ID[state.equippedId || state.visualId];
     const zone = zoneAt(carRig.position.x, carRig.position.z);
     let throttle = axis.y;
@@ -584,9 +715,10 @@ function frame() {
   const oy = offset.y;
   const oz = offset.z;
   let dist = driving ? cam.driveDist : cam.dist;
-  // Same crown aim in the garage and the house. The old indoor chest aim
-  // only existed so a shortened boom could still see the whole figure.
-  const focusTarget = driving ? 0.95 : AVATAR_FOCUS;
+  // Same crown aim in the garage and the house. Walls fade instead of
+  // pulling the boom in, and the aim follows a custom avatar's height.
+  const bodyHeight = avatar.userData.standingHeight || avatarConfig.sliders.height;
+  const focusTarget = driving ? 0.95 : outdoorFocus(bodyHeight);
   cam.focusLift = damp(cam.focusLift, focusTarget, driving ? 8 : 4, dt);
   const focusY = actor.y + cam.focusLift;
   const targetFov = driving ? DRIVE_FOV + DRIVE_FOV_SPEED * pace : FOOT_FOV;
@@ -659,6 +791,7 @@ function frame() {
     marker.scale.setScalar(item === currentItem ? 1.3 : 1);
   }
 
+  remotes.update(dt);
   composer.render();
 }
 
@@ -675,7 +808,7 @@ if (import.meta.env.DEV) {
       state.mode = 'foot';
       state.rest = null;
       avatar.visible = true;
-      const solved = resolveCircle(x, z, AVATAR_RADIUS, world.solids);
+      const solved = resolveCircle(x, z, avatarRadius(), world.solids);
       avatar.position.set(solved.x, surfaceY(solved.x, solved.z), solved.z);
       ui.closeMenu();
       ui.closeSheet();
@@ -709,6 +842,22 @@ if (import.meta.env.DEV) {
     },
     get fov() {
       return camera.fov;
+    },
+    get look() {
+      return avatarConfig;
+    },
+    get remoteCount() {
+      return remotes.count();
+    },
+    remoteHats() {
+      const hats = [];
+      scene.traverse((node) => {
+        if (typeof node.name === 'string' && node.name.startsWith('remote-')) hats.push(node.userData.hatId || 'none');
+      });
+      return hats;
+    },
+    get roomCode() {
+      return room.code();
     },
     show(id) {
       showBuild(id);
