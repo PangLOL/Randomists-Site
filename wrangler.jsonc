@@ -1,0 +1,32 @@
+{
+  // Preview room server only. Do not add a route, zone, or custom domain.
+  // Deploy: npx wrangler deploy --config wrangler.jsonc
+  // That publishes randomists-multiplayer-preview on workers.dev.
+  // It does not deploy the Pages site and it does not change randomists.com.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "randomists-multiplayer-preview",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-06",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "ROOM",
+        "class_name": "Room"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["Room"]
+    }
+  ]
+}

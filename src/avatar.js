@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BRAND } from './brand.js';
+import { normalizeConfig } from '../shared/avatarConfig.js';
 
 // The unscaled rig stands 1.22 m, soles on y = 0, crown at y = 1.22.
 // Height grows to 1.75 m. Girth and limb spacing stay put so the body
@@ -19,14 +20,128 @@ export const AVATAR_FOCUS_INDOOR = 1.2;
 
 const HIP = 0.44 * HEIGHT_SCALE;
 
+export function outdoorFocus(height = AVATAR_HEIGHT) {
+  return AVATAR_FOCUS + (height - AVATAR_HEIGHT);
+}
+
+export function indoorFocus(height = AVATAR_HEIGHT) {
+  return AVATAR_FOCUS_INDOOR * (height / AVATAR_HEIGHT);
+}
+
 // Root offset that rests the hip just above a seat of this height.
 export function sitOffset(seatHeight) {
   return seatHeight + 0.08 - HIP;
 }
 
+function paintSuit(avatar, paint, generation) {
+  const material = avatar.userData.suitMaterial;
+  if (!paint) {
+    if (material.map) {
+      material.map.dispose();
+      material.map = null;
+    }
+    material.color.set('#1c1c1c');
+    material.needsUpdate = true;
+    return;
+  }
+  const image = new Image();
+  image.onload = () => {
+    if (avatar.userData.paintGeneration !== generation) return;
+    const texture = new THREE.Texture(image);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.needsUpdate = true;
+    if (material.map) material.map.dispose();
+    material.map = texture;
+    material.color.set('#ffffff');
+    material.needsUpdate = true;
+  };
+  image.src = paint;
+}
+
+function clearGroup(group) {
+  for (const child of [...group.children]) {
+    child.traverse((node) => {
+      node.geometry?.dispose();
+      const materials = node.material
+        ? (Array.isArray(node.material) ? node.material : [node.material])
+        : [];
+      for (const material of materials) material.dispose();
+    });
+    group.remove(child);
+  }
+}
+
+function hatMaterial(color) {
+  return new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: color === BRAND.figureGold ? 0.45 : 0.05 });
+}
+
+function setHat(avatar, hat) {
+  const pivot = avatar.userData.hatPivot;
+  clearGroup(pivot);
+  if (hat === 'none') return;
+  const mesh = (geometry, material, x, y, z) => {
+    const part = new THREE.Mesh(geometry, material);
+    part.position.set(x, y, z);
+    part.castShadow = true;
+    pivot.add(part);
+    return part;
+  };
+  if (hat === 'cap') {
+    const cloth = hatMaterial(BRAND.atCyan);
+    mesh(new THREE.CylinderGeometry(0.1, 0.11, 0.08, 12), cloth, 0, 0.08, 0);
+    mesh(new THREE.BoxGeometry(0.26, 0.02, 0.16), cloth, 0, 0.03, -0.1);
+  } else if (hat === 'beanie') {
+    const wool = hatMaterial(BRAND.hashMagenta);
+    const beanie = mesh(new THREE.SphereGeometry(0.12, 14, 10), wool, 0, 0.08, 0);
+    beanie.scale.y = 0.72;
+  } else if (hat === 'crown') {
+    const gold = hatMaterial(BRAND.figureGold);
+    mesh(new THREE.CylinderGeometry(0.1, 0.11, 0.04, 8), gold, 0, 0.04, 0);
+    for (let point = 0; point < 4; point += 1) {
+      const angle = (point / 4) * Math.PI * 2;
+      mesh(
+        new THREE.BoxGeometry(0.03, 0.1, 0.03),
+        gold,
+        Math.sin(angle) * 0.08,
+        0.1,
+        Math.cos(angle) * 0.08,
+      );
+    }
+  } else if (hat === 'bow') {
+    const ribbon = hatMaterial(BRAND.questionPink);
+    const left = mesh(new THREE.BoxGeometry(0.1, 0.06, 0.03), ribbon, -0.07, 0.08, 0);
+    const right = mesh(new THREE.BoxGeometry(0.1, 0.06, 0.03), ribbon, 0.07, 0.08, 0);
+    left.rotation.z = 0.4;
+    right.rotation.z = -0.4;
+    mesh(new THREE.BoxGeometry(0.04, 0.04, 0.04), ribbon, 0, 0.08, 0);
+  }
+}
+
+// Slider, hat, and paint changes reuse the same rig. Default values leave
+// the placeholder (ink suit, paper head, gold belt, cyan visor, 1.75 m) as-is.
+export function applyAvatarConfig(avatar, config) {
+  const next = normalizeConfig(config);
+  avatar.userData.avatarConfig = next;
+  avatar.userData.standingHeight = next.sliders.height;
+  avatar.scale.set(next.sliders.girth, next.sliders.height / AVATAR_HEIGHT, next.sliders.girth);
+  avatar.userData.headMesh.scale.setScalar(next.sliders.head);
+  avatar.userData.visorMesh.scale.set(next.sliders.visor, 1, 1);
+  if (avatar.userData.paintSrc !== next.paint) {
+    const generation = (avatar.userData.paintGeneration || 0) + 1;
+    avatar.userData.paintGeneration = generation;
+    avatar.userData.paintSrc = next.paint;
+    paintSuit(avatar, next.paint, generation);
+  }
+  if (avatar.userData.hatId !== next.hat) {
+    avatar.userData.hatId = next.hat;
+    setHat(avatar, next.hat);
+  }
+  return avatar;
+}
+
 // Placeholder body. The repo has no idol-group meshes, so this stays a
-// clearly fake stand-in: ink suit, paper head, gold belt, cyan visor.
-export function createAvatar() {
+// clearly fake stand-in until a saved look says otherwise.
+export function createAvatar(config) {
   const root = new THREE.Group();
   root.name = 'avatar';
   root.userData.standingHeight = AVATAR_HEIGHT;
@@ -63,14 +178,18 @@ export function createAvatar() {
   const headY = AVATAR_HEIGHT - headR;
   part(new THREE.CylinderGeometry(0.2, 0.22, 0.48 * HEIGHT_SCALE, 12), suit, 0, hip + 0.18 * HEIGHT_SCALE, 0);
   part(new THREE.BoxGeometry(0.36, 0.08 * HEIGHT_SCALE, 0.24), gold, 0, hip + 0.02 * HEIGHT_SCALE, 0);
-  part(new THREE.SphereGeometry(headR, 16, 12), paper, 0, headY, 0);
-  part(
+  const head = part(new THREE.SphereGeometry(headR, 16, 12), paper, 0, headY, 0);
+  const visor = part(
     new THREE.BoxGeometry(0.18 * HEIGHT_SCALE, 0.06 * HEIGHT_SCALE, 0.08 * HEIGHT_SCALE),
     visorMat,
     0,
-    headY + 0.02 * HEIGHT_SCALE,
+    0.02 * HEIGHT_SCALE,
     -headR * 0.75,
+    head,
   );
+  const hatPivot = new THREE.Group();
+  hatPivot.position.set(0, headR * 0.62, 0);
+  head.add(hatPivot);
 
   function limb(x, y, length, girth) {
     const pivot = new THREE.Group();
@@ -90,6 +209,11 @@ export function createAvatar() {
 
   root.userData.limbs = { leftLeg, rightLeg, leftArm, rightArm };
   root.userData.phase = 0;
+  root.userData.suitMaterial = suit;
+  root.userData.headMesh = head;
+  root.userData.visorMesh = visor;
+  root.userData.hatPivot = hatPivot;
+  applyAvatarConfig(root, config);
   return root;
 }
 

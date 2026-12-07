@@ -672,6 +672,237 @@ body[data-mode="inspect"] .hint-dock {
   }
 }
 
+/* ---------- LOOK + ROOM (preview multiplayer) ---------- */
+
+.presence-toggle {
+  position: fixed;
+  z-index: 14;
+  right: max(12px, env(safe-area-inset-right));
+  min-width: 72px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: #111;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.look-toggle {
+  top: calc(max(12px, env(safe-area-inset-top)) + 48px);
+}
+
+.room-toggle {
+  top: calc(max(12px, env(safe-area-inset-top)) + 100px);
+  background: var(--brand-at-cyan);
+  color: #062028;
+}
+
+.presence-card {
+  position: fixed;
+  z-index: 35;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: calc(168px + env(safe-area-inset-bottom));
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(58vh, 560px);
+  overflow: auto;
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.98);
+  color: #111;
+  box-shadow: 0 12px 32px rgba(17, 17, 17, 0.22);
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+
+.presence-card.is-drop {
+  outline: 3px solid var(--brand-at-cyan);
+}
+
+.presence-card.is-keyboard {
+  right: max(12px, env(safe-area-inset-right));
+  left: max(12px, env(safe-area-inset-left));
+  bottom: auto;
+  width: auto;
+}
+
+.room-server-block {
+  scroll-margin-bottom: 12px;
+}
+
+.presence-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.presence-title {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.presence-close,
+.presence-primary,
+.presence-secondary,
+.hat-choice,
+.paint-swatch {
+  min-height: 44px;
+  border: 0;
+  border-radius: 10px;
+  font-weight: 700;
+}
+
+.presence-close,
+.presence-secondary,
+.hat-choice {
+  padding: 8px 12px;
+  background: #f2f2f2;
+  color: #111;
+}
+
+.presence-primary {
+  padding: 8px 14px;
+  background: #111;
+  color: #fff;
+}
+
+.presence-copy,
+.presence-label,
+.room-status {
+  margin: 8px 0;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.presence-label {
+  margin-bottom: 4px;
+  font-weight: 700;
+}
+
+.look-slider {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.look-slider-name {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.look-slider input {
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  accent-color: var(--brand-at-cyan);
+  touch-action: pan-x;
+}
+
+.hat-row,
+.paint-swatches,
+.presence-actions,
+.room-join {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.hat-choice[aria-pressed='true'] {
+  background: #111;
+  color: #fff;
+}
+
+.paint-swatch {
+  width: 44px;
+  padding: 0;
+  border: 2px solid transparent;
+}
+
+.paint-swatch[aria-pressed='true'] {
+  border-color: #111;
+}
+
+.paint-pad {
+  display: block;
+  width: 100%;
+  height: 168px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+  touch-action: none;
+  cursor: crosshair;
+  image-rendering: pixelated;
+}
+
+.room-code {
+  margin: 0 0 8px;
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-align: center;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.room-input {
+  flex: 1;
+  min-width: 96px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 2px solid #111;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: manipulation;
+}
+
+.room-server {
+  width: 100%;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.room-status {
+  font-weight: 700;
+}
+
+.backup-prompt {
+  position: fixed;
+  z-index: 45;
+  top: calc(max(12px, env(safe-area-inset-top)) + 78px);
+  left: 50%;
+  width: min(420px, calc(100vw - 24px));
+  padding: 12px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(17, 17, 17, 0.24);
+  transform: translateX(-50%);
+}
+
+.backup-prompt p {
+  margin: 0 0 8px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+body[data-mode='menu'] .presence-toggle,
+body[data-mode='inspect'] .presence-toggle {
+  visibility: hidden;
+}
+
 @media (max-height: 700px) {
   .gb-dpad {
     width: 108px;
@@ -696,5 +927,10 @@ body[data-mode="inspect"] .hint-dock {
   .prompt,
   #drive-hud {
     bottom: calc(140px + env(safe-area-inset-bottom));
+  }
+
+  .presence-card {
+    bottom: calc(132px + env(safe-area-inset-bottom));
+    max-height: min(46vh, 420px);
   }
 }
