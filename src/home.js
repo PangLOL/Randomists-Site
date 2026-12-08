@@ -627,7 +627,24 @@ function addLiving(scene, solids, materials) {
   // local −X (the folded leaf) points at the garden and local +X (open
   // leaf, stands out) points into the house, toward the bedroom passage.
   // The file origin is that table center, 0.38 m above the floor contact.
-  const [tableX, tableZ] = planToWorld(4055.35, 3573.37);
+  // The set then slides in +X with the sofa so the east chair's backrest
+  // (its right edge, seen from the south) and the sofa's east edge share
+  // the TV cabinet's east edge. Z and yaw stay put. The TV cabinet does not.
+  const [tablePlanX, tableZ] = planToWorld(4055.35, 3573.37);
+  const [, tvPlanZ] = planToWorld(4295.1, 3672.4);
+  const tvZ = tvPlanZ + 0.1;
+  const eastFaceX = planToWorld(4020.4, 3925.9)[0] - WALL_T / 2;
+  const tvHalfX = 0.789;
+  const tvX = eastFaceX - 1.85 - tvHalfX;
+  const tvEast = tvX + tvHalfX;
+  const chairDepth = 0.4624;
+  const chairFront = 0.2317;
+  // East chair faces west, so the tall backrest (local z of its rear face)
+  // is the eastern edge of that back.
+  const chairBackZ = -0.13314;
+  const chairBackEast = tablePlanX + 0.863 - chairDepth * 0.7 + chairFront - chairBackZ;
+  const diningShift = tvEast - chairBackEast;
+  const tableX = tablePlanX + diningShift;
   solids.push({
     minX: tableX - 0.188,
     maxX: tableX + 0.863,
@@ -649,8 +666,6 @@ function addLiving(scene, solids, materials) {
   // East faces west. South faces north. A few centimetres of plan gap keeps the boxes apart.
   const eastEdge = tableX + 0.863;
   const southEdge = tableZ + 0.4;
-  const chairDepth = 0.4624;
-  const chairFront = 0.2317;
   const tuck = eastEdge - chairDepth * 0.7 + chairFront;
   addVaultMesh(scene, '/assets/furniture/dining_chair.glb', 'dining-chair-east', {
     yaw: -Math.PI / 2,
@@ -674,16 +689,16 @@ function addLiving(scene, solids, materials) {
   });
 
   // Authored sofa between the table and the TV. The file is XZ-centred.
-  // Backrest is local −Z; the seat faces local +Z. Yaw 0 aims that seat at
-  // the table and runs the 2.16 m width along the table. Feet (local y min)
-  // sit on the floor. The front face meets the table's TV-facing edge
-  // (local z −0.4). 2 mm of air keeps those coplanar faces from intersecting.
-  // X is the midpoint of that edge, cabinet west face to open-leaf tip.
+  // Backrest is local −Z; the seat faces local +Z. Yaw π turns the seat
+  // toward the TV (world −Z) and puts the backrest against the table.
+  // Bounds are symmetric, so the same centre Z keeps that back 2 mm off
+  // the table's TV-facing edge. The east edge is the TV cabinet's east edge.
+  // Feet (local y min) sit on the floor. Width stays 2.16 m.
   const sofaHalfX = 1.08;
   const sofaHalfZ = 0.755;
   const sofaFrontGap = 0.002;
   const tableNorth = tableZ - 0.4;
-  const sofaX = (tableX - 0.188 + eastEdge) / 2;
+  const sofaX = tvEast - sofaHalfX;
   const sofaZ = tableNorth - sofaFrontGap - sofaHalfZ;
   solids.push({
     minX: sofaX - sofaHalfX,
@@ -694,6 +709,7 @@ function addLiving(scene, solids, materials) {
     top: FLOOR_Y + 0.931,
   });
   addVaultMesh(scene, '/assets/furniture/sofa.glb', 'sofa', {
+    yaw: Math.PI,
     x: sofaX,
     y: FLOOR_Y,
     z: sofaZ,
@@ -714,12 +730,7 @@ function addLiving(scene, solids, materials) {
   // TV cabinet s/447. Drawers and brass face local +Z, into the room.
   // The back panel rises above the shelf the panel sits on (local y ≈ -0.206).
   // The marked gap is to the kitchen partition (world +X): 1.85 m from that
-  // wall's living-room face to the cabinet's east side.
-  const [, tvPlanZ] = planToWorld(4295.1, 3672.4);
-  const tvZ = tvPlanZ + 0.1;
-  const eastFaceX = planToWorld(4020.4, 3925.9)[0] - WALL_T / 2;
-  const tvHalfX = 0.789;
-  const tvX = eastFaceX - 1.85 - tvHalfX;
+  // wall's living-room face to the cabinet's east side. tvX / tvZ are fixed above.
   const tvCabMinY = -0.825;
   // Broad top in front of the back panel. The front lip is a little higher;
   // seating on this plane keeps the panel on the deck instead of hovering.
@@ -815,8 +826,8 @@ function addLiving(scene, solids, materials) {
   boxAt(scene, null, 16.58, FLOOR_Y, 2.55, 0.7, 0.42, 0.32, materials.wood, false);
 
   return {
-    // On the cushion, in front of the backrest, facing the table.
-    sofa: { x: sofaX, z: sofaZ + 0.08 },
+    // On the cushion, in front of the backrest, facing the TV.
+    sofa: { x: sofaX, z: sofaZ - 0.08 },
     table: { x: tableX, z: tableZ },
     tv: { x: tvX, z: tvZ + 0.7 },
   };
@@ -1157,14 +1168,14 @@ export function buildHome(scene, solids) {
       {
         id: 'sofa',
         kind: 'rest',
-        // The table is flush with the front, so the prompt is the garden
-        // side of the seat, where the floor beside the arm is open.
+        // The table is flush with the back. The seat faces the TV, and the
+        // prompt is the garden side of that seat, where the floor is open.
         x: living.sofa.x - 0.72,
         z: living.sofa.z,
         radius: 1.35,
         prompt: 'A · Rest',
-        sit: { x: living.sofa.x, z: living.sofa.z, y: sitOffset(0.57), yaw: Math.PI },
-        stand: { x: living.sofa.x - 1.08 - 0.5, z: living.sofa.z - 0.08 },
+        sit: { x: living.sofa.x, z: living.sofa.z, y: sitOffset(0.57), yaw: 0 },
+        stand: { x: living.sofa.x - 1.08 - 0.5, z: living.sofa.z + 0.08 },
       },
       {
         id: 'dining',
