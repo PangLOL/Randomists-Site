@@ -710,8 +710,13 @@ function addLiving(scene, solids, materials) {
 
   // TV cabinet s/447. Drawers and brass face local +Z, into the room.
   // The back panel rises above the shelf the panel sits on (local y ≈ -0.206).
-  const [tvX, tvPlanZ] = planToWorld(4295.1, 3672.4);
+  // The marked gap is to the kitchen partition (world +X): 1.85 m from that
+  // wall's living-room face to the cabinet's east side.
+  const [, tvPlanZ] = planToWorld(4295.1, 3672.4);
   const tvZ = tvPlanZ + 0.1;
+  const eastFaceX = planToWorld(4020.4, 3925.9)[0] - WALL_T / 2;
+  const tvHalfX = 0.789;
+  const tvX = eastFaceX - 1.85 - tvHalfX;
   const tvCabMinY = -0.825;
   // Broad top in front of the back panel. The front lip is a little higher;
   // seating on this plane keeps the panel on the deck instead of hovering.
