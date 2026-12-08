@@ -708,18 +708,36 @@ function addLiving(scene, solids, materials) {
   const [potX, potZ] = planToWorld(4290.1, 3545.4);
   addPlant(scene, potX, potZ, 0.85, materials, false);
 
-  // 75-inch panel on cabinet s/447. 16:9 at 165 cm diagonal.
+  // TV cabinet s/447. Drawers and brass face local +Z, into the room.
+  // The back panel rises above the shelf the panel sits on (local y ≈ -0.206).
   const [tvX, tvPlanZ] = planToWorld(4295.1, 3672.4);
-  // Nudge off the wall centre-line so the 1.66 m panel sits in the room.
   const tvZ = tvPlanZ + 0.1;
-  const cabH = 0.52;
-  boxAt(scene, solids, tvX, FLOOR_Y, tvZ, 1.86, 0.1, 0.48, materials.tvCab, true);
-  boxAt(scene, null, tvX, FLOOR_Y + 0.1, tvZ + 0.02, 1.72, 0.38, 0.4, materials.tvCab, false);
-  boxAt(scene, null, tvX, FLOOR_Y + 0.48, tvZ, 1.9, 0.045, 0.5, materials.ink, false);
+  const tvCabMinY = -0.825;
+  // Broad top in front of the back panel. The front lip is a little higher;
+  // seating on this plane keeps the panel on the deck instead of hovering.
+  const tvShelfY = -0.242;
+  const shelfWorldY = FLOOR_Y - tvCabMinY + tvShelfY;
+  solids.push({
+    minX: tvX - 0.789,
+    maxX: tvX + 0.789,
+    minZ: tvZ - 0.2325,
+    maxZ: tvZ + 0.2325,
+    tall: true,
+    top: FLOOR_Y + 1.65,
+  });
+  addVaultMesh(scene, '/assets/furniture/tv_cabinet.glb', 'tv-cabinet', {
+    x: tvX,
+    y: FLOOR_Y,
+    z: tvZ,
+    anchorY: 'min',
+  });
   const tvW = 1.66;
   const tvH = 0.934;
-  const bezel = new THREE.Mesh(new THREE.BoxGeometry(tvW + 0.05, tvH + 0.05, 0.045), materials.ink);
-  bezel.position.set(tvX, FLOOR_Y + cabH + (tvH + 0.05) / 2, tvZ + 0.2);
+  const bezelDepth = 0.045;
+  const bezel = new THREE.Mesh(new THREE.BoxGeometry(tvW + 0.05, tvH + 0.05, bezelDepth), materials.ink);
+  // The shelf lip the set rests on is local z ≈ +0.05, in front of the tall back panel.
+  const tvFaceZ = tvZ + 0.051;
+  bezel.position.set(tvX, shelfWorldY + (tvH + 0.05) / 2, tvFaceZ);
   bezel.castShadow = true;
   scene.add(bezel);
   markNear(bezel, 'item');
@@ -734,20 +752,9 @@ function addLiving(scene, solids, materials) {
       roughness: 0.4,
     }),
   );
-  screen.position.set(tvX, FLOOR_Y + cabH + (tvH + 0.05) / 2, tvZ + 0.228);
+  screen.position.set(tvX, shelfWorldY + (tvH + 0.05) / 2, tvFaceZ + bezelDepth / 2 + 0.004);
   scene.add(screen);
   markNear(screen, 'item');
-  const led = new THREE.Mesh(
-    new THREE.SphereGeometry(0.012, 8, 8),
-    new THREE.MeshStandardMaterial({
-      color: '#3DDC84',
-      emissive: '#3DDC84',
-      emissiveIntensity: 0.8,
-    }),
-  );
-  led.position.set(tvX + tvW / 2 - 0.08, FLOOR_Y + cabH + 0.03, tvZ + 0.23);
-  scene.add(led);
-  markNear(led, 'item');
 
   // Long north-wall cabinet, catalog 508, just east of the TV.
   const [cabX, cabZ] = planToWorld(4294.2, 3818.31);
@@ -1165,7 +1172,7 @@ export function buildHome(scene, solids) {
         prompt: 'A · Television',
         title: 'Television',
         paragraphs: [
-          'A 75-inch 16:9 panel, about 166 cm wide, on the living-room cabinet. The screen is just a picture — nothing plays.',
+          'A 75-inch 16:9 panel, about 166 cm wide, sitting on the living-room cabinet in front of its back panel. The screen is just a picture — nothing plays.',
         ],
       },
       {

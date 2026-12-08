@@ -63,6 +63,27 @@
       "license": "original",
       "credit": "",
       "tags": ["dining", "chair", "wood"]
+    },
+    {
+      "id": "vault.tv_cabinet",
+      "name": "tv_cabinet",
+      "source": "vault_glb",
+      "mesh": {
+        "glb_path": "assets/furniture/tv_cabinet.glb"
+      },
+      "transform": {
+        "position": [0, 0, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "material_id": "embedded",
+      "stats": {
+        "triangle_count": 9766,
+        "file_size_bytes": 1162072
+      },
+      "license": "original",
+      "credit": "",
+      "tags": ["tv", "cabinet", "living_room"]
     }
   ]
 }
