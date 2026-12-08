@@ -57,14 +57,11 @@ function makeMaterials() {
     }),
     chrome: mat('#e6e8ea', { roughness: 0.16, metalness: 1 }),
     pole: mat('#f4f6f8', { roughness: 0.14, metalness: 1 }),
-    sofa: mat('#c4a27a', { roughness: 0.78 }),
-    sofaDark: mat('#a07c52', { roughness: 0.8 }),
     wood: mat('#8d5a32', { roughness: 0.62 }),
     woodDark: mat('#3a2a22', { roughness: 0.55 }),
     ink: mat('#242220', { roughness: 0.5 }),
     tvCab: mat('#2a2422', { roughness: 0.48 }),
     leather: mat('#b7b2ac', { roughness: 0.62 }),
-    tanChair: mat('#ab8c6d', { roughness: 0.7 }),
     bed: mat('#c5dbe3', { roughness: 0.85 }),
     bedSheet: mat('#e7f1f4', { roughness: 0.8 }),
     counter: mat('#f3f1ec', { roughness: 0.4 }),
@@ -602,27 +599,6 @@ function addVaultMesh(scene, url, name, { yaw = 0, x, y, z, anchorX, anchorY = '
 }
 
 function addLiving(scene, solids, materials) {
-  const sofa = materials.sofa;
-  const seat = 0.4;
-  // Corner sofa s/21492. Plan centre is (17.20, 2.64), angle 270, so the
-  // long arm runs east–west against the south wall and the return is west.
-  const sofaX = 17.45;
-  const sofaZ = 2.5;
-  boxAt(scene, solids, sofaX, FLOOR_Y, sofaZ, 2.3, seat, 0.75, sofa, true);
-  boxAt(scene, null, sofaX, FLOOR_Y + seat, sofaZ + 0.3, 2.3, 0.42, 0.16, materials.sofaDark, false);
-  boxAt(scene, solids, 16.62, FLOOR_Y, 1.9, 0.75, seat, 1.2, sofa, true);
-  boxAt(scene, null, 16.34, FLOOR_Y + seat, 1.9, 0.16, 0.42, 1.2, materials.sofaDark, false);
-  solids.push({
-    minX: 16.25,
-    maxX: 17.0,
-    minZ: 1.3,
-    maxZ: 2.5,
-    tall: true,
-    top: 0.85,
-  });
-  boxAt(scene, null, 16.95, FLOOR_Y + seat, sofaZ - 0.08, 0.42, 0.1, 0.38, materials.tanChair, false);
-  boxAt(scene, null, 17.9, FLOOR_Y + seat, sofaZ - 0.08, 0.42, 0.1, 0.38, materials.leather, false);
-
   const [rugX, rugZ] = planToWorld(3922.8, 3601.5);
   const rug = new THREE.Mesh(
     new THREE.CircleGeometry(1.2, 40),
@@ -695,6 +671,33 @@ function addLiving(scene, solids, materials) {
     anchorX: 'origin',
     anchorY: 'min',
     anchorZ: 'origin',
+  });
+
+  // Authored sofa between the table and the TV. The file is XZ-centred.
+  // Backrest is local −Z; the seat faces local +Z. Yaw 0 aims that seat at
+  // the table and runs the 2.16 m width along the table. Feet (local y min)
+  // sit on the floor. The front face meets the table's TV-facing edge
+  // (local z −0.4). 2 mm of air keeps those coplanar faces from intersecting.
+  // X is the midpoint of that edge, cabinet west face to open-leaf tip.
+  const sofaHalfX = 1.08;
+  const sofaHalfZ = 0.755;
+  const sofaFrontGap = 0.002;
+  const tableNorth = tableZ - 0.4;
+  const sofaX = (tableX - 0.188 + eastEdge) / 2;
+  const sofaZ = tableNorth - sofaFrontGap - sofaHalfZ;
+  solids.push({
+    minX: sofaX - sofaHalfX,
+    maxX: sofaX + sofaHalfX,
+    minZ: sofaZ - sofaHalfZ,
+    maxZ: sofaZ + sofaHalfZ,
+    tall: true,
+    top: FLOOR_Y + 0.931,
+  });
+  addVaultMesh(scene, '/assets/furniture/sofa.glb', 'sofa', {
+    x: sofaX,
+    y: FLOOR_Y,
+    z: sofaZ,
+    anchorY: 'min',
   });
 
   // Armchair s/574 used to sit just west of the TV. It is removed.
@@ -812,7 +815,8 @@ function addLiving(scene, solids, materials) {
   boxAt(scene, null, 16.58, FLOOR_Y, 2.55, 0.7, 0.42, 0.32, materials.wood, false);
 
   return {
-    sofa: { x: sofaX, z: sofaZ - 0.15 },
+    // On the cushion, in front of the backrest, facing the table.
+    sofa: { x: sofaX, z: sofaZ + 0.08 },
     table: { x: tableX, z: tableZ },
     tv: { x: tvX, z: tvZ + 0.7 },
   };
@@ -1153,12 +1157,14 @@ export function buildHome(scene, solids) {
       {
         id: 'sofa',
         kind: 'rest',
-        x: living.sofa.x,
+        // The table is flush with the front, so the prompt is the garden
+        // side of the seat, where the floor beside the arm is open.
+        x: living.sofa.x - 0.72,
         z: living.sofa.z,
         radius: 1.35,
         prompt: 'A · Rest',
-        sit: { x: living.sofa.x, z: living.sofa.z + 0.15, y: sitOffset(0.4), yaw: 0 },
-        stand: { x: living.sofa.x, z: 1.7 },
+        sit: { x: living.sofa.x, z: living.sofa.z, y: sitOffset(0.57), yaw: Math.PI },
+        stand: { x: living.sofa.x - 1.08 - 0.5, z: living.sofa.z - 0.08 },
       },
       {
         id: 'dining',

@@ -84,6 +84,27 @@
       "license": "original",
       "credit": "",
       "tags": ["tv", "cabinet", "living_room"]
+    },
+    {
+      "id": "vault.sofa",
+      "name": "sofa",
+      "source": "vault_glb",
+      "mesh": {
+        "glb_path": "assets/furniture/sofa.glb"
+      },
+      "transform": {
+        "position": [0, 0, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "material_id": "embedded",
+      "stats": {
+        "triangle_count": 33054,
+        "file_size_bytes": 2197472
+      },
+      "license": "original",
+      "credit": "",
+      "tags": ["sofa", "seating", "living_room"]
     }
   ]
 }

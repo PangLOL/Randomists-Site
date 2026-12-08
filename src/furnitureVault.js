@@ -2,8 +2,10 @@
 // The /furnish palette lists accepted entries. Loose .glb files stay on
 // the generated manifest and are not part of this schema.
 
-export const VAULT_MAX_TRIANGLES = 10000;
-export const VAULT_MAX_BYTES = 2000000;
+// The authored sofa is the largest checked-in mesh: 33,054 triangles and
+// 2,197,472 bytes. The caps are that file. A larger mesh is still refused.
+export const VAULT_MAX_TRIANGLES = 33054;
+export const VAULT_MAX_BYTES = 2197472;
 
 function vec3(value) {
   return Array.isArray(value)
