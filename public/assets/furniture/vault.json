@@ -105,6 +105,27 @@
       "license": "original",
       "credit": "",
       "tags": ["sofa", "seating", "living_room"]
+    },
+    {
+      "id": "vault.coat_closet",
+      "name": "coat_closet",
+      "source": "vault_glb",
+      "mesh": {
+        "glb_path": "assets/furniture/coat_closet.glb"
+      },
+      "transform": {
+        "position": [0, 0, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "material_id": "embedded",
+      "stats": {
+        "triangle_count": 7109,
+        "file_size_bytes": 846756
+      },
+      "license": "original",
+      "credit": "",
+      "tags": ["coat_closet", "storage", "living_room"]
     }
   ]
 }

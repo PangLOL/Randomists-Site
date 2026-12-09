@@ -775,9 +775,30 @@ function addLiving(scene, solids, materials) {
   scene.add(screen);
   markNear(screen, 'item');
 
-  // Long north-wall cabinet, catalog 508, just east of the TV.
-  const [cabX, cabZ] = planToWorld(4294.2, 3818.31);
-  boxAt(scene, solids, cabX, FLOOR_Y, Math.min(cabZ, -2.62), 1.9, 0.78, 0.48, materials.woodDark, true);
+  // Coat closet replaces the catalog 508 brown box. Cross braces are local
+  // −Z (z ≈ −0.206); yaw 0 puts that face toward the north wall and the
+  // open front (local +Z) into the room, same as the TV drawers. 50 mm of
+  // clear space from the cabinet's east side. The brace face shares the
+  // TV mesh's wall-side plane. Authored size, not the old 1.9 m width.
+  const closetHalfX = 0.455;
+  const closetMinZ = -0.20924848;
+  const tvMeshMinZ = -0.23650001;
+  const closetX = tvEast + 0.05 + closetHalfX;
+  const closetZ = tvZ + tvMeshMinZ - closetMinZ;
+  solids.push({
+    minX: closetX - closetHalfX,
+    maxX: closetX + closetHalfX,
+    minZ: closetZ + closetMinZ,
+    maxZ: closetZ + 0.20924604,
+    tall: true,
+    top: FLOOR_Y + 1.683,
+  });
+  addVaultMesh(scene, '/assets/furniture/coat_closet.glb', 'coat-closet', {
+    x: closetX,
+    y: FLOOR_Y,
+    z: closetZ,
+    anchorY: 'min',
+  });
   // The mid-lounge brown chest used to sit here. The shoe cabinet takes
   // that center. Brass is local +Z; yaw −π/2 turns it toward the garden.
   const shoeX = 20.28;
