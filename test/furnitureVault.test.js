@@ -21,7 +21,7 @@ test('foldable dining table is a valid vault entry with empty credit', () => {
   });
   assert.equal(item.material_id, 'embedded');
   assert.equal(item.stats.triangle_count, 760);
-  assert.equal(item.stats.file_size_bytes, 1055024);
+  assert.equal(item.stats.file_size_bytes, 156308);
   assert.equal(item.license, 'original');
   assert.equal(item.credit, '');
   assert.deepEqual(item.tags, ['foldable', 'dining', 'wood']);
@@ -43,7 +43,7 @@ test('shoe cabinet is a valid vault entry with empty credit', () => {
   });
   assert.equal(item.material_id, 'embedded');
   assert.equal(item.stats.triangle_count, 9683);
-  assert.equal(item.stats.file_size_bytes, 812040);
+  assert.equal(item.stats.file_size_bytes, 452860);
   assert.equal(item.license, 'original');
   assert.equal(item.credit, '');
   assert.deepEqual(item.tags, ['shoe_cabinet', 'storage', 'living_room']);
@@ -68,8 +68,8 @@ test('dining chair is a valid vault entry with empty credit', () => {
   assert.equal(item.license, 'original');
   assert.equal(item.credit, '');
   assert.deepEqual(item.tags, ['dining', 'chair', 'wood']);
-  assert.equal(fs.statSync('public/assets/furniture/dining_chair.glb').size, 724284);
-  assert.equal(item.stats.file_size_bytes, 724284);
+  assert.equal(fs.statSync('public/assets/furniture/dining_chair.glb').size, 483884);
+  assert.equal(item.stats.file_size_bytes, 483884);
 });
 
 test('tv cabinet is a valid vault entry with empty credit', () => {
@@ -90,8 +90,8 @@ test('tv cabinet is a valid vault entry with empty credit', () => {
   assert.equal(item.license, 'original');
   assert.equal(item.credit, '');
   assert.deepEqual(item.tags, ['tv', 'cabinet', 'living_room']);
-  assert.equal(fs.statSync('public/assets/furniture/tv_cabinet.glb').size, 1162072);
-  assert.equal(item.stats.file_size_bytes, 1162072);
+  assert.equal(fs.statSync('public/assets/furniture/tv_cabinet.glb').size, 556316);
+  assert.equal(item.stats.file_size_bytes, 556316);
 });
 
 test('a missing credit is rejected and an empty credit is kept', () => {
@@ -123,8 +123,8 @@ test('coat closet is a valid vault entry with empty credit', () => {
   assert.equal(item.license, 'original');
   assert.equal(item.credit, '');
   assert.deepEqual(item.tags, ['coat_closet', 'storage', 'living_room']);
-  assert.equal(fs.statSync('public/assets/furniture/coat_closet.glb').size, 846756);
-  assert.equal(item.stats.file_size_bytes, 846756);
+  assert.equal(fs.statSync('public/assets/furniture/coat_closet.glb').size, 373388);
+  assert.equal(item.stats.file_size_bytes, 373388);
 });
 
 test('wood living desk is a valid vault entry with empty credit', () => {
