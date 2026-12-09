@@ -20,7 +20,7 @@ import {
 // Low-poly stand-in for the Planner 5D home. Positions come from the
 // project; meshes are simple shapes sized to read as that furniture.
 // s/10826 sits on the round rug and is the floor-to-ceiling dance pole.
-// s/447 is the TV cabinet; the 75-inch panel is not a catalog item.
+// s/447 is the TV cabinet; the 65-inch panel is not a catalog item.
 
 const POLE_D = 0.048;
 
@@ -750,8 +750,9 @@ function addLiving(scene, solids, materials) {
     z: tvZ,
     anchorY: 'min',
   });
-  const tvW = 1.66;
-  const tvH = 0.934;
+  // 65-inch 16:9. The old 75-inch set (1.66 × 0.934) stuck out past the back board.
+  const tvW = 1.66 * (65 / 75);
+  const tvH = 0.934 * (65 / 75);
   const bezelDepth = 0.045;
   const bezel = new THREE.Mesh(new THREE.BoxGeometry(tvW + 0.05, tvH + 0.05, bezelDepth), materials.ink);
   // The shelf lip the set rests on is local z ≈ +0.05, in front of the tall back panel.
@@ -1215,7 +1216,7 @@ export function buildHome(scene, solids) {
         prompt: 'A · Television',
         title: 'Television',
         paragraphs: [
-          'A 75-inch 16:9 panel, about 166 cm wide, sitting on the living-room cabinet in front of its back panel. The screen is just a picture — nothing plays.',
+          'A 65-inch 16:9 panel, about 144 cm wide, sitting on the living-room cabinet in front of its back panel. The screen is just a picture — nothing plays.',
         ],
       },
       {
