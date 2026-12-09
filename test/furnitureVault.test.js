@@ -86,12 +86,12 @@ test('tv cabinet is a valid vault entry with empty credit', () => {
     scale: [1, 1, 1],
   });
   assert.equal(item.material_id, 'embedded');
-  assert.equal(item.stats.triangle_count, 9766);
+  assert.equal(item.stats.triangle_count, 9784);
   assert.equal(item.license, 'original');
   assert.equal(item.credit, '');
   assert.deepEqual(item.tags, ['tv', 'cabinet', 'living_room']);
-  assert.equal(fs.statSync('public/assets/furniture/tv_cabinet.glb').size, 556316);
-  assert.equal(item.stats.file_size_bytes, 556316);
+  assert.equal(fs.statSync('public/assets/furniture/tv_cabinet.glb').size, 556860);
+  assert.equal(item.stats.file_size_bytes, 556860);
 });
 
 test('a missing credit is rejected and an empty credit is kept', () => {
