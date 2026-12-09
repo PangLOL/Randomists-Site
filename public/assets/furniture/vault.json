@@ -1,0 +1,173 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "vault.dining_table_foldable",
+      "name": "dining_table_foldable",
+      "source": "vault_glb",
+      "mesh": {
+        "glb_path": "assets/furniture/dining_table_foldable.glb"
+      },
+      "transform": {
+        "position": [0, 0, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "material_id": "embedded",
+      "stats": {
+        "triangle_count": 760,
+        "file_size_bytes": 156308
+      },
+      "license": "original",
+      "credit": "",
+      "tags": ["foldable", "dining", "wood"]
+    },
+    {
+      "id": "vault.shoe_cabinet",
+      "name": "shoe_cabinet",
+      "source": "vault_glb",
+      "mesh": {
+        "glb_path": "assets/furniture/shoe_cabinet.glb"
+      },
+      "transform": {
+        "position": [0, 0, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "material_id": "embedded",
+      "stats": {
+        "triangle_count": 9683,
+        "file_size_bytes": 452860
+      },
+      "license": "original",
+      "credit": "",
+      "tags": ["shoe_cabinet", "storage", "living_room"]
+    },
+    {
+      "id": "vault.dining_chair",
+      "name": "dining_chair",
+      "source": "vault_glb",
+      "mesh": {
+        "glb_path": "assets/furniture/dining_chair.glb"
+      },
+      "transform": {
+        "position": [0, 0, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "material_id": "embedded",
+      "stats": {
+        "triangle_count": 4078,
+        "file_size_bytes": 483884
+      },
+      "license": "original",
+      "credit": "",
+      "tags": ["dining", "chair", "wood"]
+    },
+    {
+      "id": "vault.tv_cabinet",
+      "name": "tv_cabinet",
+      "source": "vault_glb",
+      "mesh": {
+        "glb_path": "assets/furniture/tv_cabinet.glb"
+      },
+      "transform": {
+        "position": [0, 0, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "material_id": "embedded",
+      "stats": {
+        "triangle_count": 9766,
+        "file_size_bytes": 556316
+      },
+      "license": "original",
+      "credit": "",
+      "tags": ["tv", "cabinet", "living_room"]
+    },
+    {
+      "id": "vault.sofa",
+      "name": "sofa",
+      "source": "vault_glb",
+      "mesh": {
+        "glb_path": "assets/furniture/sofa.glb"
+      },
+      "transform": {
+        "position": [0, 0, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "material_id": "embedded",
+      "stats": {
+        "triangle_count": 8262,
+        "file_size_bytes": 849260
+      },
+      "license": "original",
+      "credit": "",
+      "tags": ["sofa", "seating", "living_room"]
+    },
+    {
+      "id": "vault.coat_closet",
+      "name": "coat_closet",
+      "source": "vault_glb",
+      "mesh": {
+        "glb_path": "assets/furniture/coat_closet.glb"
+      },
+      "transform": {
+        "position": [0, 0, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "material_id": "embedded",
+      "stats": {
+        "triangle_count": 7109,
+        "file_size_bytes": 373388
+      },
+      "license": "original",
+      "credit": "",
+      "tags": ["coat_closet", "storage", "living_room"]
+    },
+    {
+      "id": "vault.desk_wood_living",
+      "name": "desk_wood_living",
+      "source": "vault_glb",
+      "mesh": {
+        "glb_path": "assets/furniture/desk_wood_living.glb"
+      },
+      "transform": {
+        "position": [0, 0, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "material_id": "embedded",
+      "stats": {
+        "triangle_count": 1732,
+        "file_size_bytes": 518440
+      },
+      "license": "original",
+      "credit": "",
+      "tags": ["desk", "wood", "living_room"]
+    },
+    {
+      "id": "vault.desk_pink_bedroom",
+      "name": "desk_pink_bedroom",
+      "source": "vault_glb",
+      "mesh": {
+        "glb_path": "assets/furniture/desk_pink_bedroom.glb"
+      },
+      "transform": {
+        "position": [0, 0, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "material_id": "embedded",
+      "stats": {
+        "triangle_count": 1806,
+        "file_size_bytes": 326196
+      },
+      "license": "original",
+      "credit": "",
+      "tags": ["desk", "bedroom"]
+    }
+  ]
+}

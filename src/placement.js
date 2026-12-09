@@ -195,7 +195,9 @@ export function createPlacement({ editor = false, scene, camera, canvas, ui, get
       const name = document.createElement('strong');
       name.textContent = entry.name;
       const tag = document.createElement('span');
-      tag.textContent = entry.kind === 'glb' ? 'GLB' : 'Stand-in';
+      tag.textContent = entry.tags?.length
+        ? entry.tags.join(' · ')
+        : (entry.kind === 'glb' ? 'GLB' : 'Stand-in');
       button.append(name, tag);
       button.addEventListener('click', () => arm(entry.asset));
       palette.append(button);

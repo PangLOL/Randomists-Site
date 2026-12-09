@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test test/avatarConfig.test.js test/pose.test.js test/roomSession.test.js test/avatarMesh.test.js test/roomJoin.test.js",
+    "test": "node --test test/avatarConfig.test.js test/pose.test.js test/roomSession.test.js test/avatarMesh.test.js test/roomJoin.test.js test/furnitureVault.test.js",
     "room": "wrangler dev --config wrangler.jsonc --port 8787 --ip 127.0.0.1",
     "test:room": "node scripts/live-room.mjs"
   },

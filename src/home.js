@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { sitOffset } from './avatar.js';
 import { markNear, markStructure } from './occlusion.js';
 import {
@@ -19,7 +20,7 @@ import {
 // Low-poly stand-in for the Planner 5D home. Positions come from the
 // project; meshes are simple shapes sized to read as that furniture.
 // s/10826 sits on the round rug and is the floor-to-ceiling dance pole.
-// s/447 is the TV cabinet; the 75-inch panel is not a catalog item.
+// s/447 is the TV cabinet; the 65-inch panel is not a catalog item.
 
 const POLE_D = 0.048;
 
@@ -56,14 +57,11 @@ function makeMaterials() {
     }),
     chrome: mat('#e6e8ea', { roughness: 0.16, metalness: 1 }),
     pole: mat('#f4f6f8', { roughness: 0.14, metalness: 1 }),
-    sofa: mat('#c4a27a', { roughness: 0.78 }),
-    sofaDark: mat('#a07c52', { roughness: 0.8 }),
     wood: mat('#8d5a32', { roughness: 0.62 }),
     woodDark: mat('#3a2a22', { roughness: 0.55 }),
     ink: mat('#242220', { roughness: 0.5 }),
     tvCab: mat('#2a2422', { roughness: 0.48 }),
     leather: mat('#b7b2ac', { roughness: 0.62 }),
-    tanChair: mat('#ab8c6d', { roughness: 0.7 }),
     bed: mat('#c5dbe3', { roughness: 0.85 }),
     bedSheet: mat('#e7f1f4', { roughness: 0.8 }),
     counter: mat('#f3f1ec', { roughness: 0.4 }),
@@ -563,28 +561,78 @@ function addPole(scene, solids, materials) {
   return { x, z };
 }
 
-function addLiving(scene, solids, materials) {
-  const sofa = materials.sofa;
-  const seat = 0.4;
-  // Corner sofa s/21492. Plan centre is (17.20, 2.64), angle 270, so the
-  // long arm runs east–west against the south wall and the return is west.
-  const sofaX = 17.45;
-  const sofaZ = 2.5;
-  boxAt(scene, solids, sofaX, FLOOR_Y, sofaZ, 2.3, seat, 0.75, sofa, true);
-  boxAt(scene, null, sofaX, FLOOR_Y + seat, sofaZ + 0.3, 2.3, 0.42, 0.16, materials.sofaDark, false);
-  boxAt(scene, solids, 16.62, FLOOR_Y, 1.9, 0.75, seat, 1.2, sofa, true);
-  boxAt(scene, null, 16.34, FLOOR_Y + seat, 1.9, 0.16, 0.42, 1.2, materials.sofaDark, false);
-  solids.push({
-    minX: 16.25,
-    maxX: 17.0,
-    minZ: 1.3,
-    maxZ: 2.5,
-    tall: true,
-    top: 0.85,
-  });
-  boxAt(scene, null, 16.95, FLOOR_Y + seat, sofaZ - 0.08, 0.42, 0.1, 0.38, materials.tanChair, false);
-  boxAt(scene, null, 17.9, FLOOR_Y + seat, sofaZ - 0.08, 0.42, 0.1, 0.38, materials.leather, false);
+// L desk footprint, 1.2 m square with the +X/+Z quadrant open in local space.
+// yaw 0 keeps that notch; yaw π flips it to world −X/−Z.
+function addDeskSolids(solids, x, z, yaw) {
+  const arms = [
+    [-0.6, 0.6, -0.6, 0],
+    [-0.6, 0, 0, 0.6],
+  ];
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  for (const [x0, x1, z0, z1] of arms) {
+    const corners = [[x0, z0], [x0, z1], [x1, z0], [x1, z1]];
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const [lx, lz] of corners) {
+      const wx = x + lx * c + lz * s;
+      const wz = z - lx * s + lz * c;
+      minX = Math.min(minX, wx);
+      maxX = Math.max(maxX, wx);
+      minZ = Math.min(minZ, wz);
+      maxZ = Math.max(maxZ, wz);
+    }
+    solids.push({
+      minX,
+      maxX,
+      minZ,
+      maxZ,
+      tall: true,
+      top: FLOOR_Y + 1.695,
+    });
+  }
+}
 
+// Place a vault GLB. anchor* picks which side of the bbox lands on x/y/z.
+// 'min' and 'max' use that bound; anything else uses the center.
+function addVaultMesh(scene, url, name, { yaw = 0, x, y, z, anchorX, anchorY = 'min', anchorZ } = {}) {
+  const loader = new GLTFLoader();
+  const bound = (box, axis, anchor) => {
+    if (anchor === 'min') return box.min[axis];
+    if (anchor === 'max') return box.max[axis];
+    if (anchor === 'origin') return 0;
+    return (box.min[axis] + box.max[axis]) / 2;
+  };
+  loader.load(
+    url,
+    (gltf) => {
+      const root = gltf.scene;
+      root.name = name;
+      root.rotation.set(0, yaw, 0);
+      root.position.set(0, 0, 0);
+      root.traverse((node) => {
+        if (!node.isMesh) return;
+        node.castShadow = true;
+        node.receiveShadow = true;
+      });
+      root.updateWorldMatrix(true, true);
+      const box = new THREE.Box3().setFromObject(root);
+      root.position.set(
+        x - bound(box, 'x', anchorX),
+        y - bound(box, 'y', anchorY),
+        z - bound(box, 'z', anchorZ),
+      );
+      scene.add(root);
+      markNear(root, name);
+    },
+    undefined,
+    (error) => console.error(`${name} failed to load`, error),
+  );
+}
+
+function addLiving(scene, solids, materials) {
   const [rugX, rugZ] = planToWorld(3922.8, 3601.5);
   const rug = new THREE.Mesh(
     new THREE.CircleGeometry(1.2, 40),
@@ -608,56 +656,153 @@ function addLiving(scene, solids, materials) {
   scene.add(entry);
   markNear(entry, 'item');
 
-  // Dining set s/17418, 1.7 m square, angle 270.
-  const [tableX, tableZ] = planToWorld(4055.35, 3573.37);
-  boxAt(scene, solids, tableX, FLOOR_Y, tableZ, 1.7, 0.74, 1.7, materials.wood, true);
-  for (const [dx, dz] of [[0, -1.08], [1.08, 0], [-1.08, 0], [0, 1.08]]) {
-    const chair = new THREE.Group();
-    chair.position.set(tableX + dx, FLOOR_Y, tableZ + dz);
-    chair.rotation.y = Math.atan2(dx, dz);
-    const seatM = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.08, 0.38), materials.wood);
-    seatM.position.y = 0.46;
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.36, 0.06), materials.woodDark);
-    back.position.set(0, 0.68, -0.16);
-    chair.add(seatM, back);
-    scene.add(chair);
-    markNear(chair, 'item');
-  }
+  // Production stand-in: 1.7 m square at this plan point, yaw 0.
+  // The plan note said angle 270; the box never used it. Yaw stays 0 so
+  // local −X (the folded leaf) points at the garden and local +X (open
+  // leaf, stands out) points into the house, toward the bedroom passage.
+  // The file origin is that table center, 0.38 m above the floor contact.
+  // The set then slides in +X with the sofa so the east chair's backrest
+  // (its right edge, seen from the south) and the sofa's east edge share
+  // the TV cabinet's east edge. Z and yaw stay put. The TV cabinet does not.
+  const [tablePlanX, tableZ] = planToWorld(4055.35, 3573.37);
+  const [, tvPlanZ] = planToWorld(4295.1, 3672.4);
+  const tvZ = tvPlanZ + 0.1;
+  const eastFaceX = planToWorld(4020.4, 3925.9)[0] - WALL_T / 2;
+  const tvHalfX = 0.789;
+  const tvX = eastFaceX - 1.85 - tvHalfX;
+  const tvEast = tvX + tvHalfX;
+  const chairDepth = 0.4624;
+  const chairFront = 0.2317;
+  // East chair faces west, so the tall backrest (local z of its rear face)
+  // is the eastern edge of that back.
+  const chairBackZ = -0.13314;
+  const chairBackEast = tablePlanX + 0.863 - chairDepth * 0.7 + chairFront - chairBackZ;
+  const diningShift = tvEast - chairBackEast;
+  const tableX = tablePlanX + diningShift;
+  solids.push({
+    minX: tableX - 0.188,
+    maxX: tableX + 0.863,
+    minZ: tableZ - 0.4,
+    maxZ: tableZ + 0.4,
+    tall: true,
+    top: FLOOR_Y + 0.76,
+  });
+  addVaultMesh(scene, '/assets/furniture/dining_table_foldable.glb', 'dining-table-foldable', {
+    x: tableX,
+    y: FLOOR_Y,
+    z: tableZ,
+    anchorX: 'origin',
+    anchorY: 'min',
+    anchorZ: 'origin',
+  });
+  // Two chairs in an L at the open-leaf corner. Front is local +Z.
+  // 70% of each chair's depth sits under the usable top; the back 30% sticks out.
+  // East faces west. South faces north. A few centimetres of plan gap keeps the boxes apart.
+  const eastEdge = tableX + 0.863;
+  const southEdge = tableZ + 0.4;
+  const tuck = eastEdge - chairDepth * 0.7 + chairFront;
+  addVaultMesh(scene, '/assets/furniture/dining_chair.glb', 'dining-chair-east', {
+    yaw: -Math.PI / 2,
+    x: tuck,
+    y: FLOOR_Y,
+    z: southEdge - 0.2175 - 0.04,
+    anchorX: 'origin',
+    anchorY: 'min',
+    anchorZ: 'origin',
+  });
+  addVaultMesh(scene, '/assets/furniture/dining_chair.glb', 'dining-chair-south', {
+    yaw: Math.PI,
+    // +0.10 m toward the open leaf clears the cabinet face. +0.29 m toward
+    // the sofa puts the seat south of the open-leaf stand and the east chair.
+    x: tuck - chairFront - 0.2175 - 0.04 + 0.10,
+    y: FLOOR_Y,
+    z: southEdge - chairDepth * 0.7 + chairFront + 0.29,
+    anchorX: 'origin',
+    anchorY: 'min',
+    anchorZ: 'origin',
+  });
 
-  // Armchair s/574, plan angle 225°.
-  const [armX, armZ] = planToWorld(4205.41, 3504.26);
-  const arm = new THREE.Group();
-  arm.position.set(armX, FLOOR_Y, armZ);
-  arm.rotation.y = planYaw(225);
-  const armSeat = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.42, 0.7), materials.leather);
-  armSeat.position.y = 0.21;
-  const armBack = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.42, 0.12), materials.ink);
-  armBack.position.set(0, 0.63, -0.28);
-  arm.add(armSeat, armBack);
-  scene.add(arm);
-  markNear(arm, 'item');
+  // Authored sofa between the table and the TV. The file is XZ-centred.
+  // Backrest is local −Z; the seat faces local +Z. Yaw π turns the seat
+  // toward the TV (world −Z) and puts the backrest against the table.
+  // Bounds are symmetric, so the same centre Z keeps that back 2 mm off
+  // the table's TV-facing edge. The east edge is the TV cabinet's east edge.
+  // Feet (local y min) sit on the floor. Width stays 2.16 m.
+  const sofaHalfX = 1.08;
+  const sofaHalfZ = 0.755;
+  const sofaFrontGap = 0.002;
+  const tableNorth = tableZ - 0.4;
+  const sofaX = tvEast - sofaHalfX;
+  const sofaZ = tableNorth - sofaFrontGap - sofaHalfZ;
+  solids.push({
+    minX: sofaX - sofaHalfX,
+    maxX: sofaX + sofaHalfX,
+    minZ: sofaZ - sofaHalfZ,
+    maxZ: sofaZ + sofaHalfZ,
+    tall: true,
+    top: FLOOR_Y + 0.931,
+  });
+  addVaultMesh(scene, '/assets/furniture/sofa.glb', 'sofa', {
+    yaw: Math.PI,
+    x: sofaX,
+    y: FLOOR_Y,
+    z: sofaZ,
+    anchorY: 'min',
+  });
 
-  // Dark corner shelves, garden-north corner.
-  boxAt(scene, solids, 16.85, FLOOR_Y, -2.55, 0.85, 1.15, 0.36, materials.ink, true);
-  boxAt(scene, null, 16.55, FLOOR_Y, -2.35, 0.32, 1.15, 0.7, materials.ink, false);
-  boxAt(scene, null, 16.85, FLOOR_Y + 0.55, -2.55, 0.7, 0.04, 0.28, materials.woodDark, false);
-  boxAt(scene, null, 16.85, FLOOR_Y + 1.0, -2.55, 0.7, 0.04, 0.28, materials.woodDark, false);
+  // Armchair s/574 used to sit just west of the TV. It is removed.
+
+  // Wood desk, planner s/3089 p135, angle 90. Outer L corner (local −X, −Z)
+  // sits in the garden-north corner. The open arch is local +Z, into the room.
+  // The hutch is local −X, against the garden wall.
+  const woodDeskX = 16.856;
+  const woodDeskZ = -2.281;
+  addDeskSolids(solids, woodDeskX, woodDeskZ, 0);
+  addVaultMesh(scene, '/assets/furniture/desk_wood_living.glb', 'desk-wood', {
+    x: woodDeskX,
+    y: FLOOR_Y,
+    z: woodDeskZ,
+    anchorY: 'min',
+  });
 
   const [potX, potZ] = planToWorld(4290.1, 3545.4);
   addPlant(scene, potX, potZ, 0.85, materials, false);
 
-  // 75-inch panel on cabinet s/447. 16:9 at 165 cm diagonal.
-  const [tvX, tvPlanZ] = planToWorld(4295.1, 3672.4);
-  // Nudge off the wall centre-line so the 1.66 m panel sits in the room.
-  const tvZ = tvPlanZ + 0.1;
-  const cabH = 0.52;
-  boxAt(scene, solids, tvX, FLOOR_Y, tvZ, 1.86, 0.1, 0.48, materials.tvCab, true);
-  boxAt(scene, null, tvX, FLOOR_Y + 0.1, tvZ + 0.02, 1.72, 0.38, 0.4, materials.tvCab, false);
-  boxAt(scene, null, tvX, FLOOR_Y + 0.48, tvZ, 1.9, 0.045, 0.5, materials.ink, false);
-  const tvW = 1.66;
-  const tvH = 0.934;
-  const bezel = new THREE.Mesh(new THREE.BoxGeometry(tvW + 0.05, tvH + 0.05, 0.045), materials.ink);
-  bezel.position.set(tvX, FLOOR_Y + cabH + (tvH + 0.05) / 2, tvZ + 0.2);
+  // TV cabinet s/447. Drawers and brass face local +Z, into the room.
+  // The back panel rises above the shelf the panel sits on (local y ≈ -0.206).
+  // The marked gap is to the kitchen partition (world +X): 1.85 m from that
+  // wall's living-room face to the cabinet's east side. tvX / tvZ are fixed above.
+  const tvCabMinY = -0.825;
+  // Broad top in front of the back panel. The front lip is a little higher;
+  // seating on this plane keeps the panel on the deck instead of hovering.
+  const tvShelfY = -0.242;
+  const shelfWorldY = FLOOR_Y - tvCabMinY + tvShelfY;
+  solids.push({
+    minX: tvX - 0.789,
+    maxX: tvX + 0.789,
+    minZ: tvZ - 0.2325,
+    maxZ: tvZ + 0.2325,
+    tall: true,
+    top: FLOOR_Y + 1.65,
+  });
+  addVaultMesh(scene, '/assets/furniture/tv_cabinet.glb', 'tv-cabinet', {
+    x: tvX,
+    y: FLOOR_Y,
+    z: tvZ,
+    anchorY: 'min',
+  });
+  // 65-inch 16:9. The old 75-inch set (1.66 × 0.934) stuck out past the back board.
+  const tvW = 1.66 * (65 / 75);
+  const tvH = 0.934 * (65 / 75);
+  const bezelDepth = 0.045;
+  const bezel = new THREE.Mesh(new THREE.BoxGeometry(tvW + 0.05, tvH + 0.05, bezelDepth), materials.ink);
+  // Off the shelf: the outer top is 20 cm above the back board (world y 1.895).
+  // Set back so the bezel's rear face is 5 cm from the center back-board
+  // room face (local z −0.2215). Both moves apply to the screen as well.
+  const tvLift = 0.407533;
+  const tvFaceZ = tvZ - 0.149;
+  const tvY = shelfWorldY + (tvH + 0.05) / 2 + tvLift;
+  bezel.position.set(tvX, tvY, tvFaceZ);
   bezel.castShadow = true;
   scene.add(bezel);
   markNear(bezel, 'item');
@@ -672,25 +817,53 @@ function addLiving(scene, solids, materials) {
       roughness: 0.4,
     }),
   );
-  screen.position.set(tvX, FLOOR_Y + cabH + (tvH + 0.05) / 2, tvZ + 0.228);
+  screen.position.set(tvX, tvY, tvFaceZ + bezelDepth / 2 + 0.004);
   scene.add(screen);
   markNear(screen, 'item');
-  const led = new THREE.Mesh(
-    new THREE.SphereGeometry(0.012, 8, 8),
-    new THREE.MeshStandardMaterial({
-      color: '#3DDC84',
-      emissive: '#3DDC84',
-      emissiveIntensity: 0.8,
-    }),
-  );
-  led.position.set(tvX + tvW / 2 - 0.08, FLOOR_Y + cabH + 0.03, tvZ + 0.23);
-  scene.add(led);
-  markNear(led, 'item');
 
-  // Long north-wall cabinet, catalog 508, just east of the TV.
-  const [cabX, cabZ] = planToWorld(4294.2, 3818.31);
-  boxAt(scene, solids, cabX, FLOOR_Y, Math.min(cabZ, -2.62), 1.9, 0.78, 0.48, materials.woodDark, true);
-  boxAt(scene, solids, 20.28, FLOOR_Y, 1.55, 0.38, 0.62, 0.9, materials.wood, true);
+  // Coat closet replaces the catalog 508 brown box. Cross braces are local
+  // −Z (z ≈ −0.206); yaw 0 puts that face toward the north wall and the
+  // open front (local +Z) into the room, same as the TV drawers. 50 mm of
+  // clear space from the cabinet's east side. The brace face shares the
+  // TV mesh's wall-side plane. Authored size, not the old 1.9 m width.
+  const closetHalfX = 0.455;
+  const closetMinZ = -0.20924848;
+  const tvMeshMinZ = -0.23650001;
+  const closetX = tvEast + 0.05 + closetHalfX;
+  const closetZ = tvZ + tvMeshMinZ - closetMinZ;
+  solids.push({
+    minX: closetX - closetHalfX,
+    maxX: closetX + closetHalfX,
+    minZ: closetZ + closetMinZ,
+    maxZ: closetZ + 0.20924604,
+    tall: true,
+    top: FLOOR_Y + 1.683,
+  });
+  addVaultMesh(scene, '/assets/furniture/coat_closet.glb', 'coat-closet', {
+    x: closetX,
+    y: FLOOR_Y,
+    z: closetZ,
+    anchorY: 'min',
+  });
+  // The mid-lounge brown chest used to sit here. The shoe cabinet takes
+  // that center. Brass is local +Z; yaw −π/2 turns it toward the garden.
+  const shoeX = 20.28;
+  const shoeZ = 1.55;
+  solids.push({
+    minX: shoeX - 0.1855,
+    maxX: shoeX + 0.1855,
+    minZ: shoeZ - 0.5,
+    maxZ: shoeZ + 0.5,
+    tall: true,
+    top: FLOOR_Y + 2.1,
+  });
+  addVaultMesh(scene, '/assets/furniture/shoe_cabinet.glb', 'shoe-cabinet', {
+    yaw: -Math.PI / 2,
+    x: shoeX,
+    y: FLOOR_Y,
+    z: shoeZ,
+    anchorY: 'min',
+  });
   boxAt(scene, null, 18.5, 1.05, 2.84, 0.7, 1.05, 0.04, materials.frame, false, 'wall');
   const mirrorPane = new THREE.Mesh(
     new THREE.PlaneGeometry(0.58, 0.9),
@@ -720,7 +893,8 @@ function addLiving(scene, solids, materials) {
   boxAt(scene, null, 16.58, FLOOR_Y, 2.55, 0.7, 0.42, 0.32, materials.wood, false);
 
   return {
-    sofa: { x: sofaX, z: sofaZ - 0.15 },
+    // On the cushion, in front of the backrest, facing the TV.
+    sofa: { x: sofaX, z: sofaZ - 0.08 },
     table: { x: tableX, z: tableZ },
     tv: { x: tvX, z: tvZ + 0.7 },
   };
@@ -848,6 +1022,20 @@ function addBedroom(scene, solids, materials) {
   boxAt(scene, null, bedX + 0.7, FLOOR_Y + 0.32, bedZ, 0.1, 0.55, 2.0, materials.woodDark, false);
   boxAt(scene, null, bedX + 0.35, FLOOR_Y + 0.5, bedZ - 0.45, 0.28, 0.12, 0.4, materials.bedSheet, false);
   boxAt(scene, null, bedX + 0.35, FLOOR_Y + 0.5, bedZ + 0.45, 0.28, 0.12, 0.4, materials.bedSheet, false);
+
+  // Pink desk, planner s/3089 p134, angle 270. Yaw π sends the outer L corner
+  // (local −X, −Z) into the bedroom wall corner and the open arch into the room.
+  // The office chair stays in the notch.
+  const pinkDeskX = 25.37;
+  const pinkDeskZ = 0.338;
+  addDeskSolids(solids, pinkDeskX, pinkDeskZ, Math.PI);
+  addVaultMesh(scene, '/assets/furniture/desk_pink_bedroom.glb', 'desk-pink', {
+    yaw: Math.PI,
+    x: pinkDeskX,
+    y: FLOOR_Y,
+    z: pinkDeskZ,
+    anchorY: 'min',
+  });
 
   const [chairX, chairZ] = planToWorld(4021.2, 4277.46);
   const chair = new THREE.Group();
@@ -1061,12 +1249,14 @@ export function buildHome(scene, solids) {
       {
         id: 'sofa',
         kind: 'rest',
-        x: living.sofa.x,
+        // The table is flush with the back. The seat faces the TV, and the
+        // prompt is the garden side of that seat, where the floor is open.
+        x: living.sofa.x - 0.72,
         z: living.sofa.z,
         radius: 1.35,
         prompt: 'A · Rest',
-        sit: { x: living.sofa.x, z: living.sofa.z + 0.15, y: sitOffset(0.4), yaw: 0 },
-        stand: { x: living.sofa.x, z: 1.7 },
+        sit: { x: living.sofa.x, z: living.sofa.z, y: sitOffset(0.57), yaw: 0 },
+        stand: { x: living.sofa.x - 1.08 - 0.5, z: living.sofa.z + 0.08 },
       },
       {
         id: 'dining',
@@ -1085,7 +1275,7 @@ export function buildHome(scene, solids) {
         prompt: 'A · Television',
         title: 'Television',
         paragraphs: [
-          'A 75-inch 16:9 panel, about 166 cm wide, on the living-room cabinet. The screen is just a picture — nothing plays.',
+          'A 65-inch 16:9 panel, about 144 cm wide, sitting on the living-room cabinet in front of its back panel. The screen is just a picture — nothing plays.',
         ],
       },
       {
