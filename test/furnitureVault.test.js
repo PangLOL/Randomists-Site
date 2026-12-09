@@ -165,10 +165,10 @@ test('sofa is a valid vault entry with empty credit', () => {
     scale: [1, 1, 1],
   });
   assert.equal(item.material_id, 'embedded');
-  assert.equal(item.stats.triangle_count, 33054);
+  assert.equal(item.stats.triangle_count, 8262);
   assert.equal(item.license, 'original');
   assert.equal(item.credit, '');
   assert.deepEqual(item.tags, ['sofa', 'seating', 'living_room']);
-  assert.equal(fs.statSync('public/assets/furniture/sofa.glb').size, 2197472);
-  assert.equal(item.stats.file_size_bytes, 2197472);
+  assert.equal(fs.statSync('public/assets/furniture/sofa.glb').size, 1332128);
+  assert.equal(item.stats.file_size_bytes, 1332128);
 });

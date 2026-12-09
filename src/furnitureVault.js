@@ -2,8 +2,8 @@
 // The /furnish palette lists accepted entries. Loose .glb files stay on
 // the generated manifest and are not part of this schema.
 
-// The authored sofa is the largest checked-in mesh: 33,054 triangles and
-// 2,197,472 bytes. The caps are that file. A larger mesh is still refused.
+// Caps stay at the earlier sofa budget. The current sofa is smaller
+// (8,262 triangles, 1,332,128 bytes). A mesh past these caps is refused.
 export const VAULT_MAX_TRIANGLES = 33054;
 export const VAULT_MAX_BYTES = 2197472;
 
