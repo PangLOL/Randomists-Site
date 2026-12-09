@@ -769,13 +769,13 @@ function addLiving(scene, solids, materials) {
   addPlant(scene, potX, potZ, 0.85, materials, false);
 
   // TV cabinet s/447. Drawers and brass face local +Z, into the room.
-  // The back panel rises above the shelf the panel sits on (local y ≈ -0.206).
+  // The back panel rises above the shelf the panel sits on (local y ≈ -0.152).
   // The marked gap is to the kitchen partition (world +X): 1.85 m from that
   // wall's living-room face to the cabinet's east side. tvX / tvZ are fixed above.
-  const tvCabMinY = -0.825;
-  // Broad top in front of the back panel. The front lip is a little higher;
-  // seating on this plane keeps the panel on the deck instead of hovering.
-  const tvShelfY = -0.242;
+  // Remeasured cabinet is 1.47 m tall. The origin sits 9 cm higher than the
+  // old file, so the shelf's local y moved with it and shelfWorldY stays 0.628.
+  const tvCabMinY = -0.735;
+  const tvShelfY = -0.152;
   const shelfWorldY = FLOOR_Y - tvCabMinY + tvShelfY;
   solids.push({
     minX: tvX - 0.789,
@@ -783,7 +783,7 @@ function addLiving(scene, solids, materials) {
     minZ: tvZ - 0.2325,
     maxZ: tvZ + 0.2325,
     tall: true,
-    top: FLOOR_Y + 1.65,
+    top: FLOOR_Y + 1.47,
   });
   addVaultMesh(scene, '/assets/furniture/tv_cabinet.glb', 'tv-cabinet', {
     x: tvX,
@@ -796,10 +796,10 @@ function addLiving(scene, solids, materials) {
   const tvH = 0.934 * (65 / 75);
   const bezelDepth = 0.045;
   const bezel = new THREE.Mesh(new THREE.BoxGeometry(tvW + 0.05, tvH + 0.05, bezelDepth), materials.ink);
-  // Off the shelf: the outer top is 20 cm above the back board (world y 1.895).
+  // Outer top is 9 cm above the shorter back board (world y 1.515 + 0.09).
   // Set back so the bezel's rear face is 5 cm from the center back-board
   // room face (local z −0.2215). Both moves apply to the screen as well.
-  const tvLift = 0.407533;
+  const tvLift = 0.117533;
   const tvFaceZ = tvZ - 0.149;
   const tvY = shelfWorldY + (tvH + 0.05) / 2 + tvLift;
   bezel.position.set(tvX, tvY, tvFaceZ);
