@@ -169,6 +169,6 @@ test('sofa is a valid vault entry with empty credit', () => {
   assert.equal(item.license, 'original');
   assert.equal(item.credit, '');
   assert.deepEqual(item.tags, ['sofa', 'seating', 'living_room']);
-  assert.equal(fs.statSync('public/assets/furniture/sofa.glb').size, 1332128);
-  assert.equal(item.stats.file_size_bytes, 1332128);
+  assert.equal(fs.statSync('public/assets/furniture/sofa.glb').size, 849260);
+  assert.equal(item.stats.file_size_bytes, 849260);
 });
