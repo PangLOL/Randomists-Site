@@ -127,6 +127,30 @@ test('coat closet is a valid vault entry with empty credit', () => {
   assert.equal(item.stats.file_size_bytes, 846756);
 });
 
+test('wood living desk is a valid vault entry with empty credit', () => {
+  const vault = JSON.parse(fs.readFileSync('public/assets/furniture/vault.json', 'utf8'));
+  const item = vaultItems(vault).find((entry) => entry.id === 'vault.desk_wood_living');
+  assert.ok(item);
+  assert.equal(vaultEntryError(item), null);
+  assert.equal(item.mesh.glb_path, 'assets/furniture/desk_wood_living.glb');
+  assert.equal(item.stats.triangle_count, 1732);
+  assert.equal(item.stats.file_size_bytes, 518440);
+  assert.equal(item.credit, '');
+  assert.equal(fs.statSync('public/assets/furniture/desk_wood_living.glb').size, 518440);
+});
+
+test('pink bedroom desk is a valid vault entry with empty credit', () => {
+  const vault = JSON.parse(fs.readFileSync('public/assets/furniture/vault.json', 'utf8'));
+  const item = vaultItems(vault).find((entry) => entry.id === 'vault.desk_pink_bedroom');
+  assert.ok(item);
+  assert.equal(vaultEntryError(item), null);
+  assert.equal(item.mesh.glb_path, 'assets/furniture/desk_pink_bedroom.glb');
+  assert.equal(item.stats.triangle_count, 1806);
+  assert.equal(item.stats.file_size_bytes, 326196);
+  assert.equal(item.credit, '');
+  assert.equal(fs.statSync('public/assets/furniture/desk_pink_bedroom.glb').size, 326196);
+});
+
 test('sofa is a valid vault entry with empty credit', () => {
   const vault = JSON.parse(fs.readFileSync('public/assets/furniture/vault.json', 'utf8'));
   const item = vaultItems(vault).find((entry) => entry.id === 'vault.sofa');

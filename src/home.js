@@ -561,6 +561,40 @@ function addPole(scene, solids, materials) {
   return { x, z };
 }
 
+// L desk footprint, 1.2 m square with the +X/+Z quadrant open in local space.
+// yaw 0 keeps that notch; yaw π flips it to world −X/−Z.
+function addDeskSolids(solids, x, z, yaw) {
+  const arms = [
+    [-0.6, 0.6, -0.6, 0],
+    [-0.6, 0, 0, 0.6],
+  ];
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  for (const [x0, x1, z0, z1] of arms) {
+    const corners = [[x0, z0], [x0, z1], [x1, z0], [x1, z1]];
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const [lx, lz] of corners) {
+      const wx = x + lx * c + lz * s;
+      const wz = z - lx * s + lz * c;
+      minX = Math.min(minX, wx);
+      maxX = Math.max(maxX, wx);
+      minZ = Math.min(minZ, wz);
+      maxZ = Math.max(maxZ, wz);
+    }
+    solids.push({
+      minX,
+      maxX,
+      minZ,
+      maxZ,
+      tall: true,
+      top: FLOOR_Y + 1.695,
+    });
+  }
+}
+
 // Place a vault GLB. anchor* picks which side of the bbox lands on x/y/z.
 // 'min' and 'max' use that bound; anything else uses the center.
 function addVaultMesh(scene, url, name, { yaw = 0, x, y, z, anchorX, anchorY = 'min', anchorZ } = {}) {
@@ -718,11 +752,18 @@ function addLiving(scene, solids, materials) {
 
   // Armchair s/574 used to sit just west of the TV. It is removed.
 
-  // Dark corner shelves, garden-north corner.
-  boxAt(scene, solids, 16.85, FLOOR_Y, -2.55, 0.85, 1.15, 0.36, materials.ink, true);
-  boxAt(scene, null, 16.55, FLOOR_Y, -2.35, 0.32, 1.15, 0.7, materials.ink, false);
-  boxAt(scene, null, 16.85, FLOOR_Y + 0.55, -2.55, 0.7, 0.04, 0.28, materials.woodDark, false);
-  boxAt(scene, null, 16.85, FLOOR_Y + 1.0, -2.55, 0.7, 0.04, 0.28, materials.woodDark, false);
+  // Wood desk, planner s/3089 p135, angle 90. Outer L corner (local −X, −Z)
+  // sits in the garden-north corner. The open arch is local +Z, into the room.
+  // The hutch is local −X, against the garden wall.
+  const woodDeskX = 16.856;
+  const woodDeskZ = -2.281;
+  addDeskSolids(solids, woodDeskX, woodDeskZ, 0);
+  addVaultMesh(scene, '/assets/furniture/desk_wood_living.glb', 'desk-wood', {
+    x: woodDeskX,
+    y: FLOOR_Y,
+    z: woodDeskZ,
+    anchorY: 'min',
+  });
 
   const [potX, potZ] = planToWorld(4290.1, 3545.4);
   addPlant(scene, potX, potZ, 0.85, materials, false);
@@ -755,9 +796,13 @@ function addLiving(scene, solids, materials) {
   const tvH = 0.934 * (65 / 75);
   const bezelDepth = 0.045;
   const bezel = new THREE.Mesh(new THREE.BoxGeometry(tvW + 0.05, tvH + 0.05, bezelDepth), materials.ink);
-  // The shelf lip the set rests on is local z ≈ +0.05, in front of the tall back panel.
-  const tvFaceZ = tvZ + 0.051;
-  bezel.position.set(tvX, shelfWorldY + (tvH + 0.05) / 2, tvFaceZ);
+  // Off the shelf: the outer top is 20 cm above the back board (world y 1.895).
+  // Set back so the bezel's rear face is 5 cm from the center back-board
+  // room face (local z −0.2215). Both moves apply to the screen as well.
+  const tvLift = 0.407533;
+  const tvFaceZ = tvZ - 0.149;
+  const tvY = shelfWorldY + (tvH + 0.05) / 2 + tvLift;
+  bezel.position.set(tvX, tvY, tvFaceZ);
   bezel.castShadow = true;
   scene.add(bezel);
   markNear(bezel, 'item');
@@ -772,7 +817,7 @@ function addLiving(scene, solids, materials) {
       roughness: 0.4,
     }),
   );
-  screen.position.set(tvX, shelfWorldY + (tvH + 0.05) / 2, tvFaceZ + bezelDepth / 2 + 0.004);
+  screen.position.set(tvX, tvY, tvFaceZ + bezelDepth / 2 + 0.004);
   scene.add(screen);
   markNear(screen, 'item');
 
@@ -977,6 +1022,20 @@ function addBedroom(scene, solids, materials) {
   boxAt(scene, null, bedX + 0.7, FLOOR_Y + 0.32, bedZ, 0.1, 0.55, 2.0, materials.woodDark, false);
   boxAt(scene, null, bedX + 0.35, FLOOR_Y + 0.5, bedZ - 0.45, 0.28, 0.12, 0.4, materials.bedSheet, false);
   boxAt(scene, null, bedX + 0.35, FLOOR_Y + 0.5, bedZ + 0.45, 0.28, 0.12, 0.4, materials.bedSheet, false);
+
+  // Pink desk, planner s/3089 p134, angle 270. Yaw π sends the outer L corner
+  // (local −X, −Z) into the bedroom wall corner and the open arch into the room.
+  // The office chair stays in the notch.
+  const pinkDeskX = 25.37;
+  const pinkDeskZ = 0.338;
+  addDeskSolids(solids, pinkDeskX, pinkDeskZ, Math.PI);
+  addVaultMesh(scene, '/assets/furniture/desk_pink_bedroom.glb', 'desk-pink', {
+    yaw: Math.PI,
+    x: pinkDeskX,
+    y: FLOOR_Y,
+    z: pinkDeskZ,
+    anchorY: 'min',
+  });
 
   const [chairX, chairZ] = planToWorld(4021.2, 4277.46);
   const chair = new THREE.Group();

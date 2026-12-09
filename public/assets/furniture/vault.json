@@ -126,6 +126,48 @@
       "license": "original",
       "credit": "",
       "tags": ["coat_closet", "storage", "living_room"]
+    },
+    {
+      "id": "vault.desk_wood_living",
+      "name": "desk_wood_living",
+      "source": "vault_glb",
+      "mesh": {
+        "glb_path": "assets/furniture/desk_wood_living.glb"
+      },
+      "transform": {
+        "position": [0, 0, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "material_id": "embedded",
+      "stats": {
+        "triangle_count": 1732,
+        "file_size_bytes": 518440
+      },
+      "license": "original",
+      "credit": "",
+      "tags": ["desk", "wood", "living_room"]
+    },
+    {
+      "id": "vault.desk_pink_bedroom",
+      "name": "desk_pink_bedroom",
+      "source": "vault_glb",
+      "mesh": {
+        "glb_path": "assets/furniture/desk_pink_bedroom.glb"
+      },
+      "transform": {
+        "position": [0, 0, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "material_id": "embedded",
+      "stats": {
+        "triangle_count": 1806,
+        "file_size_bytes": 326196
+      },
+      "license": "original",
+      "credit": "",
+      "tags": ["desk", "bedroom"]
     }
   ]
 }
