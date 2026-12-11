@@ -1406,12 +1406,17 @@ function addKitchen(scene, solids, materials) {
 }
 
 function addToilet(scene, materials) {
-  const [sinkX, sinkZ] = planToWorld(3845.72, 3934.61);
+  const [sinkX, sinkPlanZ] = planToWorld(3845.72, 3934.61);
+  // The stair wall's toilet face. The old mirror sat 0.8 mm on the
+  // entrance side of that wall, so it drew in the corridor.
+  const wallNorth = planToWorld(3828.8, 3934.61)[1] - WALL_T / 2;
+  const basinR = 0.2;
+  const sinkZ = Math.min(sinkPlanZ, wallNorth - 0.02 - basinR);
   const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.72, 10), materials.ceramic);
   pedestal.position.set(sinkX, FLOOR_Y + 0.36, sinkZ);
   scene.add(pedestal);
   markNear(pedestal, 'item');
-  const basin = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.16, 0.1, 14), materials.ceramic);
+  const basin = new THREE.Mesh(new THREE.CylinderGeometry(basinR, 0.16, 0.1, 14), materials.ceramic);
   basin.position.set(sinkX, FLOOR_Y + 0.78, sinkZ);
   scene.add(basin);
   markNear(basin, 'item');
@@ -1427,7 +1432,8 @@ function addToilet(scene, materials) {
     new THREE.PlaneGeometry(0.32, 0.5),
     mat('#e7eef2', { roughness: 0.08, metalness: 0.7 }),
   );
-  glass.position.set(sinkX, 1.45, sinkZ + 0.22);
+  glass.position.set(sinkX, 1.45, wallNorth - 0.02);
+  glass.rotation.y = Math.PI;
   scene.add(glass);
   markStructure(glass, 'wall-item');
 }
