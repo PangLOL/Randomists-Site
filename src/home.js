@@ -78,6 +78,7 @@ function makeMaterials() {
     drape: mat('#2a2a2a', { roughness: 0.92, side: THREE.DoubleSide }),
     drapeLight: mat('#e4e0d8', { roughness: 0.9, side: THREE.DoubleSide }),
     door: mat('#2a2a2a', { roughness: 0.5 }),
+    gate: mat('#9aa1a6', { roughness: 0.32, metalness: 0.86 }),
     screen: null,
   };
 }
@@ -497,6 +498,253 @@ export function updateDoors(doors, dt, x, z, now) {
   }
 }
 
+function addWedge(scene, x0, x1, z0, z1, y0, y1, yTop, material) {
+  const geo = new THREE.BufferGeometry();
+  const position = new Float32Array([
+    x0, yTop, z0, x1, yTop, z0, x1, yTop, z1, x0, yTop, z1,
+    x0, y0, z0, x1, y1, z0, x1, y1, z1, x0, y0, z1,
+  ]);
+  geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geo.setIndex([
+    0, 2, 1, 0, 3, 2,
+    4, 5, 6, 4, 6, 7,
+    0, 4, 7, 0, 7, 3,
+    1, 2, 6, 1, 6, 5,
+    0, 1, 5, 0, 5, 4,
+    3, 7, 6, 3, 6, 2,
+  ]);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  markStructure(mesh, 'ceiling');
+  return mesh;
+}
+
+// The entrance corridor is the old side court. The metal gate is the
+// building door on its open south side. The half-flight inside rises
+// east, toward the "To 1/F" corner, and stops at the ground-floor ceiling.
+// The living-room toilet runs under that flight and turns south into a
+// half-height cupboard against the outside wall.
+function addEntrance(scene, solids, materials, doors) {
+  const half = 1.4;
+  const soffitWest = 1.15;
+  const [westX] = planToWorld(3800, 3820.8);
+  const [stairWest] = planToWorld(3800, 3920);
+  const [stairEast] = planToWorld(3800, 4048);
+  const [storeEast] = planToWorld(3800, 4165.6);
+  const wallZ = planToWorld(3828.8, 4000)[1];
+  const northZ = planToWorld(3926.6, 4000)[1];
+  const southZ = planToWorld(3736, 3980)[1];
+  const storeSouthZ = planToWorld(3742.2, 4100)[1];
+
+  addFloor(scene, [
+    planToWorld(3828.8, 3820.8),
+    planToWorld(3926.6, 3820.8),
+    planToWorld(3926.6, 3920),
+    planToWorld(3828.8, 3920),
+  ], CEILING - 0.02, materials.ceiling, 'ceiling');
+  addFloor(scene, ALCOVE, CEILING - 0.02, materials.ceiling, 'ceiling');
+  addFloor(scene, [
+    planToWorld(3828.8, 4048),
+    planToWorld(3926.6, 4048),
+    planToWorld(3926.6, 4165.6),
+    planToWorld(3828.8, 4165.6),
+  ], CEILING - 0.02, materials.ceiling, 'ceiling');
+
+  const roof = new THREE.Mesh(
+    new THREE.BoxGeometry(storeEast - westX + 0.16, 0.14, southZ - wallZ + 0.1),
+    materials.roof,
+  );
+  roof.position.set((westX + storeEast) / 2, CEILING + 0.07, (wallZ + southZ) / 2);
+  scene.add(roof);
+  markStructure(roof, 'roof');
+
+  addWedge(
+    scene,
+    stairWest,
+    stairEast,
+    northZ + 0.06,
+    wallZ - 0.06,
+    soffitWest,
+    CEILING,
+    CEILING,
+    materials.ceiling,
+  );
+  boxAt(
+    scene,
+    null,
+    (stairEast + storeEast) / 2,
+    half,
+    (wallZ + storeSouthZ) / 2,
+    storeEast - stairEast,
+    CEILING - half,
+    storeSouthZ - wallZ - 0.08,
+    materials.ceiling,
+    false,
+    'wall',
+  );
+
+  const stepZ0 = wallZ + 0.08;
+  // Stay north of the open main-door leaf, which lies along z ≈ 2.82.
+  const stepZ1 = southZ - 0.22;
+  const steps = 8;
+  for (let i = 0; i < steps; i += 1) {
+    const t1 = (i + 1) / steps;
+    const x0 = stairWest + ((stairEast - stairWest) * i) / steps;
+    const x1 = stairWest + ((stairEast - stairWest) * (i + 1)) / steps;
+    const top = FLOOR_Y + (CEILING - FLOOR_Y) * t1;
+    boxAt(
+      scene,
+      null,
+      (x0 + x1) / 2,
+      FLOOR_Y,
+      (stepZ0 + stepZ1) / 2,
+      x1 - x0,
+      top - FLOOR_Y,
+      stepZ1 - stepZ0,
+      i === steps - 1 ? materials.stucco : materials.wood,
+      false,
+    );
+    boxAt(
+      scene,
+      null,
+      (x0 + x1) / 2,
+      top - 0.04,
+      (stepZ0 + stepZ1) / 2,
+      (x1 - x0) * 0.98,
+      0.045,
+      (stepZ1 - stepZ0) * 0.96,
+      materials.woodDark,
+      false,
+    );
+  }
+  solids.push({
+    minX: stairWest,
+    maxX: stairEast,
+    minZ: stepZ0,
+    maxZ: stepZ1,
+    tall: true,
+    top: CEILING,
+  });
+  const railDx = stairEast - stairWest;
+  const railDy = (CEILING - 0.35) - 0.95;
+  const rail = new THREE.Mesh(
+    new THREE.BoxGeometry(Math.hypot(railDx, railDy), 0.04, 0.04),
+    materials.woodDark,
+  );
+  rail.position.set((stairWest + stairEast) / 2, (0.95 + CEILING - 0.35) / 2, stepZ1 - 0.04);
+  rail.rotation.z = Math.atan2(railDy, railDx);
+  scene.add(rail);
+  markNear(rail, 'item');
+
+  const headerX = planToWorld(3828.8, 4105)[0];
+  boxAt(
+    scene,
+    null,
+    headerX,
+    half,
+    wallZ,
+    0.9,
+    CEILING - half,
+    WALL_T,
+    materials.bath,
+    false,
+    'wall',
+  );
+
+  const storeX0 = stairEast;
+  const wallX0 = storeX0;
+  const wallX1 = storeEast;
+  const ventX = (wallX0 + wallX1) / 2;
+  const ventW = 0.52;
+  const ventSill = 0.92;
+  const ventH = 0.28;
+  const thick = WALL_T;
+  const span = (x0, x1, y, h) => {
+    if (x1 - x0 < 0.02 || h < 0.02) return;
+    boxAt(scene, null, (x0 + x1) / 2, y, storeSouthZ, x1 - x0, h, thick, materials.brick, false, 'wall');
+  };
+  span(wallX0, wallX1, 0, ventSill);
+  span(wallX0, wallX1, ventSill + ventH, CEILING - (ventSill + ventH));
+  span(wallX0, ventX - ventW / 2, ventSill, ventH);
+  span(ventX + ventW / 2, wallX1, ventSill, ventH);
+  for (let i = 0; i < 3; i += 1) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(ventW - 0.04, 0.025, 0.02), materials.gate);
+    bar.position.set(ventX, ventSill + 0.06 + i * 0.09, storeSouthZ);
+    scene.add(bar);
+    markStructure(bar, 'wall-item');
+  }
+  solids.push({
+    minX: wallX0,
+    maxX: wallX1,
+    minZ: storeSouthZ - thick / 2,
+    maxZ: storeSouthZ + thick / 2,
+    tall: true,
+    top: CEILING,
+  });
+  boxAt(
+    scene,
+    null,
+    ventX,
+    0.72,
+    (wallZ + storeSouthZ) / 2,
+    0.7,
+    0.03,
+    (storeSouthZ - wallZ) * 0.7,
+    materials.wood,
+    false,
+  );
+
+  const [cornerX, cornerZ] = planToWorld(3733.6, 3820.8);
+  const hingeX = cornerX + 0.09;
+  const hingeZ = cornerZ + 0.11;
+  const gateW = 0.88;
+  const group = new THREE.Group();
+  group.name = 'door-gate';
+  group.position.set(hingeX, 0, hingeZ);
+  const iron = materials.gate;
+  const leafW = gateW - 0.06;
+  const stile = (x) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.035, 2.02, 0.03), iron);
+    mesh.position.set(x, 1.02, 0);
+    mesh.castShadow = true;
+    return mesh;
+  };
+  const railBar = (y) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(leafW, 0.035, 0.03), iron);
+    mesh.position.set(leafW / 2, y, 0);
+    mesh.castShadow = true;
+    return mesh;
+  };
+  group.add(stile(0.02), stile(leafW - 0.02), railBar(0.12), railBar(1.02), railBar(1.96));
+  const bars = 6;
+  for (let i = 1; i < bars; i += 1) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.016, 1.84, 0.02), iron);
+    mesh.position.set((leafW * i) / bars, 1.04, 0);
+    mesh.castShadow = true;
+    group.add(mesh);
+  }
+  const brace = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(leafW, 1.7), 0.02, 0.015), iron);
+  brace.position.set(leafW / 2, 1.02, 0);
+  brace.rotation.z = Math.atan2(1.7, leafW);
+  group.add(brace);
+  scene.add(group);
+  markStructure(group, 'door');
+  doors.push({
+    name: 'gate',
+    group,
+    cx: hingeX + leafW / 2,
+    cz: hingeZ,
+    closed: 0,
+    open: -Math.PI / 2,
+    current: 0,
+    target: 0,
+    closeAt: 0,
+  });
+}
+
 function addShell(scene, solids, materials) {
   const doors = [];
   addFloor(scene, ROOMS.living, FLOOR_Y, materials.floorLiving);
@@ -507,7 +755,8 @@ function addShell(scene, solids, materials) {
   addFloor(scene, ROOMS.living, CEILING - 0.02, materials.ceiling, 'ceiling');
   addFloor(scene, ROOMS.kitchen, CEILING - 0.02, materials.ceiling, 'ceiling');
   addFloor(scene, ROOMS.bedroom, CEILING - 0.02, materials.ceiling, 'ceiling');
-  addFloor(scene, ROOMS.toilet, CEILING - 0.02, materials.ceiling, 'ceiling');
+  // The toilet ceiling is split in addEntrance: full height at the door,
+  // sloping up under the stair, and full height again past the blocked end.
   addFloor(scene, ROOMS.bath, CEILING - 0.02, materials.ceiling, 'ceiling');
   addRoof(scene, materials.roof);
 
@@ -524,7 +773,10 @@ function addShell(scene, solids, materials) {
   // Bath's south wall and the step back to the narrow toilet.
   addWall(scene, solids, 3742.2, 4373.8, 3742.2, 4165.3, [3850, 4250], materials.bath, materials.brick, none, true);
   addWall(scene, solids, 3742.2, 4165.3, 3828.8, 4165.6, [3850, 4250], materials.bath, materials.brick, none, true);
-  addWall(scene, solids, 3828.8, 4165.6, 3828.8, 3820.8, [3880, 4000], materials.bath, materials.stucco, none, true);
+  // Corridor / toilet wall. The east opening is the way into the cupboard.
+  addWall(scene, solids, 3828.8, 4165.6, 3828.8, 3820.8, [3880, 4000], materials.bath, materials.stucco, [
+    { px: 3828.8, py: 4105, width: 0.9 },
+  ], true);
   // Side door from the living room into the south court.
   addWall(scene, solids, 3828.8, 3820.8, 3733.6, 3820.8, [3780, 3600], materials.living, materials.stucco, [
     { px: 3781.7, py: 3820.8, width: 0.78 },
@@ -626,6 +878,7 @@ function addShell(scene, solids, materials) {
     closed: 0,
     open: -Math.PI / 2,
   });
+  addEntrance(scene, solids, materials, doors);
   return doors;
 }
 
@@ -1201,7 +1454,7 @@ function addGarden(scene, solids, materials) {
     scene.add(joint);
   }
 
-  addFloor(scene, ALCOVE, GARDEN_Y, materials.path);
+  addFloor(scene, ALCOVE, FLOOR_Y, materials.floorLiving);
 
   const beds = [
     [15.35, 1.2],
@@ -1288,8 +1541,6 @@ function addGarden(scene, solids, materials) {
   gardenLight.position.set(11.2, 1.8, 1.6);
   scene.add(gardenLight);
 
-  addPlant(scene, 22.4, 2.45, 0.7, materials, false);
-
   const warm = new THREE.PointLight('#ffe0c2', 9, 11, 2);
   warm.position.set(18.3, 2.45, 0.2);
   scene.add(warm);
@@ -1303,7 +1554,10 @@ function addGarden(scene, solids, materials) {
   bathLight.position.set(25.0, 2.35, 1.9);
   scene.add(bathLight);
   const toiletLight = new THREE.PointLight('#fff4e8', 3, 4.5, 2);
-  toiletLight.position.set(22.2, 2.3, 1.45);
+  toiletLight.position.set(21.15, 2.3, 1.45);
+  const storeLight = new THREE.PointLight('#fff4e8', 1.5, 3, 2);
+  storeLight.position.set(23.35, 1.15, 2.4);
+  scene.add(storeLight);
   scene.add(toiletLight);
 }
 
