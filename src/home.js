@@ -565,7 +565,8 @@ function addEntrance(scene, solids, materials, doors) {
 
   // Return flight, above the long toilet, rising west from the platform
   // to the ground-floor ceiling. From the toilet the underside is one
-  // slanted ceiling in the lounge wall colour, not the stepped treads.
+  // slanted ceiling in the lounge wall colour. Closed cheeks on both
+  // long edges cover the tread ends, which otherwise show past the slope.
   const retZ0 = northZ + 0.06;
   const retZ1 = wallZ - 0.06;
   const retSteps = 8;
@@ -573,18 +574,24 @@ function addEntrance(scene, solids, materials, doors) {
   const soffitWest = CEILING - 0.22;
   const soffitMat = materials.stucco.clone();
   soffitMat.side = THREE.DoubleSide;
+  const cheek = 0.09;
+  const zNorth = retZ0 - 0.012;
+  const zSouth = retZ1 + 0.012;
+  const rise = CEILING - platformTop;
+  const xOf = (t) => stairEast + (stairWest - stairEast) * t;
+  const yBot = (t) => soffitEast + (soffitWest - soffitEast) * t;
   const soffitGeo = new THREE.BufferGeometry();
   const topEast = platformTop - 0.05;
   const topWest = CEILING - 0.05;
   soffitGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
-    stairWest, topWest, retZ0,
-    stairEast, topEast, retZ0,
-    stairEast, topEast, retZ1,
-    stairWest, topWest, retZ1,
-    stairWest, soffitWest, retZ0,
-    stairEast, soffitEast, retZ0,
-    stairEast, soffitEast, retZ1,
-    stairWest, soffitWest, retZ1,
+    stairWest, topWest, zNorth,
+    stairEast, topEast, zNorth,
+    stairEast, topEast, zSouth,
+    stairWest, topWest, zSouth,
+    stairWest, soffitWest, zNorth,
+    stairEast, soffitEast, zNorth,
+    stairEast, soffitEast, zSouth,
+    stairWest, soffitWest, zSouth,
   ]), 3));
   soffitGeo.setIndex([
     0, 2, 1, 0, 3, 2,
@@ -600,20 +607,63 @@ function addEntrance(scene, solids, materials, doors) {
   soffitMesh.receiveShadow = true;
   scene.add(soffitMesh);
   markStructure(soffitMesh, 'ceiling');
+  // Cheeks stay opaque when the divider fades, so the tread ends stay hidden.
+  const cheekMat = materials.stucco.clone();
+  cheekMat.side = THREE.DoubleSide;
+  const addClosedCheek = (z0, z1) => {
+    const tClip = (CEILING - (platformTop + 0.2)) / rise;
+    const stations = [0, Math.min(0.998, Math.max(0.05, tClip)), 1];
+    const pos = [];
+    for (const t of stations) {
+      const x = xOf(t);
+      const top = Math.min(CEILING, platformTop + 0.2 + rise * t);
+      pos.push(
+        x, yBot(t), z0,
+        x, yBot(t), z1,
+        x, top, z0,
+        x, top, z1,
+      );
+    }
+    const idx = [];
+    const quad = (a, b, c, d) => idx.push(a, b, c, a, c, d);
+    for (let i = 0; i < stations.length - 1; i += 1) {
+      const a = i * 4;
+      const b = a + 4;
+      quad(a, b, b + 1, a + 1);
+      quad(a + 2, a + 3, b + 3, b + 2);
+      quad(a, a + 2, b + 2, b);
+      quad(a + 1, b + 1, b + 3, a + 3);
+    }
+    quad(0, 1, 3, 2);
+    const w = (stations.length - 1) * 4;
+    quad(w, w + 2, w + 3, w + 1);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, cheekMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+  };
+  addClosedCheek(zNorth, retZ0 + cheek);
+  addClosedCheek(zSouth, retZ1 - cheek);
+  const tz0 = retZ0 + cheek - 0.015;
+  const tz1 = retZ1 - cheek + 0.015;
   for (let i = 0; i < retSteps; i += 1) {
     const t1 = (i + 1) / retSteps;
     const x1 = stairEast - (stairEast - stairWest) * (i / retSteps);
     const x0 = stairEast - (stairEast - stairWest) * t1;
-    const top = platformTop + (CEILING - platformTop) * t1;
+    const top = platformTop + rise * t1;
     boxAt(
       scene,
       null,
       (x0 + x1) / 2,
       top - 0.04,
-      (retZ0 + retZ1) / 2,
+      (tz0 + tz1) / 2,
       (x1 - x0) * 0.98,
       0.045,
-      (retZ1 - retZ0) * 0.96,
+      tz1 - tz0,
       materials.woodDark,
       false,
     );
@@ -623,25 +673,25 @@ function addEntrance(scene, solids, materials, doors) {
     null,
     stairWest + 0.02,
     soffitWest,
-    (retZ0 + retZ1) / 2,
-    0.04,
+    (zNorth + zSouth) / 2,
+    0.05,
     CEILING - soffitWest,
-    retZ1 - retZ0,
-    materials.stucco,
+    zSouth - zNorth,
+    cheekMat.clone(),
     false,
-    'wall',
   );
-  const retRailDx = stairWest - stairEast;
-  const retRailDy = (CEILING - 0.15) - (platformTop + 0.9);
+  const railT = 0.8;
+  const railZ = (zNorth + retZ0 + cheek) / 2;
+  const railY0 = platformTop + 0.88;
+  const railY1 = Math.min(CEILING - 0.06, platformTop + rise * railT + 0.88);
+  const railX1 = xOf(railT);
+  const retRailDx = railX1 - stairEast;
+  const retRailDy = railY1 - railY0;
   const retRail = new THREE.Mesh(
     new THREE.BoxGeometry(Math.hypot(retRailDx, retRailDy), 0.04, 0.04),
     materials.woodDark,
   );
-  retRail.position.set(
-    (stairWest + stairEast) / 2,
-    (platformTop + 0.9 + CEILING - 0.15) / 2,
-    retZ0 + 0.05,
-  );
+  retRail.position.set((stairEast + railX1) / 2, (railY0 + railY1) / 2, railZ);
   retRail.rotation.z = Math.atan2(retRailDy, retRailDx);
   scene.add(retRail);
   markNear(retRail, 'item');
