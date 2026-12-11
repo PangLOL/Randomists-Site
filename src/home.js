@@ -564,31 +564,47 @@ function addEntrance(scene, solids, materials, doors) {
   markStructure(roof, 'roof');
 
   // Return flight, above the long toilet, rising west from the platform
-  // to the ground-floor ceiling. The soffit is that room's ceiling.
+  // to the ground-floor ceiling. From the toilet the underside is one
+  // slanted ceiling in the lounge wall colour, not the stepped treads.
   const retZ0 = northZ + 0.06;
   const retZ1 = wallZ - 0.06;
   const retSteps = 8;
   const soffitEast = cupboardCeiling;
   const soffitWest = CEILING - 0.22;
+  const soffitMat = materials.stucco.clone();
+  soffitMat.side = THREE.DoubleSide;
+  const soffitGeo = new THREE.BufferGeometry();
+  const topEast = platformTop - 0.05;
+  const topWest = CEILING - 0.05;
+  soffitGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+    stairWest, topWest, retZ0,
+    stairEast, topEast, retZ0,
+    stairEast, topEast, retZ1,
+    stairWest, topWest, retZ1,
+    stairWest, soffitWest, retZ0,
+    stairEast, soffitEast, retZ0,
+    stairEast, soffitEast, retZ1,
+    stairWest, soffitWest, retZ1,
+  ]), 3));
+  soffitGeo.setIndex([
+    0, 2, 1, 0, 3, 2,
+    4, 5, 6, 4, 6, 7,
+    0, 4, 7, 0, 7, 3,
+    1, 2, 6, 1, 6, 5,
+    0, 1, 5, 0, 5, 4,
+    3, 7, 6, 3, 6, 2,
+  ]);
+  soffitGeo.computeVertexNormals();
+  const soffitMesh = new THREE.Mesh(soffitGeo, soffitMat);
+  soffitMesh.castShadow = true;
+  soffitMesh.receiveShadow = true;
+  scene.add(soffitMesh);
+  markStructure(soffitMesh, 'ceiling');
   for (let i = 0; i < retSteps; i += 1) {
-    const t0 = i / retSteps;
     const t1 = (i + 1) / retSteps;
-    const x1 = stairEast - (stairEast - stairWest) * t0;
+    const x1 = stairEast - (stairEast - stairWest) * (i / retSteps);
     const x0 = stairEast - (stairEast - stairWest) * t1;
     const top = platformTop + (CEILING - platformTop) * t1;
-    const soffit = soffitEast + (soffitWest - soffitEast) * t0;
-    boxAt(
-      scene,
-      null,
-      (x0 + x1) / 2,
-      soffit,
-      (retZ0 + retZ1) / 2,
-      x1 - x0,
-      top - soffit,
-      retZ1 - retZ0,
-      i === retSteps - 1 ? materials.stucco : materials.wood,
-      false,
-    );
     boxAt(
       scene,
       null,
@@ -602,6 +618,19 @@ function addEntrance(scene, solids, materials, doors) {
       false,
     );
   }
+  boxAt(
+    scene,
+    null,
+    stairWest + 0.02,
+    soffitWest,
+    (retZ0 + retZ1) / 2,
+    0.04,
+    CEILING - soffitWest,
+    retZ1 - retZ0,
+    materials.stucco,
+    false,
+    'wall',
+  );
   const retRailDx = stairWest - stairEast;
   const retRailDy = (CEILING - 0.15) - (platformTop + 0.9);
   const retRail = new THREE.Mesh(
