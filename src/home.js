@@ -523,13 +523,15 @@ function addWedge(scene, x0, x1, z0, z1, y0, y1, yTop, material) {
 }
 
 // The entrance corridor is the old side court. The metal gate is the
-// building door on its open south side. The half-flight inside rises
-// east, toward the "To 1/F" corner, and stops at the ground-floor ceiling.
-// The living-room toilet runs under that flight and turns south into a
-// half-height cupboard against the outside wall.
+// building door on its open south side. The stair is a half-turn U:
+// the corridor flight rises east only to a mid platform, and the return
+// flight comes back west above the long toilet. The platform's underside
+// is the half-height ceiling of the east cupboard.
 function addEntrance(scene, solids, materials, doors) {
-  const half = 1.4;
-  const soffitWest = 1.15;
+  const halfRise = (CEILING - FLOOR_Y) / 2;
+  const platformTop = FLOOR_Y + halfRise;
+  const deck = 0.1;
+  const cupboardCeiling = platformTop - deck;
   const [westX] = planToWorld(3800, 3820.8);
   const [stairWest] = planToWorld(3800, 3920);
   const [stairEast] = planToWorld(3800, 4048);
@@ -561,29 +563,100 @@ function addEntrance(scene, solids, materials, doors) {
   scene.add(roof);
   markStructure(roof, 'roof');
 
-  addWedge(
+  // Return flight, above the long toilet, rising west from the platform
+  // to the ground-floor ceiling. The soffit is that room's ceiling.
+  const retZ0 = northZ + 0.06;
+  const retZ1 = wallZ - 0.06;
+  const retSteps = 8;
+  const soffitEast = cupboardCeiling;
+  const soffitWest = CEILING - 0.22;
+  for (let i = 0; i < retSteps; i += 1) {
+    const t0 = i / retSteps;
+    const t1 = (i + 1) / retSteps;
+    const x1 = stairEast - (stairEast - stairWest) * t0;
+    const x0 = stairEast - (stairEast - stairWest) * t1;
+    const top = platformTop + (CEILING - platformTop) * t1;
+    const soffit = soffitEast + (soffitWest - soffitEast) * t0;
+    boxAt(
+      scene,
+      null,
+      (x0 + x1) / 2,
+      soffit,
+      (retZ0 + retZ1) / 2,
+      x1 - x0,
+      top - soffit,
+      retZ1 - retZ0,
+      i === retSteps - 1 ? materials.stucco : materials.wood,
+      false,
+    );
+    boxAt(
+      scene,
+      null,
+      (x0 + x1) / 2,
+      top - 0.04,
+      (retZ0 + retZ1) / 2,
+      (x1 - x0) * 0.98,
+      0.045,
+      (retZ1 - retZ0) * 0.96,
+      materials.woodDark,
+      false,
+    );
+  }
+  const retRailDx = stairWest - stairEast;
+  const retRailDy = (CEILING - 0.15) - (platformTop + 0.9);
+  const retRail = new THREE.Mesh(
+    new THREE.BoxGeometry(Math.hypot(retRailDx, retRailDy), 0.04, 0.04),
+    materials.woodDark,
+  );
+  retRail.position.set(
+    (stairWest + stairEast) / 2,
+    (platformTop + 0.9 + CEILING - 0.15) / 2,
+    retZ0 + 0.05,
+  );
+  retRail.rotation.z = Math.atan2(retRailDy, retRailDx);
+  scene.add(retRail);
+  markNear(retRail, 'item');
+
+  // U-turn platform. South lane is the cupboard ceiling. North lane is
+  // where the return flight starts.
+  const landX = (stairEast + storeEast) / 2;
+  const landW = storeEast - stairEast;
+  const headerX = planToWorld(3828.8, 4105)[0];
+  boxAt(
     scene,
-    stairWest,
-    stairEast,
-    northZ + 0.06,
-    wallZ - 0.06,
-    soffitWest,
-    CEILING,
-    CEILING,
-    materials.ceiling,
+    null,
+    landX,
+    cupboardCeiling,
+    (wallZ + storeSouthZ) / 2,
+    landW,
+    deck,
+    storeSouthZ - wallZ - 0.06,
+    materials.wood,
+    false,
   );
   boxAt(
     scene,
     null,
-    (stairEast + storeEast) / 2,
-    half,
-    (wallZ + storeSouthZ) / 2,
-    storeEast - stairEast,
-    CEILING - half,
-    storeSouthZ - wallZ - 0.08,
-    materials.ceiling,
+    landX,
+    cupboardCeiling,
+    (northZ + wallZ) / 2,
+    landW,
+    deck,
+    wallZ - northZ - 0.06,
+    materials.wood,
     false,
-    'wall',
+  );
+  boxAt(
+    scene,
+    null,
+    headerX,
+    cupboardCeiling,
+    wallZ,
+    0.9,
+    deck,
+    WALL_T + 0.16,
+    materials.wood,
+    false,
   );
 
   const stepZ0 = wallZ + 0.08;
@@ -594,7 +667,7 @@ function addEntrance(scene, solids, materials, doors) {
     const t1 = (i + 1) / steps;
     const x0 = stairWest + ((stairEast - stairWest) * i) / steps;
     const x1 = stairWest + ((stairEast - stairWest) * (i + 1)) / steps;
-    const top = FLOOR_Y + (CEILING - FLOOR_Y) * t1;
+    const top = FLOOR_Y + (platformTop - FLOOR_Y) * t1;
     boxAt(
       scene,
       null,
@@ -604,7 +677,7 @@ function addEntrance(scene, solids, materials, doors) {
       x1 - x0,
       top - FLOOR_Y,
       stepZ1 - stepZ0,
-      i === steps - 1 ? materials.stucco : materials.wood,
+      materials.wood,
       false,
     );
     boxAt(
@@ -629,25 +702,24 @@ function addEntrance(scene, solids, materials, doors) {
     top: CEILING,
   });
   const railDx = stairEast - stairWest;
-  const railDy = (CEILING - 0.35) - 0.95;
+  const railDy = (platformTop + 0.85) - 0.95;
   const rail = new THREE.Mesh(
     new THREE.BoxGeometry(Math.hypot(railDx, railDy), 0.04, 0.04),
     materials.woodDark,
   );
-  rail.position.set((stairWest + stairEast) / 2, (0.95 + CEILING - 0.35) / 2, stepZ1 - 0.04);
+  rail.position.set((stairWest + stairEast) / 2, (0.95 + platformTop + 0.85) / 2, stepZ1 - 0.04);
   rail.rotation.z = Math.atan2(railDy, railDx);
   scene.add(rail);
   markNear(rail, 'item');
 
-  const headerX = planToWorld(3828.8, 4105)[0];
   boxAt(
     scene,
     null,
     headerX,
-    half,
+    platformTop,
     wallZ,
     0.9,
-    CEILING - half,
+    CEILING - platformTop,
     WALL_T,
     materials.bath,
     false,
@@ -756,7 +828,7 @@ function addShell(scene, solids, materials) {
   addFloor(scene, ROOMS.kitchen, CEILING - 0.02, materials.ceiling, 'ceiling');
   addFloor(scene, ROOMS.bedroom, CEILING - 0.02, materials.ceiling, 'ceiling');
   // The toilet ceiling is split in addEntrance: full height at the door,
-  // sloping up under the stair, and full height again past the blocked end.
+  // then the return flight's soffit, then the platform over the east end.
   addFloor(scene, ROOMS.bath, CEILING - 0.02, materials.ceiling, 'ceiling');
   addRoof(scene, materials.roof);
 
