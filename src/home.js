@@ -426,11 +426,27 @@ function addWindow(scene, materials, px, py, w, h, sill, normal) {
   markStructure(group, 'window');
 }
 
-function addDoorLeaf(scene, materials, px, py, width, axis, swing) {
+// Leaf grows in local +X. Swing 0 points that along world +X.
+// The hinge sits 75 mm into the room the door opens toward, so a flat-open
+// leaf (π from closed) clears the 50 mm wall face by about 5 mm.
+const DOOR_CLEAR = 0.075;
+const DOOR_REACH = 0.9;
+const DOOR_HOLD_MS = 5000;
+const DOOR_SPEED = 2.4;
+
+function addDoorLeaf(scene, materials, doors, {
+  name, px, py, width, axis, hinge, inward, closed, open,
+}) {
   const [cx, cz] = planToWorld(px, py);
-  const hinge = width / 2 - 0.02;
+  const along = width / 2 - 0.02;
+  const side = hinge === 'max' ? 1 : -1;
   const group = new THREE.Group();
-  group.position.set(axis === 'x' ? cx - hinge : cx, 0, axis === 'z' ? cz - hinge : cz);
+  group.name = `door-${name}`;
+  group.position.set(
+    (axis === 'x' ? cx + side * along : cx) + inward[0] * DOOR_CLEAR,
+    0,
+    (axis === 'z' ? cz + side * along : cz) + inward[1] * DOOR_CLEAR,
+  );
   const panel = new THREE.Mesh(
     new THREE.BoxGeometry(width - 0.06, 2.02, 0.04),
     materials.door,
@@ -438,7 +454,7 @@ function addDoorLeaf(scene, materials, px, py, width, axis, swing) {
   panel.position.set((width - 0.06) / 2, 1.02, 0);
   panel.castShadow = true;
   group.add(panel);
-  group.rotation.y = swing;
+  group.rotation.y = closed;
   scene.add(group);
   markStructure(group, 'door');
   const header = new THREE.Mesh(
@@ -448,9 +464,43 @@ function addDoorLeaf(scene, materials, px, py, width, axis, swing) {
   header.position.set(cx, (2.08 + CEILING) / 2, cz);
   scene.add(header);
   markStructure(header, 'door');
+  doors.push({
+    name,
+    group,
+    cx,
+    cz,
+    closed,
+    open,
+    current: closed,
+    target: closed,
+    closeAt: 0,
+  });
+}
+
+export function updateDoors(doors, dt, x, z, now) {
+  if (!doors) return;
+  for (const door of doors) {
+    const near = Math.hypot(x - door.cx, z - door.cz) < DOOR_REACH;
+    if (near) {
+      door.target = door.open;
+      door.closeAt = 0;
+    } else if (door.target !== door.closed && door.closeAt === 0) {
+      door.closeAt = now + DOOR_HOLD_MS;
+    }
+    if (!near && door.closeAt && now >= door.closeAt) {
+      door.target = door.closed;
+      door.closeAt = 0;
+    }
+    const diff = door.target - door.current;
+    if (Math.abs(diff) > 1e-4) {
+      door.current += Math.sign(diff) * Math.min(Math.abs(diff), DOOR_SPEED * dt);
+      door.group.rotation.y = door.current;
+    }
+  }
 }
 
 function addShell(scene, solids, materials) {
+  const doors = [];
   addFloor(scene, ROOMS.living, FLOOR_Y, materials.floorLiving);
   addFloor(scene, ROOMS.kitchen, FLOOR_Y, materials.floorKitchen);
   addFloor(scene, ROOMS.bedroom, FLOOR_Y, materials.floorBed);
@@ -520,15 +570,69 @@ function addShell(scene, solids, materials) {
   addDrape(scene, 25.88, bedWinZ + 0.42, 0.38, 1.15, 2.45, Math.PI / 2, materials.drape);
   addDrape(scene, 25.9, bedWinZ + 0.55, 0.22, 1.05, 2.42, Math.PI / 2, materials.drapeLight);
 
-  // Swing 0 lies along world +X. On an east–west opening (axis x) that is
-  // closed, so ±π/2 is flat open. On a north–south opening (axis z) swing 0
-  // is already clear of the doorway.
-  const OPEN = Math.PI / 2;
-  addDoorLeaf(scene, materials, 3781.7, 3820.8, 0.78, 'z', 0);
-  addDoorLeaf(scene, materials, 3926.6, 3879.6, 0.84, 'x', OPEN);
-  addDoorLeaf(scene, materials, 3971.6, 4085.2, 0.8, 'z', 0);
-  addDoorLeaf(scene, materials, 4020.4, 4042.2, 0.9, 'x', -OPEN);
-  addDoorLeaf(scene, materials, 3927.2, 4204.9, 0.84, 'x', OPEN);
+  // Closed leaves span the opening. Open is π further, flat along the wall
+  // on the inward side, not the old 90° stop.
+  // Court door, north jamb, opens east into the south court.
+  addDoorLeaf(scene, materials, doors, {
+    name: 'court',
+    px: 3781.7,
+    py: 3820.8,
+    width: 0.78,
+    axis: 'z',
+    hinge: 'min',
+    inward: [1, 0],
+    closed: -Math.PI / 2,
+    open: Math.PI / 2,
+  });
+  // Living-room toilet door. West jamb. Opens south, into the toilet.
+  addDoorLeaf(scene, materials, doors, {
+    name: 'toilet',
+    px: 3926.6,
+    py: 3879.6,
+    width: 0.84,
+    axis: 'x',
+    hinge: 'min',
+    inward: [0, 1],
+    closed: 0,
+    open: -Math.PI,
+  });
+  // Bedroom passage. South jamb (was the north jamb). Opens east, into the bedroom.
+  addDoorLeaf(scene, materials, doors, {
+    name: 'bedroom',
+    px: 3971.6,
+    py: 4085.2,
+    width: 0.8,
+    axis: 'z',
+    hinge: 'max',
+    inward: [1, 0],
+    closed: Math.PI / 2,
+    open: -Math.PI / 2,
+  });
+  // Kitchen. East jamb (was the west jamb). Opens north, into the kitchen.
+  addDoorLeaf(scene, materials, doors, {
+    name: 'kitchen',
+    px: 4020.4,
+    py: 4042.2,
+    width: 0.9,
+    axis: 'x',
+    hinge: 'max',
+    inward: [0, -1],
+    closed: Math.PI,
+    open: 0,
+  });
+  // Bedroom toilet (bath). West jamb. Opens south, into the bath.
+  addDoorLeaf(scene, materials, doors, {
+    name: 'bath',
+    px: 3927.2,
+    py: 4204.9,
+    width: 0.84,
+    axis: 'x',
+    hinge: 'min',
+    inward: [0, 1],
+    closed: 0,
+    open: -Math.PI,
+  });
+  return doors;
 }
 
 function addPole(scene, solids, materials) {
@@ -1233,7 +1337,7 @@ function addTree(scene, solids, x, z, materials) {
 export function buildHome(scene, solids) {
   const markFrom = solids.length;
   const materials = makeMaterials();
-  addShell(scene, solids, materials);
+  const doors = addShell(scene, solids, materials);
   const pole = addPole(scene, solids, materials);
   const living = addLiving(scene, solids, materials);
   addKitchen(scene, solids, materials);
@@ -1245,6 +1349,7 @@ export function buildHome(scene, solids) {
 
   return {
     cameraCap: CAMERA_CAP,
+    doors,
     items: [
       {
         id: 'sofa',

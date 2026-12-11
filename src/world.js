@@ -581,6 +581,7 @@ export function createWorld(scene, anisotropy = 8) {
     trackLength: scene.userData.trackLength,
     buildingCount: scene.userData.buildingCount,
     updatePartKit: rooms.updatePartKit,
+    doors: home.doors,
     cameraBlocked(x, y, z, options) {
       const ceilings = options?.ceilings !== false;
       const home = options?.home !== false;
