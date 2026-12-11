@@ -712,8 +712,10 @@ function addEntrance(scene, solids, materials, doors) {
   scene.add(rail);
   markNear(rail, 'item');
 
-  // Divider between the flights. Its top follows the upper flight from
-  // the platform up to the ceiling, instead of a flat slab across the turn.
+  // Divider between the flights. Its south face sits on the same plane as
+  // the house wall and uses that wall's entrance colour. The top follows
+  // the upper flight. Winding faces the entrance; a culled face let the
+  // toilet sink and mirror show through.
   const rakeGeo = new THREE.BufferGeometry();
   const rakeZ0 = wallZ - WALL_T / 2;
   const rakeZ1 = wallZ + WALL_T / 2;
@@ -728,15 +730,17 @@ function addEntrance(scene, solids, materials, doors) {
     stairWest, 0, rakeZ1,
   ]), 3));
   rakeGeo.setIndex([
-    0, 1, 2, 0, 2, 3,
-    4, 6, 5, 4, 7, 6,
-    0, 4, 5, 0, 5, 1,
-    3, 2, 6, 3, 6, 7,
-    0, 3, 7, 0, 7, 4,
-    1, 5, 6, 1, 6, 2,
+    0, 2, 1, 0, 3, 2,
+    4, 5, 6, 4, 6, 7,
+    0, 5, 4, 0, 1, 5,
+    3, 6, 2, 3, 7, 6,
+    0, 7, 3, 0, 4, 7,
+    1, 6, 5, 1, 2, 6,
   ]);
   rakeGeo.computeVertexNormals();
-  const rake = new THREE.Mesh(rakeGeo, materials.bath);
+  const stairWall = materials.stucco.clone();
+  stairWall.side = THREE.DoubleSide;
+  const rake = new THREE.Mesh(rakeGeo, stairWall);
   rake.castShadow = true;
   rake.receiveShadow = true;
   scene.add(rake);
@@ -762,7 +766,7 @@ function addEntrance(scene, solids, materials, doors) {
       x1 - x0,
       platformTop,
       WALL_T,
-      materials.bath,
+      stairWall,
       true,
       'wall',
     );
