@@ -427,7 +427,7 @@ function addWindow(scene, materials, px, py, w, h, sill, normal) {
 }
 
 // Leaf grows in local +X. Swing 0 points that along world +X.
-// Open is π/2 from closed, into the room, perpendicular to the doorway.
+// Open is π/2 from closed, perpendicular to the doorway.
 const DOOR_REACH = 0.9;
 const DOOR_HOLD_MS = 5000;
 const DOOR_SPEED = 2.4;
@@ -568,17 +568,18 @@ function addShell(scene, solids, materials) {
   addDrape(scene, 25.88, bedWinZ + 0.42, 0.38, 1.15, 2.45, Math.PI / 2, materials.drape);
   addDrape(scene, 25.9, bedWinZ + 0.55, 0.22, 1.05, 2.42, Math.PI / 2, materials.drapeLight);
 
-  // Closed leaves span the opening. Open is π/2 further, into the room,
-  // and stops there. A full turn would lay the leaf along the hinge wall.
-  // Court door, north jamb, opens east into the south court.
+  // Closed leaves span the opening. Open is π/2 from closed and stops
+  // perpendicular to the doorway. A full turn would lay the leaf along
+  // the hinge wall.
+  // Court / main entrance. South jamb. Opens east, out into the south court.
   addDoorLeaf(scene, materials, doors, {
     name: 'court',
     px: 3781.7,
     py: 3820.8,
     width: 0.78,
     axis: 'z',
-    hinge: 'min',
-    closed: -Math.PI / 2,
+    hinge: 'max',
+    closed: Math.PI / 2,
     open: 0,
   });
   // Living-room toilet door. West jamb. Opens south, into the toilet.
