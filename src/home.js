@@ -712,19 +712,63 @@ function addEntrance(scene, solids, materials, doors) {
   scene.add(rail);
   markNear(rail, 'item');
 
-  boxAt(
-    scene,
-    null,
-    headerX,
-    platformTop,
-    wallZ,
-    0.9,
-    CEILING - platformTop,
-    WALL_T,
-    materials.bath,
-    false,
-    'wall',
-  );
+  // Divider between the flights. Its top follows the upper flight from
+  // the platform up to the ceiling, instead of a flat slab across the turn.
+  const rakeGeo = new THREE.BufferGeometry();
+  const rakeZ0 = wallZ - WALL_T / 2;
+  const rakeZ1 = wallZ + WALL_T / 2;
+  rakeGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+    stairWest, CEILING, rakeZ0,
+    stairEast, platformTop, rakeZ0,
+    stairEast, platformTop, rakeZ1,
+    stairWest, CEILING, rakeZ1,
+    stairWest, 0, rakeZ0,
+    stairEast, 0, rakeZ0,
+    stairEast, 0, rakeZ1,
+    stairWest, 0, rakeZ1,
+  ]), 3));
+  rakeGeo.setIndex([
+    0, 1, 2, 0, 2, 3,
+    4, 6, 5, 4, 7, 6,
+    0, 4, 5, 0, 5, 1,
+    3, 2, 6, 3, 6, 7,
+    0, 3, 7, 0, 7, 4,
+    1, 5, 6, 1, 6, 2,
+  ]);
+  rakeGeo.computeVertexNormals();
+  const rake = new THREE.Mesh(rakeGeo, materials.bath);
+  rake.castShadow = true;
+  rake.receiveShadow = true;
+  scene.add(rake);
+  markStructure(rake, 'wall');
+  solids.push({
+    minX: stairWest,
+    maxX: stairEast,
+    minZ: rakeZ0,
+    maxZ: rakeZ1,
+    tall: true,
+    top: CEILING,
+  });
+  const openWest = headerX - 0.45;
+  const openEast = headerX + 0.45;
+  const lowWall = (x0, x1) => {
+    if (x1 - x0 < 0.04) return;
+    boxAt(
+      scene,
+      solids,
+      (x0 + x1) / 2,
+      0,
+      wallZ,
+      x1 - x0,
+      platformTop,
+      WALL_T,
+      materials.bath,
+      true,
+      'wall',
+    );
+  };
+  lowWall(stairEast, openWest);
+  lowWall(openEast, storeEast);
 
   const storeX0 = stairEast;
   const wallX0 = storeX0;
@@ -845,9 +889,11 @@ function addShell(scene, solids, materials) {
   // Bath's south wall and the step back to the narrow toilet.
   addWall(scene, solids, 3742.2, 4373.8, 3742.2, 4165.3, [3850, 4250], materials.bath, materials.brick, none, true);
   addWall(scene, solids, 3742.2, 4165.3, 3828.8, 4165.6, [3850, 4250], materials.bath, materials.brick, none, true);
-  // Corridor / toilet wall. The east opening is the way into the cupboard.
+  // Corridor / toilet wall. Full height only beside the entrance door.
+  // The stair run and the landing are rebuilt in addEntrance: a raked
+  // divider under the upper flight, and an open platform for the turn.
   addWall(scene, solids, 3828.8, 4165.6, 3828.8, 3820.8, [3880, 4000], materials.bath, materials.stucco, [
-    { px: 3828.8, py: 4105, width: 0.9 },
+    { px: 3828.8, py: 4042.8, width: 2.46 },
   ], true);
   // Side door from the living room into the south court.
   addWall(scene, solids, 3828.8, 3820.8, 3733.6, 3820.8, [3780, 3600], materials.living, materials.stucco, [
