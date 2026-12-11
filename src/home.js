@@ -572,8 +572,10 @@ function addEntrance(scene, solids, materials, doors) {
   const retSteps = 8;
   const soffitEast = cupboardCeiling;
   const soffitWest = CEILING - 0.22;
-  const soffitMat = materials.stucco.clone();
-  soffitMat.side = THREE.DoubleSide;
+  // Fresh lounge-wall material, not a clone of the patched wall stucco
+  // and not registered with the ceiling fade. The house ceiling sheets
+  // still dissolve; this slope is the toilet's finished ceiling.
+  const soffitMat = mat('#efe6d6', { roughness: 0.86, side: THREE.DoubleSide });
   const cheek = 0.09;
   const zNorth = retZ0 - 0.012;
   const zSouth = retZ1 + 0.012;
@@ -605,11 +607,10 @@ function addEntrance(scene, solids, materials, doors) {
   const soffitMesh = new THREE.Mesh(soffitGeo, soffitMat);
   soffitMesh.castShadow = true;
   soffitMesh.receiveShadow = true;
+  soffitMesh.name = 'stair-soffit';
   scene.add(soffitMesh);
-  markStructure(soffitMesh, 'ceiling');
   // Cheeks stay opaque when the divider fades, so the tread ends stay hidden.
-  const cheekMat = materials.stucco.clone();
-  cheekMat.side = THREE.DoubleSide;
+  const cheekMat = mat('#efe6d6', { roughness: 0.86, side: THREE.DoubleSide });
   const addClosedCheek = (z0, z1) => {
     const tClip = (CEILING - (platformTop + 0.2)) / rise;
     const stations = [0, Math.min(0.998, Math.max(0.05, tClip)), 1];
