@@ -91,7 +91,7 @@ export function placeName(x, z) {
   if (room === 'bath') return 'Bathroom';
   if (room === 'bedroom') return 'Bedroom';
   if (room === 'garden') return 'Garden';
-  if (room === 'alcove') return 'Side court';
+  if (room === 'alcove') return 'Entrance';
   if (Math.hypot(x, z) < PLAZA_RADIUS) return 'Garage & Home';
   const zone = zoneAt(x, z);
   if (zone === 'city') return 'Street Racer';

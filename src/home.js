@@ -78,6 +78,7 @@ function makeMaterials() {
     drape: mat('#2a2a2a', { roughness: 0.92, side: THREE.DoubleSide }),
     drapeLight: mat('#e4e0d8', { roughness: 0.9, side: THREE.DoubleSide }),
     door: mat('#2a2a2a', { roughness: 0.5 }),
+    gate: mat('#9aa1a6', { roughness: 0.32, metalness: 0.86 }),
     screen: null,
   };
 }
@@ -426,11 +427,25 @@ function addWindow(scene, materials, px, py, w, h, sill, normal) {
   markStructure(group, 'window');
 }
 
-function addDoorLeaf(scene, materials, px, py, width, axis, swing) {
+// Leaf grows in local +X. Swing 0 points that along world +X.
+// Open is π/2 from closed, perpendicular to the doorway.
+const DOOR_REACH = 0.9;
+const DOOR_HOLD_MS = 5000;
+const DOOR_SPEED = 2.4;
+
+function addDoorLeaf(scene, materials, doors, {
+  name, px, py, width, axis, hinge, closed, open,
+}) {
   const [cx, cz] = planToWorld(px, py);
-  const hinge = width / 2 - 0.02;
+  const along = width / 2 - 0.02;
+  const side = hinge === 'max' ? 1 : -1;
   const group = new THREE.Group();
-  group.position.set(axis === 'x' ? cx - hinge : cx, 0, axis === 'z' ? cz - hinge : cz);
+  group.name = `door-${name}`;
+  group.position.set(
+    axis === 'x' ? cx + side * along : cx,
+    0,
+    axis === 'z' ? cz + side * along : cz,
+  );
   const panel = new THREE.Mesh(
     new THREE.BoxGeometry(width - 0.06, 2.02, 0.04),
     materials.door,
@@ -438,7 +453,7 @@ function addDoorLeaf(scene, materials, px, py, width, axis, swing) {
   panel.position.set((width - 0.06) / 2, 1.02, 0);
   panel.castShadow = true;
   group.add(panel);
-  group.rotation.y = swing;
+  group.rotation.y = closed;
   scene.add(group);
   markStructure(group, 'door');
   const header = new THREE.Mesh(
@@ -448,9 +463,522 @@ function addDoorLeaf(scene, materials, px, py, width, axis, swing) {
   header.position.set(cx, (2.08 + CEILING) / 2, cz);
   scene.add(header);
   markStructure(header, 'door');
+  doors.push({
+    name,
+    group,
+    cx,
+    cz,
+    closed,
+    open,
+    current: closed,
+    target: closed,
+    closeAt: 0,
+  });
+}
+
+export function updateDoors(doors, dt, x, z, now) {
+  if (!doors) return;
+  for (const door of doors) {
+    const near = Math.hypot(x - door.cx, z - door.cz) < DOOR_REACH;
+    if (near) {
+      door.target = door.open;
+      door.closeAt = 0;
+    } else if (door.target !== door.closed && door.closeAt === 0) {
+      door.closeAt = now + DOOR_HOLD_MS;
+    }
+    if (!near && door.closeAt && now >= door.closeAt) {
+      door.target = door.closed;
+      door.closeAt = 0;
+    }
+    const diff = door.target - door.current;
+    if (Math.abs(diff) > 1e-4) {
+      door.current += Math.sign(diff) * Math.min(Math.abs(diff), DOOR_SPEED * dt);
+      door.group.rotation.y = door.current;
+    }
+  }
+}
+
+function addWedge(scene, x0, x1, z0, z1, y0, y1, yTop, material) {
+  const geo = new THREE.BufferGeometry();
+  const position = new Float32Array([
+    x0, yTop, z0, x1, yTop, z0, x1, yTop, z1, x0, yTop, z1,
+    x0, y0, z0, x1, y1, z0, x1, y1, z1, x0, y0, z1,
+  ]);
+  geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geo.setIndex([
+    0, 2, 1, 0, 3, 2,
+    4, 5, 6, 4, 6, 7,
+    0, 4, 7, 0, 7, 3,
+    1, 2, 6, 1, 6, 5,
+    0, 1, 5, 0, 5, 4,
+    3, 7, 6, 3, 6, 2,
+  ]);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  markStructure(mesh, 'ceiling');
+  return mesh;
+}
+
+// The entrance corridor is the old side court. The metal gate is the
+// building door on its open south side. The stair is a half-turn U:
+// the corridor flight rises east only to a mid platform, and the return
+// flight comes back west above the long toilet. The platform's underside
+// is the half-height ceiling of the east cupboard.
+function addEntrance(scene, solids, materials, doors) {
+  const halfRise = (CEILING - FLOOR_Y) / 2;
+  const platformTop = FLOOR_Y + halfRise;
+  const deck = 0.1;
+  const cupboardCeiling = platformTop - deck;
+  const [westX] = planToWorld(3800, 3820.8);
+  const [stairWest] = planToWorld(3800, 3920);
+  const [stairEast] = planToWorld(3800, 4048);
+  const [storeEast] = planToWorld(3800, 4165.6);
+  const wallZ = planToWorld(3828.8, 4000)[1];
+  const northZ = planToWorld(3926.6, 4000)[1];
+  const southZ = planToWorld(3736, 3980)[1];
+  const storeSouthZ = planToWorld(3742.2, 4100)[1];
+
+  addFloor(scene, [
+    planToWorld(3828.8, 3820.8),
+    planToWorld(3926.6, 3820.8),
+    planToWorld(3926.6, 3920),
+    planToWorld(3828.8, 3920),
+  ], CEILING - 0.02, materials.ceiling, 'ceiling');
+  addFloor(scene, ALCOVE, CEILING - 0.02, materials.ceiling, 'ceiling');
+  addFloor(scene, [
+    planToWorld(3828.8, 4048),
+    planToWorld(3926.6, 4048),
+    planToWorld(3926.6, 4165.6),
+    planToWorld(3828.8, 4165.6),
+  ], CEILING - 0.02, materials.ceiling, 'ceiling');
+
+  const roof = new THREE.Mesh(
+    new THREE.BoxGeometry(storeEast - westX + 0.16, 0.14, southZ - wallZ + 0.1),
+    materials.roof,
+  );
+  roof.position.set((westX + storeEast) / 2, CEILING + 0.07, (wallZ + southZ) / 2);
+  scene.add(roof);
+  markStructure(roof, 'roof');
+
+  // Return flight, above the long toilet, rising west from the platform
+  // to the ground-floor ceiling. From the toilet the underside is one
+  // slanted ceiling in the lounge wall colour. Closed cheeks on both
+  // long edges cover the tread ends, which otherwise show past the slope.
+  const retZ0 = northZ + 0.06;
+  const retZ1 = wallZ - 0.06;
+  const retSteps = 8;
+  const soffitEast = cupboardCeiling;
+  const soffitWest = CEILING - 0.22;
+  // Fresh lounge-wall material, not a clone of the patched wall stucco
+  // and not registered with the ceiling fade. The house ceiling sheets
+  // still dissolve; this slope is the toilet's finished ceiling.
+  const soffitMat = mat('#efe6d6', { roughness: 0.86, side: THREE.DoubleSide });
+  const cheek = 0.09;
+  const zNorth = retZ0 - 0.012;
+  const zSouth = retZ1 + 0.012;
+  const rise = CEILING - platformTop;
+  const xOf = (t) => stairEast + (stairWest - stairEast) * t;
+  // One shell. The old cheeks sat on the same planes as the soffit, so the
+  // join z-fought into a sawtooth lip and a jagged side seam. Each face
+  // owns its vertices, and the bottom is a single straight slope.
+  const lipZ0 = northZ + 0.012;
+  const lipZ1 = wallZ - 0.012;
+  const yEast = soffitEast - 0.016;
+  const yWest = soffitWest;
+  const xEast = stairEast;
+  const deckEast = storeEast - 0.04;
+  const positions = [];
+  const indices = [];
+  const quad = (a, b, c, d) => {
+    const base = positions.length / 3;
+    for (const p of [a, b, c, d]) positions.push(p[0], p[1], p[2]);
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  quad(
+    [stairWest, yWest, lipZ0],
+    [xEast, yEast, lipZ0],
+    [xEast, yEast, lipZ1],
+    [stairWest, yWest, lipZ1],
+  );
+  const yAtX = (x) => yEast + (yWest - yEast) * ((xEast - x) / (xEast - stairWest));
+  const ySide = (t) => Math.min(CEILING - 0.002, platformTop + 0.22 + rise * t);
+  const tClip = (CEILING - 0.002 - (platformTop + 0.22)) / rise;
+  const stations = [0, Math.min(0.99, Math.max(0.08, tClip)), 1];
+  for (const z of [lipZ0, lipZ1]) {
+    for (let i = 0; i < stations.length - 1; i += 1) {
+      const t0 = stations[i];
+      const t1 = stations[i + 1];
+      quad(
+        [xOf(t0), yAtX(xOf(t0)), z],
+        [xOf(t1), yAtX(xOf(t1)), z],
+        [xOf(t1), ySide(t1), z],
+        [xOf(t0), ySide(t0), z],
+      );
+    }
+  }
+  // Stucco cap in front of the platform's west face, so the deck end
+  // does not read as stair wood from the toilet. The corridor flight
+  // stays south of this lip.
+  quad(
+    [stairEast - 0.008, yAtX(stairEast), lipZ0],
+    [stairEast - 0.008, yAtX(stairEast), lipZ1],
+    [stairEast - 0.008, platformTop + 0.01, lipZ1],
+    [stairEast - 0.008, platformTop + 0.01, lipZ0],
+  );
+  quad(
+    [stairWest + 0.012, yWest, lipZ0],
+    [stairWest + 0.012, CEILING, lipZ0],
+    [stairWest + 0.012, CEILING, lipZ1],
+    [stairWest + 0.012, yWest, lipZ1],
+  );
+  // Flat stucco under the north landing, below the wood deck, so the
+  // toilet sees the slope run into a stucco ceiling instead of a wood block.
+  const yDeck = yEast;
+  quad(
+    [stairEast, yDeck, lipZ0],
+    [deckEast, yDeck, lipZ0],
+    [deckEast, yDeck, lipZ1],
+    [stairEast, yDeck, lipZ1],
+  );
+  quad(
+    [stairEast, yDeck, lipZ0],
+    [stairEast, platformTop, lipZ0],
+    [deckEast, platformTop, lipZ0],
+    [deckEast, yDeck, lipZ0],
+  );
+  quad(
+    [stairEast, yDeck, lipZ1],
+    [deckEast, yDeck, lipZ1],
+    [deckEast, platformTop, lipZ1],
+    [stairEast, platformTop, lipZ1],
+  );
+  // South landing, seen from the toilet beside the slope's low end.
+  // The corridor flight is west of stairEast and stays visible from the entrance.
+  const joinEast = deckEast;
+  const southFace = wallZ + 0.015;
+  const southFar = storeSouthZ - 0.08;
+  quad(
+    [stairEast, yDeck, southFace],
+    [joinEast, yDeck, southFace],
+    [joinEast, yDeck, southFar],
+    [stairEast, yDeck, southFar],
+  );
+  quad(
+    [stairEast, yDeck, southFace],
+    [stairEast, platformTop + 0.01, southFace],
+    [joinEast, platformTop + 0.01, southFace],
+    [joinEast, yDeck, southFace],
+  );
+  quad(
+    [stairEast, platformTop + 0.008, lipZ0],
+    [deckEast, platformTop + 0.008, lipZ0],
+    [deckEast, platformTop + 0.008, lipZ1],
+    [stairEast, platformTop + 0.008, lipZ1],
+  );
+  quad(
+    [stairEast, platformTop + 0.008, southFace],
+    [deckEast, platformTop + 0.008, southFace],
+    [deckEast, platformTop + 0.008, southFar],
+    [stairEast, platformTop + 0.008, southFar],
+  );
+  const soffitGeo = new THREE.BufferGeometry();
+  soffitGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
+  soffitGeo.setIndex(indices);
+  soffitGeo.computeVertexNormals();
+  const soffitMesh = new THREE.Mesh(soffitGeo, soffitMat);
+  soffitMesh.castShadow = true;
+  soffitMesh.receiveShadow = true;
+  soffitMesh.name = 'stair-soffit';
+  scene.add(soffitMesh);
+  const tz0 = retZ0 + cheek - 0.015;
+  const tz1 = retZ1 - cheek + 0.015;
+  for (let i = 0; i < retSteps; i += 1) {
+    const t1 = (i + 1) / retSteps;
+    const x1 = stairEast - (stairEast - stairWest) * (i / retSteps);
+    const x0 = stairEast - (stairEast - stairWest) * t1;
+    const top = platformTop + rise * t1;
+    boxAt(
+      scene,
+      null,
+      (x0 + x1) / 2,
+      top - 0.04,
+      (tz0 + tz1) / 2,
+      (x1 - x0) * 0.98,
+      0.045,
+      tz1 - tz0,
+      materials.woodDark,
+      false,
+    );
+  }
+  const railT = 0.8;
+  const railZ = (zNorth + retZ0 + cheek) / 2;
+  const railY0 = platformTop + 0.88;
+  const railY1 = Math.min(CEILING - 0.06, platformTop + rise * railT + 0.88);
+  const railX1 = xOf(railT);
+  const retRailDx = railX1 - stairEast;
+  const retRailDy = railY1 - railY0;
+  const retRail = new THREE.Mesh(
+    new THREE.BoxGeometry(Math.hypot(retRailDx, retRailDy), 0.04, 0.04),
+    materials.woodDark,
+  );
+  retRail.position.set((stairEast + railX1) / 2, (railY0 + railY1) / 2, railZ);
+  retRail.rotation.z = Math.atan2(retRailDy, retRailDx);
+  scene.add(retRail);
+  markNear(retRail, 'item');
+
+  // U-turn platform. South lane is the cupboard ceiling. North lane is
+  // where the return flight starts.
+  const landX = (stairEast + storeEast) / 2;
+  const landW = storeEast - stairEast;
+  const headerX = planToWorld(3828.8, 4105)[0];
+  boxAt(
+    scene,
+    null,
+    landX,
+    cupboardCeiling,
+    (wallZ + storeSouthZ) / 2,
+    landW,
+    deck,
+    storeSouthZ - wallZ - 0.06,
+    materials.wood,
+    false,
+  );
+  boxAt(
+    scene,
+    null,
+    landX,
+    cupboardCeiling,
+    (northZ + wallZ) / 2,
+    landW,
+    deck,
+    wallZ - northZ - 0.06,
+    materials.wood,
+    false,
+  );
+  boxAt(
+    scene,
+    null,
+    headerX,
+    cupboardCeiling,
+    wallZ,
+    0.9,
+    deck,
+    WALL_T + 0.16,
+    materials.wood,
+    false,
+  );
+
+  const stepZ0 = wallZ + 0.08;
+  // Stay north of the open main-door leaf, which lies along z ≈ 2.82.
+  const stepZ1 = southZ - 0.22;
+  const steps = 8;
+  for (let i = 0; i < steps; i += 1) {
+    const t1 = (i + 1) / steps;
+    const x0 = stairWest + ((stairEast - stairWest) * i) / steps;
+    const x1 = stairWest + ((stairEast - stairWest) * (i + 1)) / steps;
+    const top = FLOOR_Y + (platformTop - FLOOR_Y) * t1;
+    boxAt(
+      scene,
+      null,
+      (x0 + x1) / 2,
+      FLOOR_Y,
+      (stepZ0 + stepZ1) / 2,
+      x1 - x0,
+      top - FLOOR_Y,
+      stepZ1 - stepZ0,
+      materials.wood,
+      false,
+    );
+    boxAt(
+      scene,
+      null,
+      (x0 + x1) / 2,
+      top - 0.04,
+      (stepZ0 + stepZ1) / 2,
+      (x1 - x0) * 0.98,
+      0.045,
+      (stepZ1 - stepZ0) * 0.96,
+      materials.woodDark,
+      false,
+    );
+  }
+  solids.push({
+    minX: stairWest,
+    maxX: stairEast,
+    minZ: stepZ0,
+    maxZ: stepZ1,
+    tall: true,
+    top: CEILING,
+  });
+  const railDx = stairEast - stairWest;
+  const railDy = (platformTop + 0.85) - 0.95;
+  const rail = new THREE.Mesh(
+    new THREE.BoxGeometry(Math.hypot(railDx, railDy), 0.04, 0.04),
+    materials.woodDark,
+  );
+  rail.position.set((stairWest + stairEast) / 2, (0.95 + platformTop + 0.85) / 2, stepZ1 - 0.04);
+  rail.rotation.z = Math.atan2(railDy, railDx);
+  scene.add(rail);
+  markNear(rail, 'item');
+
+  // Divider between the flights. Its south face sits on the same plane as
+  // the house wall and uses that wall's entrance colour. The top follows
+  // the upper flight. Winding faces the entrance; a culled face let the
+  // toilet sink and mirror show through.
+  const rakeGeo = new THREE.BufferGeometry();
+  const rakeZ0 = wallZ - WALL_T / 2;
+  const rakeZ1 = wallZ + WALL_T / 2;
+  rakeGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+    stairWest, CEILING, rakeZ0,
+    stairEast, platformTop, rakeZ0,
+    stairEast, platformTop, rakeZ1,
+    stairWest, CEILING, rakeZ1,
+    stairWest, 0, rakeZ0,
+    stairEast, 0, rakeZ0,
+    stairEast, 0, rakeZ1,
+    stairWest, 0, rakeZ1,
+  ]), 3));
+  rakeGeo.setIndex([
+    0, 2, 1, 0, 3, 2,
+    4, 5, 6, 4, 6, 7,
+    0, 5, 4, 0, 1, 5,
+    3, 6, 2, 3, 7, 6,
+    0, 7, 3, 0, 4, 7,
+    1, 6, 5, 1, 2, 6,
+  ]);
+  rakeGeo.computeVertexNormals();
+  const stairWall = materials.stucco.clone();
+  stairWall.side = THREE.DoubleSide;
+  const rake = new THREE.Mesh(rakeGeo, stairWall);
+  rake.castShadow = true;
+  rake.receiveShadow = true;
+  scene.add(rake);
+  markStructure(rake, 'wall');
+  solids.push({
+    minX: stairWest,
+    maxX: stairEast,
+    minZ: rakeZ0,
+    maxZ: rakeZ1,
+    tall: true,
+    top: CEILING,
+  });
+  const openWest = headerX - 0.45;
+  const openEast = headerX + 0.45;
+  const lowWall = (x0, x1) => {
+    if (x1 - x0 < 0.04) return;
+    boxAt(
+      scene,
+      solids,
+      (x0 + x1) / 2,
+      0,
+      wallZ,
+      x1 - x0,
+      platformTop,
+      WALL_T,
+      stairWall,
+      true,
+      'wall',
+    );
+  };
+  lowWall(stairEast, openWest);
+  lowWall(openEast, storeEast);
+
+  const storeX0 = stairEast;
+  const wallX0 = storeX0;
+  const wallX1 = storeEast;
+  const ventX = (wallX0 + wallX1) / 2;
+  const ventW = 0.52;
+  const ventSill = 0.92;
+  const ventH = 0.28;
+  const thick = WALL_T;
+  const span = (x0, x1, y, h) => {
+    if (x1 - x0 < 0.02 || h < 0.02) return;
+    boxAt(scene, null, (x0 + x1) / 2, y, storeSouthZ, x1 - x0, h, thick, materials.brick, false, 'wall');
+  };
+  span(wallX0, wallX1, 0, ventSill);
+  span(wallX0, wallX1, ventSill + ventH, CEILING - (ventSill + ventH));
+  span(wallX0, ventX - ventW / 2, ventSill, ventH);
+  span(ventX + ventW / 2, wallX1, ventSill, ventH);
+  for (let i = 0; i < 3; i += 1) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(ventW - 0.04, 0.025, 0.02), materials.gate);
+    bar.position.set(ventX, ventSill + 0.06 + i * 0.09, storeSouthZ);
+    scene.add(bar);
+    markStructure(bar, 'wall-item');
+  }
+  solids.push({
+    minX: wallX0,
+    maxX: wallX1,
+    minZ: storeSouthZ - thick / 2,
+    maxZ: storeSouthZ + thick / 2,
+    tall: true,
+    top: CEILING,
+  });
+  boxAt(
+    scene,
+    null,
+    ventX,
+    0.72,
+    (wallZ + storeSouthZ) / 2,
+    0.7,
+    0.03,
+    (storeSouthZ - wallZ) * 0.7,
+    materials.wood,
+    false,
+  );
+
+  const [cornerX, cornerZ] = planToWorld(3733.6, 3820.8);
+  const hingeX = cornerX + 0.09;
+  const hingeZ = cornerZ + 0.11;
+  const gateW = 0.88;
+  const group = new THREE.Group();
+  group.name = 'door-gate';
+  group.position.set(hingeX, 0, hingeZ);
+  const iron = materials.gate;
+  const leafW = gateW - 0.06;
+  const stile = (x) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.035, 2.02, 0.03), iron);
+    mesh.position.set(x, 1.02, 0);
+    mesh.castShadow = true;
+    return mesh;
+  };
+  const railBar = (y) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(leafW, 0.035, 0.03), iron);
+    mesh.position.set(leafW / 2, y, 0);
+    mesh.castShadow = true;
+    return mesh;
+  };
+  group.add(stile(0.02), stile(leafW - 0.02), railBar(0.12), railBar(1.02), railBar(1.96));
+  const bars = 6;
+  for (let i = 1; i < bars; i += 1) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.016, 1.84, 0.02), iron);
+    mesh.position.set((leafW * i) / bars, 1.04, 0);
+    mesh.castShadow = true;
+    group.add(mesh);
+  }
+  const brace = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(leafW, 1.7), 0.02, 0.015), iron);
+  brace.position.set(leafW / 2, 1.02, 0);
+  brace.rotation.z = Math.atan2(1.7, leafW);
+  group.add(brace);
+  scene.add(group);
+  markStructure(group, 'door');
+  doors.push({
+    name: 'gate',
+    group,
+    cx: hingeX + leafW / 2,
+    cz: hingeZ,
+    closed: 0,
+    open: -Math.PI / 2,
+    current: 0,
+    target: 0,
+    closeAt: 0,
+  });
 }
 
 function addShell(scene, solids, materials) {
+  const doors = [];
   addFloor(scene, ROOMS.living, FLOOR_Y, materials.floorLiving);
   addFloor(scene, ROOMS.kitchen, FLOOR_Y, materials.floorKitchen);
   addFloor(scene, ROOMS.bedroom, FLOOR_Y, materials.floorBed);
@@ -459,7 +987,8 @@ function addShell(scene, solids, materials) {
   addFloor(scene, ROOMS.living, CEILING - 0.02, materials.ceiling, 'ceiling');
   addFloor(scene, ROOMS.kitchen, CEILING - 0.02, materials.ceiling, 'ceiling');
   addFloor(scene, ROOMS.bedroom, CEILING - 0.02, materials.ceiling, 'ceiling');
-  addFloor(scene, ROOMS.toilet, CEILING - 0.02, materials.ceiling, 'ceiling');
+  // The toilet ceiling is split in addEntrance: full height at the door,
+  // then the return flight's soffit, then the platform over the east end.
   addFloor(scene, ROOMS.bath, CEILING - 0.02, materials.ceiling, 'ceiling');
   addRoof(scene, materials.roof);
 
@@ -476,7 +1005,12 @@ function addShell(scene, solids, materials) {
   // Bath's south wall and the step back to the narrow toilet.
   addWall(scene, solids, 3742.2, 4373.8, 3742.2, 4165.3, [3850, 4250], materials.bath, materials.brick, none, true);
   addWall(scene, solids, 3742.2, 4165.3, 3828.8, 4165.6, [3850, 4250], materials.bath, materials.brick, none, true);
-  addWall(scene, solids, 3828.8, 4165.6, 3828.8, 3820.8, [3880, 4000], materials.bath, materials.stucco, none, true);
+  // Corridor / toilet wall. Full height only beside the entrance door.
+  // The stair run and the landing are rebuilt in addEntrance: a raked
+  // divider under the upper flight, and an open platform for the turn.
+  addWall(scene, solids, 3828.8, 4165.6, 3828.8, 3820.8, [3880, 4000], materials.bath, materials.stucco, [
+    { px: 3828.8, py: 4042.8, width: 2.46 },
+  ], true);
   // Side door from the living room into the south court.
   addWall(scene, solids, 3828.8, 3820.8, 3733.6, 3820.8, [3780, 3600], materials.living, materials.stucco, [
     { px: 3781.7, py: 3820.8, width: 0.78 },
@@ -520,15 +1054,66 @@ function addShell(scene, solids, materials) {
   addDrape(scene, 25.88, bedWinZ + 0.42, 0.38, 1.15, 2.45, Math.PI / 2, materials.drape);
   addDrape(scene, 25.9, bedWinZ + 0.55, 0.22, 1.05, 2.42, Math.PI / 2, materials.drapeLight);
 
-  // Swing 0 lies along world +X. On an east–west opening (axis x) that is
-  // closed, so ±π/2 is flat open. On a north–south opening (axis z) swing 0
-  // is already clear of the doorway.
-  const OPEN = Math.PI / 2;
-  addDoorLeaf(scene, materials, 3781.7, 3820.8, 0.78, 'z', 0);
-  addDoorLeaf(scene, materials, 3926.6, 3879.6, 0.84, 'x', OPEN);
-  addDoorLeaf(scene, materials, 3971.6, 4085.2, 0.8, 'z', 0);
-  addDoorLeaf(scene, materials, 4020.4, 4042.2, 0.9, 'x', -OPEN);
-  addDoorLeaf(scene, materials, 3927.2, 4204.9, 0.84, 'x', OPEN);
+  // Closed leaves span the opening. Open is π/2 from closed and stops
+  // perpendicular to the doorway. A full turn would lay the leaf along
+  // the hinge wall.
+  // Court / main entrance. South jamb. Opens east, out into the south court.
+  addDoorLeaf(scene, materials, doors, {
+    name: 'court',
+    px: 3781.7,
+    py: 3820.8,
+    width: 0.78,
+    axis: 'z',
+    hinge: 'max',
+    closed: Math.PI / 2,
+    open: 0,
+  });
+  // Living-room toilet door. West jamb. Opens south, into the toilet.
+  addDoorLeaf(scene, materials, doors, {
+    name: 'toilet',
+    px: 3926.6,
+    py: 3879.6,
+    width: 0.84,
+    axis: 'x',
+    hinge: 'min',
+    closed: 0,
+    open: -Math.PI / 2,
+  });
+  // Bedroom passage. South jamb. Opens east, into the bedroom.
+  addDoorLeaf(scene, materials, doors, {
+    name: 'bedroom',
+    px: 3971.6,
+    py: 4085.2,
+    width: 0.8,
+    axis: 'z',
+    hinge: 'max',
+    closed: Math.PI / 2,
+    open: 0,
+  });
+  // Kitchen. East jamb. Opens north, into the kitchen.
+  addDoorLeaf(scene, materials, doors, {
+    name: 'kitchen',
+    px: 4020.4,
+    py: 4042.2,
+    width: 0.9,
+    axis: 'x',
+    hinge: 'max',
+    closed: Math.PI,
+    open: Math.PI / 2,
+  });
+  // Bedroom toilet (bath). West jamb. Opens south, into the bath.
+  addDoorLeaf(scene, materials, doors, {
+    name: 'bath',
+    px: 3927.2,
+    py: 4204.9,
+    width: 0.84,
+    axis: 'x',
+    hinge: 'min',
+    closed: 0,
+    open: -Math.PI / 2,
+  });
+  addEntrance(scene, solids, materials, doors);
+  return doors;
 }
 
 function addPole(scene, solids, materials) {
@@ -933,12 +1518,17 @@ function addKitchen(scene, solids, materials) {
 }
 
 function addToilet(scene, materials) {
-  const [sinkX, sinkZ] = planToWorld(3845.72, 3934.61);
+  const [sinkX, sinkPlanZ] = planToWorld(3845.72, 3934.61);
+  // The stair wall's toilet face. The old mirror sat 0.8 mm on the
+  // entrance side of that wall, so it drew in the corridor.
+  const wallNorth = planToWorld(3828.8, 3934.61)[1] - WALL_T / 2;
+  const basinR = 0.2;
+  const sinkZ = Math.min(sinkPlanZ, wallNorth - 0.02 - basinR);
   const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.72, 10), materials.ceramic);
   pedestal.position.set(sinkX, FLOOR_Y + 0.36, sinkZ);
   scene.add(pedestal);
   markNear(pedestal, 'item');
-  const basin = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.16, 0.1, 14), materials.ceramic);
+  const basin = new THREE.Mesh(new THREE.CylinderGeometry(basinR, 0.16, 0.1, 14), materials.ceramic);
   basin.position.set(sinkX, FLOOR_Y + 0.78, sinkZ);
   scene.add(basin);
   markNear(basin, 'item');
@@ -954,7 +1544,8 @@ function addToilet(scene, materials) {
     new THREE.PlaneGeometry(0.32, 0.5),
     mat('#e7eef2', { roughness: 0.08, metalness: 0.7 }),
   );
-  glass.position.set(sinkX, 1.45, sinkZ + 0.22);
+  glass.position.set(sinkX, 1.45, wallNorth - 0.02);
+  glass.rotation.y = Math.PI;
   scene.add(glass);
   markStructure(glass, 'wall-item');
 }
@@ -1103,7 +1694,7 @@ function addGarden(scene, solids, materials) {
     scene.add(joint);
   }
 
-  addFloor(scene, ALCOVE, GARDEN_Y, materials.path);
+  addFloor(scene, ALCOVE, FLOOR_Y, materials.floorLiving);
 
   const beds = [
     [15.35, 1.2],
@@ -1190,8 +1781,6 @@ function addGarden(scene, solids, materials) {
   gardenLight.position.set(11.2, 1.8, 1.6);
   scene.add(gardenLight);
 
-  addPlant(scene, 22.4, 2.45, 0.7, materials, false);
-
   const warm = new THREE.PointLight('#ffe0c2', 9, 11, 2);
   warm.position.set(18.3, 2.45, 0.2);
   scene.add(warm);
@@ -1205,7 +1794,10 @@ function addGarden(scene, solids, materials) {
   bathLight.position.set(25.0, 2.35, 1.9);
   scene.add(bathLight);
   const toiletLight = new THREE.PointLight('#fff4e8', 3, 4.5, 2);
-  toiletLight.position.set(22.2, 2.3, 1.45);
+  toiletLight.position.set(21.15, 2.3, 1.45);
+  const storeLight = new THREE.PointLight('#fff4e8', 1.5, 3, 2);
+  storeLight.position.set(23.35, 1.15, 2.4);
+  scene.add(storeLight);
   scene.add(toiletLight);
 }
 
@@ -1233,7 +1825,7 @@ function addTree(scene, solids, x, z, materials) {
 export function buildHome(scene, solids) {
   const markFrom = solids.length;
   const materials = makeMaterials();
-  addShell(scene, solids, materials);
+  const doors = addShell(scene, solids, materials);
   const pole = addPole(scene, solids, materials);
   const living = addLiving(scene, solids, materials);
   addKitchen(scene, solids, materials);
@@ -1245,6 +1837,7 @@ export function buildHome(scene, solids) {
 
   return {
     cameraCap: CAMERA_CAP,
+    doors,
     items: [
       {
         id: 'sofa',
