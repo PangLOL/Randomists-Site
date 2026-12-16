@@ -556,6 +556,10 @@ window.visualViewport?.addEventListener('resize', onResize);
 
 function frame() {
   requestAnimationFrame(frame);
+  if (import.meta.env.DEV && window.__rwHold) {
+    composer.render();
+    return;
+  }
   const dt = Math.min(clock.getDelta(), 0.05);
   const axis = input.axes();
   const press = input.consumePress();

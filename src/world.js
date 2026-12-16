@@ -14,8 +14,16 @@ import {
   cityEdgeZ,
   createTrackCurve,
   hillHeight,
+  trackLocalToWorld,
   zoneAt,
 } from './layout.js';
+import {
+  SHAJING_CENTER,
+  SHAJING_CURBS,
+  SHAJING_GRASS,
+  SHAJING_PIT_BUILDINGS,
+  SHAJING_WIDTH_M,
+} from './shajingTrack.js';
 
 const PITCH = 48;
 const ROAD = 7;
@@ -297,9 +305,9 @@ function attachTrackMarks(material) {
     material,
     /* glsl */ `
 {
-  float across = (vUv.x - 0.5) * 9.0;
+  float across = (vUv.x - 0.5) * 10.0;
   float along = vUv.y;
-  float mask = markPattern(across, along, 2.15, 0.0);
+  float mask = markPattern(across, along, 0.0, 4.55);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 0.98, 0.99), mask);
 }
 `,
@@ -307,8 +315,7 @@ function attachTrackMarks(material) {
   );
 }
 
-function buildRibbon(curve, width, y, color, marks = false) {
-  const segments = 480;
+function buildRibbon(curve, width, y, color, marks = false, segments = 480) {
   const positions = [];
   const uvs = [];
   const indices = [];
@@ -368,7 +375,7 @@ export function createWorld(scene, anisotropy = 8) {
 
   addBoundary(scene, solids);
   addBuildings(scene, solids);
-  addTrack(scene);
+  addTrack(scene, solids);
   const rooms = addHome(scene, solids);
   addRocks(scene, solids);
   const trackKm = scene.userData.trackKm;
@@ -541,7 +548,7 @@ export function createWorld(scene, anisotropy = 8) {
     prompt: 'A · Time-attack',
     title: 'Time-attack circuit',
     paragraphs: [
-      `Games portfolio, including Grawl. A flat Suzuka-style loop of ${trackKm} km — start straight, esses, a hairpin, and a sweeper. Not a Nürburgring layout.`,
+      `Games portfolio, including Grawl. Shenzhen Shajing, a flat counterclockwise kart circuit of ${trackKm} km. National A, ten metres wide, start on the pit straight.`,
     ],
   });
   const gantry = scene.userData.gantryPoint;
@@ -554,7 +561,7 @@ export function createWorld(scene, anisotropy = 8) {
     markerY: 0.5,
     prompt: 'A · Start line',
     title: 'Start line',
-    paragraphs: [`${trackKm} km, flat. Time attack likes this asphalt. The hills are the other way.`],
+    paragraphs: [`${trackKm} km, counterclockwise, flat. The start is on the pit straight. The hills are the other way.`],
   });
   addItem({
     id: 'home-sign',
@@ -726,14 +733,19 @@ function makeWindowTexture() {
   return texture;
 }
 
-function addTrack(scene) {
+function addTrack(scene, solids) {
+  addCircuitGround(scene);
+  addCircuitCurbs(scene);
+  addPitBuildings(scene, solids);
+
   const curve = createTrackCurve();
   const length = curve.getLength();
   const km = (length / 1000).toFixed(2);
   scene.userData.trackLength = length;
   scene.userData.trackKm = km;
-  scene.add(buildRibbon(curve, 11.4, 0.04, 0xf2f2f2));
-  scene.add(buildRibbon(curve, 9, 0.07, 0x2b3036, true));
+  const width = SHAJING_WIDTH_M;
+  scene.add(buildRibbon(curve, width + 1.15, 0.045, 0xf4f1ea, false, 1400));
+  scene.add(buildRibbon(curve, width, 0.07, 0x2b3036, true, 1400));
 
   const point = curve.getPointAt(0);
   const tangent = curve.getTangentAt(0);
@@ -741,7 +753,7 @@ function addTrack(scene) {
   scene.userData.gantryPoint = { x: point.x, z: point.z };
 
   const line = new THREE.Mesh(
-    new THREE.BoxGeometry(0.5, 0.02, 8.6),
+    new THREE.BoxGeometry(0.55, 0.02, width),
     new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 }),
   );
   line.position.set(point.x, 0.1, point.z);
@@ -754,22 +766,173 @@ function addTrack(scene) {
   gantry.quaternion.setFromUnitVectors(across, right);
   const postMat = new THREE.MeshStandardMaterial({ color: '#f7f7f5', roughness: 0.45 });
   const postGeo = new THREE.BoxGeometry(0.28, 4.4, 0.28);
+  const half = width / 2 + 0.7;
   for (const side of [-1, 1]) {
     const post = new THREE.Mesh(postGeo, postMat);
-    post.position.set(side * 5.3, 2.2, 0);
+    post.position.set(side * half, 2.2, 0);
     post.castShadow = true;
     gantry.add(post);
   }
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.22, 0.28), postMat);
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(width + 1.7, 0.22, 0.28), postMat);
   beam.position.y = 4.35;
   gantry.add(beam);
   const banner = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.4, 2.2),
-    new THREE.MeshBasicMaterial({ map: makeLabelTexture('TIME ATTACK', `${km} km`), transparent: true }),
+    new THREE.PlaneGeometry(4.6, 2.2),
+    new THREE.MeshBasicMaterial({ map: makeLabelTexture('SHAJING', `${km} km`), transparent: true }),
   );
   banner.position.set(0, 3.05, 0.2);
   gantry.add(banner);
   scene.add(gantry);
+}
+
+function grassTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#6f8c3c';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1400; i += 1) {
+    const shade = 90 + ((i * 47) % 70);
+    ctx.fillStyle = `rgba(${shade - 20}, ${shade + 30}, ${40 + (i % 25)}, 0.35)`;
+    ctx.fillRect((i * 13) % 256, (i * 29) % 256, 2 + (i % 3), 2);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(28, 24);
+  return texture;
+}
+
+function addCircuitGround(scene) {
+  const shape = new THREE.Shape(SHAJING_GRASS.map(([x, z]) => new THREE.Vector2(...trackLocalToWorld(x, z))));
+  const geometry = new THREE.ShapeGeometry(shape);
+  geometry.rotateX(Math.PI / 2);
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({
+      map: grassTexture(),
+      color: '#7d9a45',
+      roughness: 0.96,
+      metalness: 0,
+      side: THREE.DoubleSide,
+    }),
+  );
+  mesh.position.y = 0.025;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+}
+
+function curbOnAsphalt(lines) {
+  const center = SHAJING_CENTER.map(([x, z]) => trackLocalToWorld(x, z));
+  const maxDist = SHAJING_WIDTH_M / 2 + 6.2;
+  const kept = [];
+  for (const line of lines) {
+    let run = [];
+    for (const [x, z] of line) {
+      const [wx, wz] = trackLocalToWorld(x, z);
+      let near = false;
+        for (let i = 0; i < center.length; i += 1) {
+        if (Math.hypot(wx - center[i][0], wz - center[i][1]) <= maxDist) {
+          near = true;
+          break;
+        }
+      }
+      if (near) run.push([x, z]);
+      else if (run.length >= 2) {
+        kept.push(run);
+        run = [];
+      } else run = [];
+    }
+    if (run.length >= 2) kept.push(run);
+  }
+  return kept;
+}
+
+function addCircuitCurbs(scene) {
+  const geometry = new THREE.BufferGeometry();
+  const positions = [];
+  const colors = [];
+  const indices = [];
+  const width = 1.85;
+  const y = 0.1;
+  const stripe = 1.35;
+  let base = 0;
+  for (const line of curbOnAsphalt(SHAJING_CURBS)) {
+    if (line.length < 2) continue;
+    const world = line.map(([x, z]) => trackLocalToWorld(x, z));
+    let along = 0;
+    for (let i = 0; i < world.length; i += 1) {
+      const [x, z] = world[i];
+      const prev = world[Math.max(0, i - 1)];
+      const next = world[Math.min(world.length - 1, i + 1)];
+      let tx = next[0] - prev[0];
+      let tz = next[1] - prev[1];
+      const len = Math.hypot(tx, tz) || 1;
+      tx /= len;
+      tz /= len;
+      const rx = (-tz * width) / 2;
+      const rz = (tx * width) / 2;
+      positions.push(x - rx, y, z - rz, x + rx, y, z + rz);
+      const red = Math.floor(along / stripe) % 2 === 0;
+      const color = red ? [0.78, 0.16, 0.12] : [0.95, 0.95, 0.93];
+      colors.push(...color, ...color);
+      if (i > 0) along += Math.hypot(x - world[i - 1][0], z - world[i - 1][1]);
+    }
+    const count = world.length;
+    for (let i = 0; i < count - 1; i += 1) {
+      const a = base + i * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    base += count * 2;
+  }
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.02 }),
+  );
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+}
+
+function addPitBuildings(scene, solids) {
+  const paints = ['#e7e4dc', '#d5dbe6', '#c9b5a2'];
+  SHAJING_PIT_BUILDINGS.forEach(([x, z, w, d], index) => {
+    const [wx, wz] = trackLocalToWorld(x, z);
+    const height = 4.6 + (index % 3) * 0.7;
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(w, height, d),
+      new THREE.MeshStandardMaterial({ color: paints[index % paints.length], roughness: 0.82 }),
+    );
+    mesh.position.set(wx + w / 2, height / 2, wz + d / 2);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+    solids.push({
+      minX: wx,
+      maxX: wx + w,
+      minZ: wz,
+      maxZ: wz + d,
+      tall: true,
+      top: height,
+    });
+  });
+  // Low pit wall along the straight, south of the asphalt and north of the roofs.
+  const [wallX, wallZ] = trackLocalToWorld(96, 233.2);
+  const wallW = 168;
+  const wallD = 0.7;
+  const wallH = 0.85;
+  const wall = new THREE.Mesh(
+    new THREE.BoxGeometry(wallW, wallH, wallD),
+    new THREE.MeshStandardMaterial({ color: '#f3f1ea', roughness: 0.7 }),
+  );
+  wall.position.set(wallX + wallW / 2, wallH / 2, wallZ);
+  wall.castShadow = true;
+  scene.add(wall);
 }
 
 function addWall(scene, solids, minX, maxX, minZ, maxZ, material) {
