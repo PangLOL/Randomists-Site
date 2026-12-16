@@ -116,8 +116,63 @@ export function trackWorldPoints() {
   return SHAJING_CENTER.map(([x, z]) => trackLocalToWorld(x, z));
 }
 
+// The traced centerline still carries pixel steps. A few closed-loop
+// averages take those kinks out, then the points are spaced evenly so the
+// ribbon samples a continuous curve. The lap shape stays the traced one.
+function smoothClosed(points, passes, amount) {
+  let current = points.map(([x, z]) => [x, z]);
+  for (let pass = 0; pass < passes; pass += 1) {
+    const count = current.length;
+    current = current.map((point, index) => {
+      const prev = current[(index - 1 + count) % count];
+      const next = current[(index + 1) % count];
+      return [
+        point[0] * (1 - amount) + ((prev[0] + next[0]) * 0.5) * amount,
+        point[1] * (1 - amount) + ((prev[1] + next[1]) * 0.5) * amount,
+      ];
+    });
+  }
+  return current;
+}
+
+function resampleClosed(points, spacing) {
+  const loop = points.concat([points[0]]);
+  const spans = [];
+  let length = 0;
+  for (let i = 0; i < loop.length - 1; i += 1) {
+    const span = Math.hypot(loop[i + 1][0] - loop[i][0], loop[i + 1][1] - loop[i][1]);
+    spans.push(span);
+    length += span;
+  }
+  const count = Math.max(12, Math.round(length / spacing));
+  const step = length / count;
+  const out = [];
+  let walked = 0;
+  let index = 0;
+  for (let i = 0; i < count; i += 1) {
+    const target = i * step;
+    while (index < spans.length - 1 && walked + spans[index] < target) {
+      walked += spans[index];
+      index += 1;
+    }
+    const span = spans[index] || 1;
+    const t = Math.min(1, Math.max(0, (target - walked) / span));
+    const a = loop[index];
+    const b = loop[index + 1];
+    out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+  }
+  return out;
+}
+
+export function smoothTrackPoints(points) {
+  return resampleClosed(smoothClosed(points, 6, 0.42), 1.6);
+}
+
 export function createTrackCurve() {
-  const points = trackWorldPoints().map(([x, z]) => new THREE.Vector3(x, 0, z));
+  const points = smoothTrackPoints(SHAJING_CENTER).map(([x, z]) => {
+    const [wx, wz] = trackLocalToWorld(x, z);
+    return new THREE.Vector3(wx, 0, wz);
+  });
   return new THREE.CatmullRomCurve3(points, true, 'centripetal', 0.5);
 }
 

@@ -18,6 +18,7 @@ import {
   zoneAt,
 } from './layout.js';
 import {
+  SHAJING_BLOCKED,
   SHAJING_CENTER,
   SHAJING_CURBS,
   SHAJING_GRASS,
@@ -320,12 +321,16 @@ function buildRibbon(curve, width, y, color, marks = false, segments = 480) {
   const uvs = [];
   const indices = [];
   const length = marks ? curve.getLength() : 0;
+  const look = 0.0025;
   for (let i = 0; i <= segments; i += 1) {
     const t = i / segments;
     const point = curve.getPointAt(t);
-    const tangent = curve.getTangentAt(t);
-    const rightX = -tangent.z;
-    const rightZ = tangent.x;
+    const behind = curve.getPointAt((t - look + 1) % 1);
+    const ahead = curve.getPointAt((t + look) % 1);
+    const dx = ahead.x - behind.x;
+    const dz = ahead.z - behind.z;
+    const rightX = -dz;
+    const rightZ = dx;
     const rightLen = Math.hypot(rightX, rightZ) || 1;
     const rx = (rightX / rightLen) * (width / 2);
     const rz = (rightZ / rightLen) * (width / 2);
@@ -744,8 +749,9 @@ function addTrack(scene, solids) {
   scene.userData.trackLength = length;
   scene.userData.trackKm = km;
   const width = SHAJING_WIDTH_M;
-  scene.add(buildRibbon(curve, width + 1.15, 0.045, 0xf4f1ea, false, 1400));
-  scene.add(buildRibbon(curve, width, 0.07, 0x2b3036, true, 1400));
+  addBlockedAsphalt(scene);
+  scene.add(buildRibbon(curve, width + 1.15, 0.045, 0xf4f1ea, false, 2400));
+  scene.add(buildRibbon(curve, width, 0.072, 0x2b3036, false, 2400));
 
   const point = curve.getPointAt(0);
   const tangent = curve.getTangentAt(0);
@@ -783,6 +789,28 @@ function addTrack(scene, solids) {
   banner.position.set(0, 3.05, 0.2);
   gantry.add(banner);
   scene.add(gantry);
+}
+
+function addBlockedAsphalt(scene) {
+  const material = new THREE.MeshStandardMaterial({
+    color: 0x2b3036,
+    roughness: 0.86,
+    metalness: 0.04,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  for (const ring of SHAJING_BLOCKED) {
+    if (ring.length < 3) continue;
+    const shape = new THREE.Shape(ring.map(([x, z]) => new THREE.Vector2(...trackLocalToWorld(x, z))));
+    const geometry = new THREE.ShapeGeometry(shape);
+    geometry.rotateX(Math.PI / 2);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.y = 0.08;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+  }
 }
 
 function grassTexture() {
