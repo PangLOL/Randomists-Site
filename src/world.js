@@ -12,17 +12,23 @@ import {
   PLAZA_RADIUS,
   ceilingY,
   cityEdgeZ,
-  createTrackCurve,
   hillHeight,
   trackLocalToWorld,
   zoneAt,
 } from './layout.js';
 import {
-  SHAJING_BLOCKED,
-  SHAJING_CENTER,
+  SHAJING_BAR_WIDTH_M,
+  SHAJING_BARS,
+  SHAJING_CURB_STRIPE_M,
+  SHAJING_CURB_WIDTH_M,
   SHAJING_CURBS,
   SHAJING_GRASS,
+  SHAJING_HOLES,
+  SHAJING_LAP_M,
+  SHAJING_OUTER,
   SHAJING_PIT_BUILDINGS,
+  SHAJING_PIT_WALL,
+  SHAJING_START,
   SHAJING_WIDTH_M,
 } from './shajingTrack.js';
 
@@ -299,60 +305,6 @@ function attachCityMarks(material) {
 `,
     true,
   );
-}
-
-function attachTrackMarks(material) {
-  attachMarkShader(
-    material,
-    /* glsl */ `
-{
-  float across = (vUv.x - 0.5) * 10.0;
-  float along = vUv.y;
-  float mask = markPattern(across, along, 0.0, 4.55);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 0.98, 0.99), mask);
-}
-`,
-    false,
-  );
-}
-
-function buildRibbon(curve, width, y, color, marks = false, segments = 480) {
-  const positions = [];
-  const uvs = [];
-  const indices = [];
-  const length = marks ? curve.getLength() : 0;
-  const look = 0.0025;
-  for (let i = 0; i <= segments; i += 1) {
-    const t = i / segments;
-    const point = curve.getPointAt(t);
-    const behind = curve.getPointAt((t - look + 1) % 1);
-    const ahead = curve.getPointAt((t + look) % 1);
-    const dx = ahead.x - behind.x;
-    const dz = ahead.z - behind.z;
-    const rightX = -dz;
-    const rightZ = dx;
-    const rightLen = Math.hypot(rightX, rightZ) || 1;
-    const rx = (rightX / rightLen) * (width / 2);
-    const rz = (rightZ / rightLen) * (width / 2);
-    positions.push(point.x - rx, y, point.z - rz, point.x + rx, y, point.z + rz);
-    if (marks) uvs.push(0, t * length, 1, t * length);
-  }
-  for (let i = 0; i < segments; i += 1) {
-    const a = i * 2;
-    indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  if (marks) geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(
-    geometry,
-    new THREE.MeshStandardMaterial({ color, roughness: 0.86, metalness: 0.04 }),
-  );
-  if (marks) attachTrackMarks(mesh.material);
-  mesh.receiveShadow = true;
-  return mesh;
 }
 
 export function createWorld(scene, anisotropy = 8) {
@@ -740,31 +692,21 @@ function makeWindowTexture() {
 
 function addTrack(scene, solids) {
   addCircuitGround(scene);
+  addAsphalt(scene);
+  addClosureLines(scene);
   addCircuitCurbs(scene);
   addPitBuildings(scene, solids);
 
-  const curve = createTrackCurve();
-  const length = curve.getLength();
+  const length = SHAJING_LAP_M;
   const km = (length / 1000).toFixed(2);
   scene.userData.trackLength = length;
   scene.userData.trackKm = km;
   const width = SHAJING_WIDTH_M;
-  addBlockedAsphalt(scene);
-  scene.add(buildRibbon(curve, width + 1.15, 0.045, 0xf4f1ea, false, 2400));
-  scene.add(buildRibbon(curve, width, 0.072, 0x2b3036, false, 2400));
-
-  const point = curve.getPointAt(0);
-  const tangent = curve.getTangentAt(0);
-  const right = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+  const [sx, sz] = trackLocalToWorld(SHAJING_START[0], SHAJING_START[1]);
+  const point = new THREE.Vector3(sx, 0, sz);
+  // The pit straight runs east. The start stripe crosses it, north to south.
+  const right = new THREE.Vector3(0, 0, 1);
   scene.userData.gantryPoint = { x: point.x, z: point.z };
-
-  const line = new THREE.Mesh(
-    new THREE.BoxGeometry(0.55, 0.02, width),
-    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 }),
-  );
-  line.position.set(point.x, 0.1, point.z);
-  line.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), right);
-  scene.add(line);
 
   const gantry = new THREE.Group();
   gantry.position.set(point.x, 0, point.z);
@@ -791,26 +733,153 @@ function addTrack(scene, solids) {
   scene.add(gantry);
 }
 
-function addBlockedAsphalt(scene) {
-  const material = new THREE.MeshStandardMaterial({
-    color: 0x2b3036,
-    roughness: 0.86,
-    metalness: 0.04,
-    side: THREE.DoubleSide,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
+function localRing(ring) {
+  return ring.map(([x, z]) => {
+    const [wx, wz] = trackLocalToWorld(x, z);
+    return new THREE.Vector2(wx, wz);
   });
-  for (const ring of SHAJING_BLOCKED) {
-    if (ring.length < 3) continue;
-    const shape = new THREE.Shape(ring.map(([x, z]) => new THREE.Vector2(...trackLocalToWorld(x, z))));
-    const geometry = new THREE.ShapeGeometry(shape);
-    geometry.rotateX(Math.PI / 2);
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.y = 0.08;
-    mesh.receiveShadow = true;
-    scene.add(mesh);
+}
+
+function addAsphalt(scene) {
+  const shape = new THREE.Shape(localRing(SHAJING_OUTER));
+  for (const hole of SHAJING_HOLES) {
+    if (hole.length >= 3) shape.holes.push(new THREE.Path(localRing(hole)));
   }
+  const geometry = new THREE.ShapeGeometry(shape);
+  geometry.rotateX(Math.PI / 2);
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({
+      color: 0x2b3036,
+      roughness: 0.86,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
+  );
+  mesh.position.y = 0.08;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+}
+
+// Samples an open polyline in world metres, keeping the distance along it.
+function sampleLine(line, step) {
+  const world = line.map(([x, z]) => trackLocalToWorld(x, z));
+  if (world.length < 2) return [];
+  const out = [{ x: world[0][0], z: world[0][1], dist: 0 }];
+  let dist = 0;
+  for (let i = 1; i < world.length; i += 1) {
+    const a = world[i - 1];
+    const b = world[i];
+    const span = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (span < 1e-4) continue;
+    let walked = 0;
+    while (walked + step < span) {
+      walked += step;
+      dist += step;
+      const t = walked / span;
+      out.push({
+        x: a[0] + (b[0] - a[0]) * t,
+        z: a[1] + (b[1] - a[1]) * t,
+        dist,
+      });
+    }
+    dist += span - walked;
+    out.push({ x: b[0], z: b[1], dist });
+  }
+  return out;
+}
+
+function pushRibbon(positions, colors, indices, samples, width, y, colorAt) {
+  let run = [];
+  let stripe = -1;
+  const flush = () => {
+    if (run.length < 2) {
+      run = [];
+      return;
+    }
+    const start = positions.length / 3;
+    for (const sample of run) {
+      positions.push(sample.x - sample.rx, y, sample.z - sample.rz, sample.x + sample.rx, y, sample.z + sample.rz);
+      colors.push(...sample.color, ...sample.color);
+    }
+    for (let i = 0; i < run.length - 1; i += 1) {
+      const a = start + i * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    run = [];
+  };
+  for (let i = 0; i < samples.length; i += 1) {
+    const sample = samples[i];
+    const prev = samples[Math.max(0, i - 1)];
+    const next = samples[Math.min(samples.length - 1, i + 1)];
+    let tx = next.x - prev.x;
+    let tz = next.z - prev.z;
+    const len = Math.hypot(tx, tz) || 1;
+    tx /= len;
+    tz /= len;
+    const id = colorAt.striped ? Math.floor(sample.dist / colorAt.stripe) : 0;
+    const color = colorAt.striped ? (id % 2 === 0 ? colorAt.red : colorAt.white) : colorAt.white;
+    const point = {
+      x: sample.x,
+      z: sample.z,
+      rx: -tz * width * 0.5,
+      rz: tx * width * 0.5,
+      color,
+    };
+    if (run.length && id !== stripe) {
+      run.push(point);
+      flush();
+      run.push(point);
+    } else {
+      run.push(point);
+    }
+    stripe = id;
+  }
+  flush();
+}
+
+function addRibbonMesh(scene, lines, width, y, colorAt, offset) {
+  const positions = [];
+  const colors = [];
+  const indices = [];
+  for (const line of lines) {
+    const samples = sampleLine(line, 0.4);
+    if (samples.length < 2) continue;
+    pushRibbon(positions, colors, indices, samples, width, y, colorAt);
+  }
+  if (!indices.length) return;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.7,
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: offset,
+      polygonOffsetUnits: offset,
+    }),
+  );
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+}
+
+function addClosureLines(scene) {
+  addRibbonMesh(
+    scene,
+    SHAJING_BARS,
+    SHAJING_BAR_WIDTH_M,
+    0.1,
+    { striped: false, white: [0.95, 0.95, 0.93] },
+    -3,
+  );
 }
 
 function grassTexture() {
@@ -852,79 +921,20 @@ function addCircuitGround(scene) {
   scene.add(mesh);
 }
 
-function curbOnAsphalt(lines) {
-  const center = SHAJING_CENTER.map(([x, z]) => trackLocalToWorld(x, z));
-  const maxDist = SHAJING_WIDTH_M / 2 + 6.2;
-  const kept = [];
-  for (const line of lines) {
-    let run = [];
-    for (const [x, z] of line) {
-      const [wx, wz] = trackLocalToWorld(x, z);
-      let near = false;
-        for (let i = 0; i < center.length; i += 1) {
-        if (Math.hypot(wx - center[i][0], wz - center[i][1]) <= maxDist) {
-          near = true;
-          break;
-        }
-      }
-      if (near) run.push([x, z]);
-      else if (run.length >= 2) {
-        kept.push(run);
-        run = [];
-      } else run = [];
-    }
-    if (run.length >= 2) kept.push(run);
-  }
-  return kept;
-}
-
 function addCircuitCurbs(scene) {
-  const geometry = new THREE.BufferGeometry();
-  const positions = [];
-  const colors = [];
-  const indices = [];
-  const width = 1.85;
-  const y = 0.1;
-  const stripe = 1.35;
-  let base = 0;
-  for (const line of curbOnAsphalt(SHAJING_CURBS)) {
-    if (line.length < 2) continue;
-    const world = line.map(([x, z]) => trackLocalToWorld(x, z));
-    let along = 0;
-    for (let i = 0; i < world.length; i += 1) {
-      const [x, z] = world[i];
-      const prev = world[Math.max(0, i - 1)];
-      const next = world[Math.min(world.length - 1, i + 1)];
-      let tx = next[0] - prev[0];
-      let tz = next[1] - prev[1];
-      const len = Math.hypot(tx, tz) || 1;
-      tx /= len;
-      tz /= len;
-      const rx = (-tz * width) / 2;
-      const rz = (tx * width) / 2;
-      positions.push(x - rx, y, z - rz, x + rx, y, z + rz);
-      const red = Math.floor(along / stripe) % 2 === 0;
-      const color = red ? [0.78, 0.16, 0.12] : [0.95, 0.95, 0.93];
-      colors.push(...color, ...color);
-      if (i > 0) along += Math.hypot(x - world[i - 1][0], z - world[i - 1][1]);
-    }
-    const count = world.length;
-    for (let i = 0; i < count - 1; i += 1) {
-      const a = base + i * 2;
-      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-    }
-    base += count * 2;
-  }
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(
-    geometry,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.02 }),
+  addRibbonMesh(
+    scene,
+    SHAJING_CURBS,
+    SHAJING_CURB_WIDTH_M,
+    0.12,
+    {
+      striped: true,
+      stripe: SHAJING_CURB_STRIPE_M,
+      red: [0.78, 0.16, 0.12],
+      white: [0.95, 0.95, 0.93],
+    },
+    -4,
   );
-  mesh.receiveShadow = true;
-  scene.add(mesh);
 }
 
 function addPitBuildings(scene, solids) {
@@ -950,8 +960,8 @@ function addPitBuildings(scene, solids) {
     });
   });
   // Low pit wall along the straight, south of the asphalt and north of the roofs.
-  const [wallX, wallZ] = trackLocalToWorld(96, 233.2);
-  const wallW = 168;
+  const [wallX, wallZ] = trackLocalToWorld(SHAJING_PIT_WALL[0], SHAJING_PIT_WALL[1]);
+  const wallW = SHAJING_PIT_WALL[2];
   const wallD = 0.7;
   const wallH = 0.85;
   const wall = new THREE.Mesh(

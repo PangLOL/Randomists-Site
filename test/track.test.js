@@ -1,14 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTrackCurve, trackWorldPoints } from '../src/layout.js';
-import { SHAJING_CENTER, SHAJING_WIDTH_M } from '../src/shajingTrack.js';
+import { SHAJING_CENTER, SHAJING_LAP_M, SHAJING_OUTER, SHAJING_WIDTH_M } from '../src/shajingTrack.js';
 
-test('the Shajing centerline replaces the placeholder and stays near 1200 m', () => {
+test('the Shajing centerline replaces the placeholder and keeps the drawing scale', () => {
   const curve = createTrackCurve();
   const length = curve.getLength();
-  assert.ok(length > 1120 && length < 1280, `lap ${length.toFixed(1)} m`);
+  assert.ok(SHAJING_LAP_M > 900 && SHAJING_LAP_M < 1300, `traced lap ${SHAJING_LAP_M}`);
+  assert.ok(Math.abs(length - SHAJING_LAP_M) < 120, `curve ${length.toFixed(1)} vs ${SHAJING_LAP_M}`);
   assert.equal(SHAJING_WIDTH_M, 10);
   assert.ok(SHAJING_CENTER.length > 200);
+  assert.ok(SHAJING_OUTER.length > 200);
   const points = trackWorldPoints();
   for (const [x, z] of points) {
     assert.ok(x > 80 && x < 460, `x ${x}`);

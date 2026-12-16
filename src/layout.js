@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CAMERA_CAP, DOOR_HALF_Z, FLOOR_Y, GARDEN_Y, GLASS_X, inAlcove, inGarden, roomAt } from './homePlan.js';
-import { SHAJING_CENTER } from './shajingTrack.js';
+import { SHAJING_CENTER, SHAJING_LAP_M } from './shajingTrack.js';
 
 // Square top-down map. North (−Z) is the street grid, southwest is the
 // elevated off-road, southeast is the flat circuit, and the home building
@@ -100,11 +100,10 @@ export function placeName(x, z) {
   return 'Time-attack';
 }
 
-// Shenzhen Shajing (深圳极速赛车场), traced from the approved overhead.
+// Shenzhen Shajing (深圳极速赛车场), traced from GL's approved drawing.
 // Local +x is east and local +z is south, so the pits sit under the long
-// straight. The centerline is already 1200 m. Parked in the southeast,
-// clear of the plaza, the house, and the map edge. Flat: hillHeight() is
-// zero on the circuit.
+// straight. Parked in the southeast, clear of the plaza, the house, and the
+// map edge. Flat: hillHeight() is zero on the circuit.
 export const TRACK_ORIGIN_X = 100;
 export const TRACK_ORIGIN_Z = 72;
 
@@ -176,4 +175,4 @@ export function createTrackCurve() {
   return new THREE.CatmullRomCurve3(points, true, 'centripetal', 0.5);
 }
 
-export const TRACK_TARGET_LENGTH = 1200;
+export const TRACK_TARGET_LENGTH = SHAJING_LAP_M;
