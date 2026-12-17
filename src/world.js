@@ -16,12 +16,14 @@ import {
   trackLocalToWorld,
   zoneAt,
 } from './layout.js';
+import { addCircuitDressing } from './circuitDressing.js';
 import { KART_PADDOCK, createKart } from './kart.js';
 import {
   SHAJING_BAR_WIDTH_M,
   SHAJING_BARS,
   SHAJING_CURB_STRIPE_M,
   SHAJING_CURB_WIDTH_M,
+  SHAJING_CORNER_CURBS,
   SHAJING_CURBS,
   SHAJING_GRASS,
   SHAJING_HOLES,
@@ -757,6 +759,7 @@ function addTrack(scene, solids) {
   banner.position.set(0, 3.05, 0.2);
   gantry.add(banner);
   scene.add(gantry);
+  addCircuitDressing(scene);
 }
 
 function localRing(ring) {
@@ -881,7 +884,10 @@ function pushRibbon(positions, colors, indices, samples, width, y, colorAt) {
       color,
     };
     if (run.length && id !== stripe) {
-      run.push(point);
+      // Keep the finished tile one solid color. The next tile starts on the
+      // same edge, so the blocks meet flush with no blended outline.
+      const held = run[run.length - 1].color;
+      run.push({ ...point, color: held });
       flush();
       run.push(point);
     } else {
@@ -911,8 +917,8 @@ function addRibbonMesh(scene, lines, width, y, colorAt, offset) {
     geometry,
     new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.7,
-      metalness: 0.02,
+      roughness: 0.94,
+      metalness: 0,
       polygonOffset: true,
       polygonOffsetFactor: offset,
       polygonOffsetUnits: offset,
@@ -980,20 +986,68 @@ function addCircuitGround(scene) {
   return tagDriveSurface(mesh, 'grass');
 }
 
+function sampleStripes(line, stripe) {
+  const world = line.map(([x, z]) => trackLocalToWorld(x, z));
+  if (world.length < 2) return [];
+  const out = [{ x: world[0][0], z: world[0][1] }];
+  let dist = 0;
+  let next = stripe;
+  for (let i = 1; i < world.length; i += 1) {
+    const a = world[i - 1];
+    const b = world[i];
+    const span = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (span < 1e-4) continue;
+    let walked = 0;
+    while (dist + (span - walked) >= next - 1e-4) {
+      const need = next - dist;
+      walked += need;
+      const t = walked / span;
+      out.push({ x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t });
+      dist = next;
+      next += stripe;
+    }
+    dist += span - walked;
+  }
+  const last = world[world.length - 1];
+  const prev = out[out.length - 1];
+  if (Math.hypot(last[0] - prev.x, last[1] - prev.z) > 0.2) {
+    out.push({ x: last[0], z: last[1] });
+  }
+  return out;
+}
+
 function addCircuitCurbs(scene) {
-  return tagDriveSurface(addRibbonMesh(
-    scene,
-    SHAJING_CURBS,
-    SHAJING_CURB_WIDTH_M,
-    0.12,
-    {
-      striped: true,
-      stripe: SHAJING_CURB_STRIPE_M,
-      red: [0.78, 0.16, 0.12],
-      white: [0.95, 0.95, 0.93],
-    },
-    -4,
-  ), 'curb');
+  const width = SHAJING_CURB_WIDTH_M;
+  const stripe = SHAJING_CURB_STRIPE_M;
+  const y = 0.12;
+  const height = 0.04;
+  const redGeo = new THREE.BoxGeometry(1, height, width);
+  const whiteGeo = new THREE.BoxGeometry(1, height, width);
+  const redMat = new THREE.MeshStandardMaterial({ color: '#c42820', roughness: 0.94, metalness: 0 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: '#f4f1ea', roughness: 0.94, metalness: 0 });
+  const group = new THREE.Group();
+  group.name = 'curb-tiles';
+  for (const line of [...SHAJING_CURBS, ...SHAJING_CORNER_CURBS]) {
+    const samples = sampleStripes(line, stripe);
+    for (let i = 0; i < samples.length - 1; i += 1) {
+      const a = samples[i];
+      const b = samples[Math.min(samples.length - 1, i + 1)];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const span = Math.hypot(dx, dz);
+      if (span < 0.05) continue;
+      const tile = new THREE.Mesh(i % 2 === 0 ? redGeo : whiteGeo, i % 2 === 0 ? redMat : whiteMat);
+      tile.position.set((a.x + b.x) / 2, y, (a.z + b.z) / 2);
+      // Box length is local +X. This yaw lays that axis along the curb.
+      tile.rotation.y = Math.atan2(-dz, dx);
+      tile.scale.x = span * 1.06;
+      tile.receiveShadow = true;
+      tile.userData.driveSurface = 'curb';
+      group.add(tile);
+    }
+  }
+  scene.add(group);
+  return tagDriveSurface(group, 'curb');
 }
 
 function addPitBuildings(scene, solids) {

@@ -557,7 +557,7 @@ function sampleSurfaceContacts(x, z, y, patches, vx, vz, yawRate) {
     surfaceOrigin.set(x + dx, y + 2.4, z + dz);
     surfaceRay.set(surfaceOrigin, surfaceDown);
     surfaceRay.far = 4.2;
-    const hits = surfaceRay.intersectObjects(targets, false);
+    const hits = surfaceRay.intersectObjects(targets, true);
     const hit = hits[0];
     const kind = hit?.object?.userData?.driveSurface;
     if (kind !== 'curb' && kind !== 'grass') continue;
