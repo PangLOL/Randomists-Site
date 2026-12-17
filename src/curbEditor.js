@@ -1,0 +1,481 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { SHAJING_CAD_URL, CAD_ASPHALT } from './shajingCad.js';
+import { boundaryChains, buildCurbBlocks, pathBetween, snapToChain, snapToChains } from './curbBuild.js';
+
+const STORE = 'randomists.shajingCurbs.v1';
+
+const statusEl = document.getElementById('curb-status');
+const listEl = document.getElementById('curb-list');
+const thickEl = document.getElementById('curb-thick');
+const spanEl = document.getElementById('curb-span');
+const thickOut = document.getElementById('thick-out');
+const spanOut = document.getElementById('span-out');
+const chicaneEl = document.getElementById('curb-chicane');
+
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('scene'), antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#d5d8dc');
+scene.add(new THREE.AmbientLight(0xffffff, 0.85));
+const sun = new THREE.DirectionalLight(0xffffff, 1.1);
+sun.position.set(40, 80, 20);
+scene.add(sun);
+
+const camera = new THREE.OrthographicCamera(-100, 100, 100, -100, 0.1, 800);
+camera.up.set(0, 0, 1);
+const view = { x: 0, z: 0, radius: 180 };
+const curbGroup = new THREE.Group();
+curbGroup.name = 'curbs';
+scene.add(curbGroup);
+const handleGroup = new THREE.Group();
+scene.add(handleGroup);
+
+let chains = [];
+let runs = [];
+let selected = -1;
+let placing = null;
+let frameId = 0;
+
+function setStatus(text) {
+  statusEl.textContent = text;
+}
+
+function selectedRun() {
+  return runs[selected] || null;
+}
+
+function readControls(run) {
+  run.thickness = Number(thickEl.value);
+  run.span = Number(spanEl.value);
+  run.chicane = chicaneEl.checked;
+  run.colorA = document.getElementById('color-a').value;
+  run.colorB = document.getElementById('color-b').value;
+}
+
+function writeControls(run) {
+  thickEl.value = String(run?.thickness ?? 1.2);
+  spanEl.value = String(run?.span ?? 2);
+  chicaneEl.checked = Boolean(run?.chicane);
+  document.getElementById('color-a').value = run?.colorA || '#c42820';
+  document.getElementById('color-b').value = run?.colorB || '#f4f1ea';
+  document.getElementById('chicane-a').setAttribute('aria-pressed', (run?.chicaneUses || 'a') === 'a' ? 'true' : 'false');
+  document.getElementById('chicane-b').setAttribute('aria-pressed', run?.chicaneUses === 'b' ? 'true' : 'false');
+  thickOut.textContent = `${Number(thickEl.value).toFixed(2)} m`;
+  spanOut.textContent = `${Number(spanEl.value).toFixed(2)} m`;
+}
+
+function save() {
+  const payload = runs.map((run) => ({
+    chainIndex: run.chainIndex,
+    start: run.start,
+    end: run.end,
+    ax: run.ax,
+    az: run.az,
+    bx: run.bx,
+    bz: run.bz,
+    long: run.long,
+    thickness: run.thickness,
+    span: run.span,
+    chicane: run.chicane,
+    chicaneUses: run.chicaneUses,
+    colorA: run.colorA,
+    colorB: run.colorB,
+  }));
+  localStorage.setItem(STORE, JSON.stringify({ runs: payload, selected }));
+}
+
+function meshFromPositions(positions, color) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({ color, roughness: 0.9, metalness: 0, side: THREE.DoubleSide }),
+  );
+  mesh.position.y = 0.02;
+  return mesh;
+}
+
+function rebuild() {
+  while (curbGroup.children.length) {
+    const child = curbGroup.children.pop();
+    child.geometry?.dispose();
+    child.material?.dispose();
+  }
+  while (handleGroup.children.length) handleGroup.remove(handleGroup.children[0]);
+  runs.forEach((run, index) => {
+    const chain = chains[run.chainIndex];
+    if (!chain) return;
+    const path = pathBetween(chain, run.start, run.end, run.long);
+    const built = buildCurbBlocks(path, run);
+    const chicaneColor = run.chicaneUses === 'b' ? run.colorB : run.colorA;
+    if (built.blocks.a.length) curbGroup.add(meshFromPositions(built.blocks.a, run.colorA));
+    if (built.blocks.b.length) curbGroup.add(meshFromPositions(built.blocks.b, run.colorB));
+    if (built.chicane.length) curbGroup.add(meshFromPositions(built.chicane, chicaneColor));
+    const start = chain.points[run.start];
+    const end = chain.points[run.end];
+    addHandle(start, index === selected ? '#3ddc84' : '#9aa39a', index, 'start');
+    addHandle(end, index === selected ? '#00b4e6' : '#8aa0a8', index, 'end');
+  });
+  renderList();
+  save();
+}
+
+function addHandle(point, color, index, which) {
+  const mesh = new THREE.Mesh(
+    new THREE.SphereGeometry(1.1, 12, 10),
+    new THREE.MeshBasicMaterial({ color }),
+  );
+  mesh.position.set(point.x, point.y + 0.4, point.z);
+  mesh.userData.handle = { index, which };
+  handleGroup.add(mesh);
+}
+
+function renderList() {
+  listEl.replaceChildren();
+  runs.forEach((run, index) => {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = `Curb ${index + 1}${run.chicane ? ' · chicane' : ''}`;
+    button.setAttribute('aria-pressed', index === selected ? 'true' : 'false');
+    button.addEventListener('click', () => {
+      selected = index;
+      writeControls(run);
+      placing = null;
+      setStatus(`Curb ${index + 1}. Drag a handle to move its start or end.`);
+      rebuild();
+    });
+    item.append(button);
+    listEl.append(item);
+  });
+}
+
+function applyControls() {
+  const run = selectedRun();
+  thickOut.textContent = `${Number(thickEl.value).toFixed(2)} m`;
+  spanOut.textContent = `${Number(spanEl.value).toFixed(2)} m`;
+  if (!run) return;
+  readControls(run);
+  rebuild();
+}
+
+function loadStored() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORE) || '{}');
+    const stored = Array.isArray(parsed.runs) ? parsed.runs : [];
+    runs = stored.map((run) => {
+      const chain = chains[run.chainIndex] || chains[0];
+      const chainIndex = chains.indexOf(chain);
+      const startHit = snapToChain(chain, run.ax, run.az);
+      const endHit = snapToChain(chain, run.bx, run.bz);
+      return {
+        chainIndex,
+        start: startHit.index,
+        end: endHit.index,
+        ax: startHit.x,
+        az: startHit.z,
+        bx: endHit.x,
+        bz: endHit.z,
+        long: Boolean(run.long),
+        thickness: run.thickness ?? 1.2,
+        span: run.span ?? 2,
+        chicane: Boolean(run.chicane),
+        chicaneUses: run.chicaneUses === 'b' ? 'b' : 'a',
+        colorA: run.colorA || '#c42820',
+        colorB: run.colorB || '#f4f1ea',
+      };
+    }).filter((run) => run.start !== run.end);
+    selected = runs.length ? Math.min(parsed.selected ?? 0, runs.length - 1) : -1;
+  } catch {
+    runs = [];
+    selected = -1;
+  }
+}
+
+function fitCamera(object) {
+  const box = new THREE.Box3().setFromObject(object);
+  view.x = (box.min.x + box.max.x) * 0.5;
+  view.z = (box.min.z + box.max.z) * 0.5;
+  view.radius = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * 0.55;
+  resize();
+}
+
+function resize() {
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  renderer.setSize(width, height, false);
+  const aspect = width / Math.max(1, height);
+  camera.left = -view.radius * aspect;
+  camera.right = view.radius * aspect;
+  camera.top = view.radius;
+  camera.bottom = -view.radius;
+  camera.position.set(view.x, 120, view.z);
+  camera.lookAt(view.x, -3, view.z);
+  camera.updateProjectionMatrix();
+}
+
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 3);
+const hitPoint = new THREE.Vector3();
+
+function pointerWorld(event) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  return raycaster.ray.intersectPlane(plane, hitPoint) ? hitPoint.clone() : null;
+}
+
+let drag = null;
+
+function onPointerDown(event) {
+  renderer.domElement.setPointerCapture(event.pointerId);
+  const world = pointerWorld(event);
+  drag = {
+    id: event.pointerId,
+    x: event.clientX,
+    y: event.clientY,
+    moved: 0,
+    handle: null,
+    viewX: view.x,
+    viewZ: view.z,
+  };
+  if (!world) return;
+  const hits = raycaster.intersectObjects(handleGroup.children, false);
+  if (hits[0]?.object.userData.handle) {
+    drag.handle = hits[0].object.userData.handle;
+    selected = drag.handle.index;
+    writeControls(runs[selected]);
+    placing = null;
+  }
+}
+
+function onPointerMove(event) {
+  if (!drag || drag.id !== event.pointerId) return;
+  drag.moved += Math.hypot(event.clientX - drag.x, event.clientY - drag.y);
+  drag.x = event.clientX;
+  drag.y = event.clientY;
+  if (drag.handle && drag.moved > 4) {
+    const world = pointerWorld(event);
+    const run = runs[drag.handle.index];
+    const chain = chains[run?.chainIndex];
+    if (!world || !chain) return;
+    const snap = snapToChain(chain, world.x, world.z);
+    if (drag.handle.which === 'start') {
+      run.start = snap.index;
+      run.ax = snap.x;
+      run.az = snap.z;
+    } else {
+      run.end = snap.index;
+      run.bx = snap.x;
+      run.bz = snap.z;
+    }
+    rebuild();
+    return;
+  }
+  if (!drag.handle && drag.moved > 6) {
+    const spanX = camera.right - camera.left;
+    const spanZ = camera.top - camera.bottom;
+    const rect = renderer.domElement.getBoundingClientRect();
+    view.x -= (event.movementX / rect.width) * spanX;
+    view.z += (event.movementY / rect.height) * spanZ;
+    resize();
+  }
+}
+
+function onPointerUp(event) {
+  if (!drag || drag.id !== event.pointerId) return;
+  const tapped = drag.moved < 10 && !drag.handle;
+  drag = null;
+  if (!tapped) return;
+  const world = pointerWorld(event);
+  if (!world) return;
+  if (placing) {
+    placePoint(world);
+    return;
+  }
+  const snap = snapToChains(chains, world.x, world.z);
+  if (!snap || snap.dist > 8) return;
+  const nearest = runs.findIndex((run) => run.chainIndex === snap.chainIndex && (run.start === snap.index || run.end === snap.index));
+  if (nearest >= 0) {
+    selected = nearest;
+    writeControls(runs[nearest]);
+    setStatus(`Curb ${nearest + 1}. Drag a handle to move its start or end.`);
+    rebuild();
+  }
+}
+
+function placePoint(world) {
+  if (placing.step === 'start') {
+    const snap = snapToChains(chains, world.x, world.z);
+    if (!snap || snap.dist > 12) {
+      setStatus('Tap closer to a track edge for the start.');
+      return;
+    }
+    placing.chainIndex = snap.chainIndex;
+    placing.start = snap.index;
+    placing.ax = snap.x;
+    placing.az = snap.z;
+    placing.step = 'end';
+    setStatus('Tap the same edge for the end of this curb.');
+    return;
+  }
+  const chain = chains[placing.chainIndex];
+  const snap = snapToChain(chain, world.x, world.z);
+  if (snap.dist > 12 || snap.index === placing.start) {
+    setStatus('Tap a different point on that same edge for the end.');
+    return;
+  }
+  runs.push({
+    chainIndex: placing.chainIndex,
+    start: placing.start,
+    end: snap.index,
+    ax: placing.ax,
+    az: placing.az,
+    bx: snap.x,
+    bz: snap.z,
+    long: false,
+    thickness: Number(thickEl.value),
+    span: Number(spanEl.value),
+    chicane: chicaneEl.checked,
+    chicaneUses: document.getElementById('chicane-b').getAttribute('aria-pressed') === 'true' ? 'b' : 'a',
+    colorA: document.getElementById('color-a').value,
+    colorB: document.getElementById('color-b').value,
+  });
+  selected = runs.length - 1;
+  placing = null;
+  setStatus(`Curb ${selected + 1} is on the outside of that edge. Adjust the sliders, or add another.`);
+  rebuild();
+}
+
+document.getElementById('curb-add').addEventListener('click', () => {
+  placing = { step: 'start' };
+  setStatus('Tap the track edge where this curb starts.');
+});
+document.getElementById('curb-way').addEventListener('click', () => {
+  const run = selectedRun();
+  if (!run) return;
+  run.long = !run.long;
+  setStatus(run.long ? 'This curb takes the long way around the edge.' : 'This curb takes the short way along the edge.');
+  rebuild();
+});
+document.getElementById('curb-delete').addEventListener('click', () => {
+  if (selected < 0) return;
+  runs.splice(selected, 1);
+  selected = runs.length ? Math.min(selected, runs.length - 1) : -1;
+  writeControls(selectedRun());
+  setStatus(runs.length ? `Curb ${selected + 1} selected.` : 'No curbs. Add one to place a start and an end.');
+  rebuild();
+});
+document.getElementById('curb-download').addEventListener('click', () => {
+  if (!curbGroup.children.length) {
+    setStatus('Place a curb before downloading.');
+    return;
+  }
+  const exporter = new GLTFExporter();
+  exporter.parse(
+    curbGroup,
+    (glb) => {
+      const blob = new Blob([glb], { type: 'model/gltf-binary' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'shajing-curbs.glb';
+      link.click();
+      URL.revokeObjectURL(url);
+      setStatus('Downloaded shajing-curbs.glb in the CAD coordinate space.');
+    },
+    (error) => setStatus(`Could not build the GLB. ${error?.message || ''}`),
+    { binary: true },
+  );
+});
+
+for (const id of ['curb-thick', 'curb-span', 'curb-chicane', 'color-a', 'color-b']) {
+  document.getElementById(id).addEventListener('input', applyControls);
+}
+document.getElementById('chicane-a').addEventListener('click', () => {
+  const run = selectedRun();
+  if (run) run.chicaneUses = 'a';
+  writeControls(run || { chicaneUses: 'a', thickness: thickEl.value, span: spanEl.value, colorA: document.getElementById('color-a').value, colorB: document.getElementById('color-b').value });
+  if (run) rebuild();
+});
+document.getElementById('chicane-b').addEventListener('click', () => {
+  const run = selectedRun();
+  if (run) run.chicaneUses = 'b';
+  writeControls(run || { chicaneUses: 'b', thickness: thickEl.value, span: spanEl.value, colorA: document.getElementById('color-a').value, colorB: document.getElementById('color-b').value });
+  if (run) rebuild();
+});
+
+renderer.domElement.addEventListener('pointerdown', onPointerDown);
+renderer.domElement.addEventListener('pointermove', onPointerMove);
+renderer.domElement.addEventListener('pointerup', onPointerUp);
+renderer.domElement.addEventListener('pointercancel', () => { drag = null; });
+renderer.domElement.addEventListener('wheel', (event) => {
+  event.preventDefault();
+  const factor = event.deltaY > 0 ? 1.08 : 0.92;
+  view.radius = Math.min(420, Math.max(12, view.radius * factor));
+  resize();
+}, { passive: false });
+
+let pinch = null;
+renderer.domElement.addEventListener('touchstart', (event) => {
+  if (event.touches.length === 2) {
+    const [a, b] = event.touches;
+    pinch = { dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), radius: view.radius };
+  }
+}, { passive: true });
+renderer.domElement.addEventListener('touchmove', (event) => {
+  if (event.touches.length === 2 && pinch) {
+    const [a, b] = event.touches;
+    const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    view.radius = Math.min(420, Math.max(12, pinch.radius * (pinch.dist / dist)));
+    resize();
+  }
+}, { passive: true });
+renderer.domElement.addEventListener('touchend', () => { pinch = null; });
+
+window.addEventListener('resize', resize);
+
+function tick() {
+  frameId = requestAnimationFrame(tick);
+  renderer.render(scene, camera);
+}
+
+const loader = new GLTFLoader();
+loader.load(SHAJING_CAD_URL, (gltf) => {
+  const root = gltf.scene;
+  root.traverse((node) => {
+    if (!node.isMesh) return;
+    node.material.side = THREE.DoubleSide;
+    if (node.name === 'cad_11') chains = boundaryChains(node.geometry);
+  });
+  scene.add(root);
+  fitCamera(root);
+  loadStored();
+  writeControls(selectedRun());
+  rebuild();
+  setStatus(runs.length
+    ? `${runs.length} saved curb${runs.length === 1 ? '' : 's'}. Add places a new start and end.`
+    : 'No curbs yet. Add, then tap the track edge for a start and an end.');
+  tick();
+}, undefined, () => {
+  setStatus('The CAD model did not load.');
+});
+
+window.__curbEditor = {
+  get runs() { return runs; },
+  get chains() { return chains; },
+  project(x, z) {
+    const vector = new THREE.Vector3(x, -3, z).project(camera);
+    const rect = renderer.domElement.getBoundingClientRect();
+    return {
+      x: rect.left + (vector.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-vector.y * 0.5 + 0.5) * rect.height,
+    };
+  },
+};

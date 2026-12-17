@@ -17,8 +17,8 @@ test('the go-kart is quicker to turn and slower on top speed than the coupe', ()
 test('three karts sit in the pit lane in front of the garages', () => {
   assert.equal(KART_PADDOCK.length, 3);
   for (const spot of KART_PADDOCK) {
-    assert.ok(spot.x > 150 && spot.x < 340, spot.x);
-    assert.ok(spot.z > 283 && spot.z < 286, spot.z);
+    assert.ok(spot.x > 170 && spot.x < 320, spot.x);
+    assert.ok(spot.z > 210 && spot.z < 230, spot.z);
     assert.equal(spot.yaw, -Math.PI / 2);
   }
   const ids = KART_PADDOCK.map((spot) => spot.id);

@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { trackLocalToWorld } from './layout.js';
 
 // Lighter and shorter than the private car, with a quicker wheel and a
 // lower top speed. Mass is relative to the car: the same surface impulse
@@ -35,18 +34,19 @@ export const CAR_HANDLING = {
   halfTrack: 0.76,
 };
 
-// In front of each pit garage, in the lane between the pit wall and the
-// garage face. Nose points east, along the straight.
+// On the CAD pit apron, track-side of the buildings, after the model is
+// turned so the access road points toward the garage. Nose points east.
 const PIT_BAYS = [
-  { id: 'kart-red', name: 'Red', color: '#e23b2f', localX: 83.6 },
-  { id: 'kart-yellow', name: 'Yellow', color: '#f0c14a', localX: 141.76 },
-  { id: 'kart-blue', name: 'Blue', color: '#2f6fe0', localX: 199.93 },
+  { id: 'kart-red', name: 'Red', color: '#e23b2f', x: 184.4, z: 218.6 },
+  { id: 'kart-yellow', name: 'Yellow', color: '#f0c14a', x: 248.8, z: 224.1 },
+  { id: 'kart-blue', name: 'Blue', color: '#2f6fe0', x: 299.3, z: 219.7 },
 ];
 
-export const KART_PADDOCK = PIT_BAYS.map((bay) => {
-  const [x, z] = trackLocalToWorld(bay.localX, 212.35);
-  return { ...bay, x, z, yaw: -Math.PI / 2 };
-});
+export const KART_PADDOCK = PIT_BAYS.map((bay) => ({
+  ...bay,
+  y: 0.06,
+  yaw: -Math.PI / 2,
+}));
 
 export function createKart(color) {
   const group = new THREE.Group();

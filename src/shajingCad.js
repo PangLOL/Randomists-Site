@@ -1,0 +1,26 @@
+// GL's CAD feature model, flat colours, no curb meshes.
+// Y is up. The asphalt surface sits near y = -3. The access-road tip is the
+// far +X/+Z end, past the pit buildings.
+export const SHAJING_CAD_URL = '/assets/shajing/shajing-cad-no-curbs.glb';
+
+// The garage vehicle door faces north, onto the street. The garden door
+// faces east. Neither opening aims at the southeast circuit, so "garage
+// direction" is taken as toward the garage itself: the road tip is the
+// part of the model nearest the garage, and the road runs on southeast
+// into the circuit. A half turn about Y sends the CAD tip (positive X and
+// Z) toward the origin.
+export const CAD_YAW = Math.PI;
+export const CAD_OFFSET = { x: 220, y: 3.06, z: 240 };
+
+// Measured from the CAD asphalt. Tip is the far end of the access road.
+// Track is the body of the circuit, on the other side of the pit buildings.
+export const CAD_ROAD_TIP = { x: 156.2, y: -3, z: 170.9 };
+export const CAD_TRACK_BODY = { x: -90.8, y: -3, z: -63.7 };
+
+export const CAD_ASPHALT = new Set(['cad_11', 'cad_12']);
+export const CAD_GRASS = new Set(['cad_6', 'cad_7', 'cad_8', 'cad_9']);
+export const CAD_BUILDING = 'cad_5';
+
+export function cadToWorld(x, y, z) {
+  return [CAD_OFFSET.x - x, CAD_OFFSET.y + y, CAD_OFFSET.z - z];
+}

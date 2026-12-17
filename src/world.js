@@ -16,8 +16,16 @@ import {
   trackLocalToWorld,
   zoneAt,
 } from './layout.js';
-import { addCircuitDressing } from './circuitDressing.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KART_PADDOCK, createKart } from './kart.js';
+import {
+  CAD_ASPHALT,
+  CAD_BUILDING,
+  CAD_GRASS,
+  CAD_OFFSET,
+  CAD_YAW,
+  SHAJING_CAD_URL,
+} from './shajingCad.js';
 import {
   SHAJING_BAR_WIDTH_M,
   SHAJING_BARS,
@@ -375,7 +383,7 @@ export function createWorld(scene, anisotropy = 8) {
   });
   const karts = KART_PADDOCK.map((spot) => {
     const mesh = createKart(spot.color);
-    mesh.position.set(spot.x, 0, spot.z);
+    mesh.position.set(spot.x, spot.y ?? 0, spot.z);
     mesh.rotation.y = spot.yaw;
     mesh.userData.parkYaw = spot.yaw;
     scene.add(mesh);
@@ -717,49 +725,49 @@ function makeWindowTexture() {
 }
 
 function addTrack(scene, solids) {
-  const grass = addCircuitGround(scene);
-  const asphalt = addAsphalt(scene);
-  const segments = addCornerSegments(scene);
-  addClosureLines(scene);
-  const curbs = addCircuitCurbs(scene);
-  scene.userData.trackSurfaces = [grass, asphalt, curbs, ...segments].filter(Boolean);
-  addPitBuildings(scene, solids);
-
-  const length = SHAJING_LAP_M;
-  const km = (length / 1000).toFixed(2);
-  scene.userData.trackLength = length;
+  // Curbs are not generated. GL places them on /curbs. This is the CAD
+  // model with the access-road tip turned toward the garage.
+  const km = (SHAJING_LAP_M / 1000).toFixed(2);
+  scene.userData.trackLength = SHAJING_LAP_M;
   scene.userData.trackKm = km;
-  const width = SHAJING_WIDTH_M;
-  const [sx, sz] = trackLocalToWorld(SHAJING_START[0], SHAJING_START[1]);
-  const point = new THREE.Vector3(sx, 0, sz);
-  // The pit straight runs east. The start stripe crosses it, north to south.
-  const right = new THREE.Vector3(0, 0, 1);
-  scene.userData.gantryPoint = { x: point.x, z: point.z };
-
-  const gantry = new THREE.Group();
-  gantry.position.set(point.x, 0, point.z);
-  const across = new THREE.Vector3(1, 0, 0);
-  gantry.quaternion.setFromUnitVectors(across, right);
-  const postMat = new THREE.MeshStandardMaterial({ color: '#f7f7f5', roughness: 0.45 });
-  const postGeo = new THREE.BoxGeometry(0.28, 4.4, 0.28);
-  const half = width / 2 + 0.7;
-  for (const side of [-1, 1]) {
-    const post = new THREE.Mesh(postGeo, postMat);
-    post.position.set(side * half, 2.2, 0);
-    post.castShadow = true;
-    gantry.add(post);
-  }
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(width + 1.7, 0.22, 0.28), postMat);
-  beam.position.y = 4.35;
-  gantry.add(beam);
-  const banner = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.6, 2.2),
-    new THREE.MeshBasicMaterial({ map: makeLabelTexture('SHAJING', `${km} km`), transparent: true }),
-  );
-  banner.position.set(0, 3.05, 0.2);
-  gantry.add(banner);
-  scene.add(gantry);
-  addCircuitDressing(scene);
+  scene.userData.trackSurfaces = [];
+  scene.userData.gantryPoint = { x: 240, z: 228 };
+  const group = new THREE.Group();
+  group.name = 'shajing-cad';
+  group.rotation.y = CAD_YAW;
+  group.position.set(CAD_OFFSET.x, CAD_OFFSET.y, CAD_OFFSET.z);
+  scene.add(group);
+  const loader = new GLTFLoader();
+  loader.load(SHAJING_CAD_URL, (gltf) => {
+    const root = gltf.scene;
+    root.traverse((node) => {
+      if (!node.isMesh) return;
+      node.castShadow = true;
+      node.receiveShadow = true;
+      if (node.material) node.material.side = THREE.DoubleSide;
+      if (CAD_GRASS.has(node.name)) node.userData.driveSurface = 'grass';
+      if (CAD_ASPHALT.has(node.name)) node.userData.driveSurface = 'asphalt';
+    });
+    group.add(root);
+    group.updateWorldMatrix(true, true);
+    const building = root.getObjectByName(CAD_BUILDING);
+    if (building) {
+      const box = new THREE.Box3().setFromObject(building);
+      solids.push({
+        minX: box.min.x,
+        maxX: box.max.x,
+        minZ: box.min.z,
+        maxZ: box.max.z,
+        tall: true,
+        top: box.max.y,
+      });
+    }
+    const surfaces = [];
+    root.traverse((node) => {
+      if (node.isMesh && node.userData.driveSurface) surfaces.push(node);
+    });
+    scene.userData.trackSurfaces = surfaces;
+  });
 }
 
 function localRing(ring) {
