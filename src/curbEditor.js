@@ -36,7 +36,9 @@ scene.add(placed);
 const curbGroup = new THREE.Group();
 curbGroup.name = 'curbs';
 const handleGroup = new THREE.Group();
-placed.add(curbGroup, handleGroup);
+const edgeGroup = new THREE.Group();
+edgeGroup.name = 'selectable-edges';
+placed.add(curbGroup, handleGroup, edgeGroup);
 
 let chains = [];
 let runs = [];
@@ -103,6 +105,54 @@ function meshFromPositions(positions, color) {
   );
   mesh.position.y = 0.02;
   return mesh;
+}
+
+function drawSelectableEdges() {
+  while (edgeGroup.children.length) {
+    const child = edgeGroup.children.pop();
+    child.geometry?.dispose();
+    child.material?.dispose();
+  }
+  const positions = [];
+  const half = 0.45;
+  for (const chain of chains) {
+    const points = chain.points;
+    if (points.length < 2) continue;
+    const count = chain.closed ? points.length : points.length - 1;
+    for (let i = 0; i < count; i += 1) {
+      const a = points[i];
+      const b = points[(i + 1) % points.length];
+      let tx = b.x - a.x;
+      let tz = b.z - a.z;
+      const len = Math.hypot(tx, tz) || 1;
+      tx /= len;
+      tz /= len;
+      const nx = -tz * half;
+      const nz = tx * half;
+      const ya = a.y + 0.55;
+      const yb = b.y + 0.55;
+      positions.push(
+        a.x + nx, ya, a.z + nz,
+        b.x + nx, yb, b.z + nz,
+        a.x - nx, ya, a.z - nz,
+        b.x + nx, yb, b.z + nz,
+        b.x - nx, yb, b.z - nz,
+        a.x - nx, ya, a.z - nz,
+      );
+    }
+  }
+  if (!positions.length) return;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshBasicMaterial({ color: '#ff2bd6', depthTest: false, side: THREE.DoubleSide }),
+  );
+  mesh.renderOrder = 4;
+  mesh.frustumCulled = false;
+  mesh.raycast = () => {};
+  edgeGroup.add(mesh);
+  edgeGroup.visible = document.getElementById('edge-highlight').checked;
 }
 
 function rebuild() {
@@ -498,6 +548,10 @@ document.getElementById('scrub-dist').addEventListener('input', () => {
   document.getElementById('scrub-out').textContent = `${Number(document.getElementById('scrub-dist').value).toFixed(2)} m`;
 });
 
+document.getElementById('edge-highlight').addEventListener('change', (event) => {
+  edgeGroup.visible = event.target.checked;
+});
+
 for (const id of ['curb-thick', 'curb-span', 'curb-chicane', 'color-a', 'color-b']) {
   document.getElementById(id).addEventListener('input', applyControls);
 }
@@ -566,6 +620,7 @@ loader.load(SHAJING_CAD_URL, (gltf) => {
     if (node.name === 'cad_12') moreAsphalt.push(node.geometry);
   });
   chains = trackEdgesFromGrass(grassGeoms, asphaltGeom, moreAsphalt);
+  drawSelectableEdges();
   addOutsideTrees(root);
   const grass = new THREE.Mesh(
     new THREE.PlaneGeometry(4000, 4000),
@@ -602,6 +657,7 @@ loader.load(SHAJING_CAD_URL, (gltf) => {
 window.__curbEditor = {
   get runs() { return runs; },
   get chains() { return chains; },
+  get edgesOn() { return edgeGroup.visible; },
   project(x, z) {
     const vector = new THREE.Vector3(CAD_OFFSET.x - x, CAD_OFFSET.y - 3, CAD_OFFSET.z - z).project(camera);
     const rect = renderer.domElement.getBoundingClientRect();
