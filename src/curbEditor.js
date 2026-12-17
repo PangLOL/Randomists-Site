@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { SHAJING_CAD_URL, CAD_ASPHALT, CAD_GRASS, CAD_GRASS_HEX, CAD_GRASS_LINEAR, CAD_OFFSET, CAD_YAW } from './shajingCad.js';
 import { addOutsideTrees } from './shajingTrees.js';
-import { boundaryChains, buildCurbBlocks, pathBetween, snapToChain, snapToChains, stepAlong } from './curbBuild.js';
+import { buildCurbBlocks, pathBetween, snapToChain, snapToChains, stepAlong, trackEdgesFromGrass } from './curbBuild.js';
 
 const STORE = 'randomists.shajingCurbs.v1';
 
@@ -120,7 +120,11 @@ function rebuild() {
     const chicaneColor = run.chicaneUses === 'b' ? run.colorB : run.colorA;
     if (built.blocks.a.length) curbGroup.add(meshFromPositions(built.blocks.a, run.colorA));
     if (built.blocks.b.length) curbGroup.add(meshFromPositions(built.blocks.b, run.colorB));
-    if (built.chicane.length) curbGroup.add(meshFromPositions(built.chicane, chicaneColor));
+    if (built.chicane.length) {
+      const patch = meshFromPositions(built.chicane, chicaneColor);
+      patch.userData.chicane = true;
+      curbGroup.add(patch);
+    }
     const start = chain.points[run.start];
     const end = chain.points[run.end];
     const active = index === selected;
@@ -465,9 +469,16 @@ document.getElementById('curb-download').addEventListener('click', () => {
     setStatus('Place a curb before downloading.');
     return;
   }
+  const curbOnly = new THREE.Group();
+  curbOnly.name = 'curbs-only';
+  for (const child of curbGroup.children) {
+    const mesh = new THREE.Mesh(child.geometry, child.material);
+    mesh.name = child.userData.chicane ? 'chicane' : 'curb';
+    curbOnly.add(mesh);
+  }
   const exporter = new GLTFExporter();
   exporter.parse(
-    curbGroup,
+    curbOnly,
     (glb) => {
       const blob = new Blob([glb], { type: 'model/gltf-binary' });
       const url = URL.createObjectURL(blob);
@@ -476,7 +487,7 @@ document.getElementById('curb-download').addEventListener('click', () => {
       link.download = 'shajing-curbs.glb';
       link.click();
       URL.revokeObjectURL(url);
-      setStatus('Downloaded shajing-curbs.glb in the CAD coordinate space.');
+      setStatus(`Downloaded shajing-curbs.glb (${(blob.size / 1024).toFixed(1)} KB). Curbs and the chicane patch only.`);
     },
     (error) => setStatus(`Could not build the GLB. ${error?.message || ''}`),
     { binary: true },
@@ -541,15 +552,18 @@ function tick() {
 const loader = new GLTFLoader();
 loader.load(SHAJING_CAD_URL, (gltf) => {
   const root = gltf.scene;
+  const grassGeoms = [];
+  let asphaltGeom = null;
   root.traverse((node) => {
     if (!node.isMesh) return;
     if (CAD_GRASS.has(node.name)) {
       node.visible = false;
-      return;
+      grassGeoms.push(node.geometry);
     }
     node.material.side = THREE.DoubleSide;
-    if (node.name === 'cad_11') chains = boundaryChains(node.geometry);
+    if (node.name === 'cad_11') asphaltGeom = node.geometry;
   });
+  chains = trackEdgesFromGrass(grassGeoms, asphaltGeom);
   addOutsideTrees(root);
   const grass = new THREE.Mesh(
     new THREE.PlaneGeometry(4000, 4000),

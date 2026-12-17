@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { boundaryChains, buildCurbBlocks, pathBetween, stepAlong } from '../src/curbBuild.js';
+import { boundaryChains, buildCurbBlocks, pathBetween, stepAlong, trackEdgesFromGrass } from '../src/curbBuild.js';
 import { CAD_ROAD_TIP, CAD_TRACK_BODY, cadToWorld } from '../src/shajingCad.js';
 
 test('the access-road tip is the side of the model nearest the garage', () => {
@@ -25,7 +25,7 @@ test('curb blocks alternate outside the asphalt edge', () => {
   assert.equal(chains.length, 1);
   const chain = chains[0];
   assert.equal(chain.closed, true);
-  const end = chain.points.findIndex((point, index) => index > 0 && Math.hypot(point.x - chain.points[0].x, point.z - chain.points[0].z) > 4);
+  const end = chain.points.findIndex((point) => point.x > 8 && point.z > 8);
   const path = pathBetween(chain, 0, end, false);
   const built = buildCurbBlocks(path, { thickness: 1, span: 2, chicane: true });
   assert.ok(built.blocks.a.length > 0);
@@ -135,4 +135,41 @@ test('scrub steps a short distance along a closed edge', () => {
   const prev = stepAlong(chain, next, -1, 0.55);
   assert.notEqual(next, 0);
   assert.equal(prev, 0);
+});
+
+test('grass edges keep a straight that meets the asphalt', () => {
+  const asphalt = new THREE.BufferGeometry();
+  asphalt.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+    0, -3, 0, 40, -3, 0, 40, -3, 8,
+    0, -3, 0, 40, -3, 8, 0, -3, 8,
+  ]), 3));
+  const grass = new THREE.BufferGeometry();
+  grass.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+    0, -3, 8, 40, -3, 8, 40, -3, 20,
+    0, -3, 8, 40, -3, 20, 0, -3, 20,
+  ]), 3));
+  const chains = trackEdgesFromGrass([grass], asphalt);
+  const straight = chains.find((chain) => chain.points.every((point) => Math.abs(point.z - 8) < 0.2));
+  assert.ok(straight);
+  const xs = straight.points.map((point) => point.x);
+  assert.ok(Math.max(...xs) - Math.min(...xs) > 30);
+});
+
+test('a chicane is the patch between the curb edge and the straight chord', () => {
+  const path = [];
+  for (let i = 0; i <= 8; i += 1) {
+    const t = i / 8;
+    path.push({ x: t * 10, y: -3, z: Math.sin(t * Math.PI) * 4 });
+  }
+  const built = buildCurbBlocks(path, { thickness: 1, span: 2, chicane: true });
+  assert.ok(built.chicane.length >= 9);
+  let chord = false;
+  for (let i = 0; i < built.chicane.length; i += 9) {
+    const tri = [0, 1, 2].map((k) => [built.chicane[i + k * 3], built.chicane[i + k * 3 + 2]]);
+    const hasStart = tri.some(([x, z]) => Math.hypot(x, z) < 0.05);
+    const hasEnd = tri.some(([x, z]) => Math.hypot(x - 10, z) < 0.05);
+    if (hasStart && hasEnd) chord = true;
+    tri.forEach(([, z]) => assert.ok(z >= -0.05 && z <= 4.05));
+  }
+  assert.equal(chord, true);
 });

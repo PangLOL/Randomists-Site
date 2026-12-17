@@ -1,3 +1,5 @@
+import * as THREE from 'three';
+
 // Curbs are authored on the CAD asphalt boundary, in the GLB's own space
 // (Y up). Nothing here is drawn until a start and an end are chosen.
 
@@ -25,6 +27,94 @@ function outwardOf(ax, az, bx, bz, cx, cz) {
 // Boundary polylines of an asphalt mesh. A small clean mesh keeps its
 // triangle edges. A large CAD mesh is contoured on a grid so curves are
 // not replaced by long chords that cut across the track.
+// Curb edges taken from the grass-mesh boundary where it meets the asphalt.
+// Those edges include the straights the asphalt grid contour was skipping.
+export function trackEdgesFromGrass(grassGeometries, asphaltGeometry) {
+  const chains = [];
+  for (const geometry of grassGeometries) {
+    for (const chain of edgeChains(geometry)) {
+      for (const run of splitNearAsphalt(chain, asphaltGeometry, 0.8)) {
+        if (run.length < 2) continue;
+        const length = spanLength(run);
+        if (length < 4) continue;
+        const points = resampleOpen(run, 0.75);
+        applyTangentNormals(points, false);
+        chains.push({ closed: false, points });
+      }
+    }
+  }
+  if (asphaltGeometry) {
+    faceChainsOutward(chains, (x, z) => pointInGeometry(
+      asphaltGeometry.attributes.position,
+      asphaltGeometry.index,
+      x,
+      z,
+    ));
+  }
+  chains.sort((a, b) => spanLength(b.points) - spanLength(a.points));
+  return chains;
+}
+
+function nearAsphalt(geometry, x, z, limit) {
+  if (!geometry) return false;
+  const position = geometry.attributes.position;
+  const index = geometry.index;
+  const count = index ? index.count : position.count;
+  const at = (i) => (index ? index.getX(i) : i);
+  for (let t = 0; t < count; t += 3) {
+    const a = at(t);
+    const b = at(t + 1);
+    const c = at(t + 2);
+    if (distToTriangle(x, z, position.getX(a), position.getZ(a), position.getX(b), position.getZ(b), position.getX(c), position.getZ(c)) <= limit) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function distToTriangle(px, pz, ax, az, bx, bz, cx, cz) {
+  const area = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+  const ab = (px - ax) * (bz - az) - (bx - ax) * (pz - az);
+  const bc = (px - bx) * (cz - bz) - (cx - bx) * (pz - bz);
+  const ca = (px - cx) * (az - cz) - (ax - cx) * (pz - cz);
+  if ((ab >= 0 && bc >= 0 && ca >= 0) || (ab <= 0 && bc <= 0 && ca <= 0)) {
+    if (area !== 0) return 0;
+  }
+  return Math.min(
+    distToSegment(px, pz, ax, az, bx, bz),
+    distToSegment(px, pz, bx, bz, cx, cz),
+    distToSegment(px, pz, cx, cz, ax, az),
+  );
+}
+
+function distToSegment(px, pz, ax, az, bx, bz) {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const len2 = dx * dx + dz * dz || 1;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / len2));
+  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+}
+
+function splitNearAsphalt(chain, geometry, limit) {
+  const runs = [];
+  let run = [];
+  const push = () => {
+    if (run.length > 1) runs.push(run);
+    run = [];
+  };
+  for (let i = 1; i < chain.points.length; i += 1) {
+    const a = chain.points[i - 1];
+    const b = chain.points[i];
+    const close = nearAsphalt(geometry, (a.x + b.x) * 0.5, (a.z + b.z) * 0.5, limit);
+    if (close) {
+      if (!run.length) run.push({ ...a });
+      run.push({ ...b });
+    } else push();
+  }
+  push();
+  return runs;
+}
+
 export function boundaryChains(geometry) {
   if (geometry.attributes.position.count > 80) return contourChains(geometry);
   return edgeChains(geometry);
@@ -162,7 +252,7 @@ function applyTangentNormals(points, closed) {
   }
 }
 
-function edgeChains(geometry) {
+export function edgeChains(geometry) {
   const position = geometry.attributes.position;
   const index = geometry.index;
   const count = index ? index.count : position.count;
@@ -551,9 +641,29 @@ export function buildCurbBlocks(points, options) {
   alignNormals(samples);
   const blocks = { a: [], b: [] };
   const length = appendRibbon(blocks, samples, 0, thickness, span);
-  const chicane = [];
-  if (options.chicane) {
-    appendRibbon({ a: chicane, b: chicane }, samples, thickness, thickness * 2, 0);
-  }
+  const chicane = options.chicane ? chicanePatch(points) : [];
   return { blocks, chicane, length };
+}
+
+// The chicane is the area whose rim is the curb edge from start to end
+// and the straight line that joins those two points.
+function chicanePatch(points) {
+  if (points.length < 3) return [];
+  const shape = new THREE.Shape();
+  shape.moveTo(points[0].x, points[0].z);
+  for (let i = 1; i < points.length; i += 1) shape.lineTo(points[i].x, points[i].z);
+  shape.closePath();
+  const geometry = new THREE.ShapeGeometry(shape);
+  const position = geometry.attributes.position;
+  const index = geometry.index;
+  const y = (points[0].y || 0) + 0.025;
+  const out = [];
+  const push = (i) => out.push(position.getX(i), y, position.getY(i));
+  if (index) {
+    for (let i = 0; i < index.count; i += 1) push(index.getX(i));
+  } else {
+    for (let i = 0; i < position.count; i += 1) push(i);
+  }
+  geometry.dispose();
+  return out;
 }
