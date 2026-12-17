@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BRAND } from './brand.js';
 import { BUILD_BY_ID, BUILDS, createCoupe, spinWheels } from './car.js';
+import { CAR_HANDLING, KART_HANDLING } from './kart.js';
 import { loadStreetPrelude, STREET_NOSE_YAW } from './prelude.js';
 import { applyAvatarConfig, createAvatar, outdoorFocus, updateAvatar } from './avatar.js';
 import { collisionRadius, normalizeConfig } from '../shared/avatarConfig.js';
@@ -108,14 +109,20 @@ carRig.position.set(0, 0, -2.2);
 carRig.rotation.order = 'YXZ';
 scene.add(carRig);
 
+const carBody = new THREE.Group();
+carBody.name = 'private-car';
+carBody.userData.vehicleKind = 'car';
+carBody.userData.parkYaw = 0;
 const cars = {};
 for (const build of BUILDS) {
   const group = createCoupe(build);
   group.rotation.y = build.id === 'street' ? STREET_NOSE_YAW : COUPE_NOSE_YAW;
   group.visible = build.id === 'street';
-  carRig.add(group);
+  carBody.add(group);
   cars[build.id] = group;
 }
+carRig.add(carBody);
+carRig.userData.activeMesh = carBody;
 loadStreetPrelude();
 
 const state = {
@@ -123,6 +130,7 @@ const state = {
   visualId: 'street',
   equippedId: null,
   selectedId: 'street',
+  vehicle: 'car',
   driveYaw: 0,
   speed: 0,
   lateral: 0,
@@ -392,8 +400,19 @@ function useItem(item) {
     return;
   }
   if (item.kind === 'car') {
-    if (!state.equippedId) openMenu();
-    else enterCar();
+    const parkedAway = state.vehicle !== 'car';
+    if (!state.equippedId && !parkedAway) openMenu();
+    else {
+      if (!state.equippedId) {
+        state.equippedId = 'street';
+        state.selectedId = 'street';
+      }
+      driveVehicle(carBody, 'car');
+    }
+    return;
+  }
+  if (item.kind === 'kart') {
+    driveVehicle(item.mesh, 'kart');
     return;
   }
   if (item.kind === 'rest') {
@@ -462,7 +481,36 @@ function standUp() {
   ui.setMode('foot');
 }
 
-function enterCar() {
+const vehiclePoint = new THREE.Vector3();
+
+function parkActiveMesh() {
+  const mesh = carRig.userData.activeMesh;
+  if (!mesh) return;
+  mesh.getWorldPosition(vehiclePoint);
+  mesh.userData.parkYaw = state.driveYaw;
+  scene.add(mesh);
+  mesh.position.set(vehiclePoint.x, vehiclePoint.y, vehiclePoint.z);
+  mesh.rotation.set(0, state.driveYaw, 0);
+  carRig.userData.activeMesh = null;
+}
+
+function mountMesh(mesh) {
+  if (carRig.userData.activeMesh === mesh) return;
+  parkActiveMesh();
+  mesh.getWorldPosition(vehiclePoint);
+  const yaw = mesh.userData.parkYaw ?? mesh.rotation.y;
+  carRig.position.set(vehiclePoint.x, 0, vehiclePoint.z);
+  carRig.rotation.set(0, yaw, 0);
+  carRig.add(mesh);
+  mesh.position.set(0, 0, 0);
+  mesh.rotation.set(0, 0, 0);
+  carRig.userData.activeMesh = mesh;
+  state.driveYaw = yaw;
+}
+
+function driveVehicle(mesh, kind) {
+  mountMesh(mesh);
+  state.vehicle = kind;
   state.mode = 'drive';
   state.speed = 0;
   state.lateral = 0;
@@ -471,10 +519,11 @@ function enterCar() {
   ui.setMode('drive');
   ui.setPrompt(null);
   ui.hideHint();
+  ui.toast(kind === 'kart' ? 'Go-kart' : 'Coupe');
 }
 
 function exitCar() {
-  const spec = cars[state.visualId].userData.spec;
+  const spec = (state.vehicle === 'kart' ? carRig.userData.activeMesh : cars[state.visualId]).userData.spec;
   const right = rightFromYaw(state.driveYaw);
   const rx = right.x;
   const rz = right.z;
@@ -540,29 +589,48 @@ function driveMax(build, zone) {
   return Math.min(38, speed);
 }
 
-function syncCarSolid() {
-  const spec = cars[state.visualId].userData.spec;
-  const yaw = state.driveYaw;
+function footprint(mesh, spec, yaw) {
+  mesh.getWorldPosition(vehiclePoint);
   const c = Math.abs(Math.cos(yaw));
   const s = Math.abs(Math.sin(yaw));
   const hx = spec.halfW * c + spec.halfL * s;
   const hz = spec.halfW * s + spec.halfL * c;
-  world.carSolid.minX = carRig.position.x - hx;
-  world.carSolid.maxX = carRig.position.x + hx;
-  world.carSolid.minZ = carRig.position.z - hz;
-  world.carSolid.maxZ = carRig.position.z + hz;
-  world.carSolid.active = state.mode !== 'drive';
+  return {
+    minX: vehiclePoint.x - hx,
+    maxX: vehiclePoint.x + hx,
+    minZ: vehiclePoint.z - hz,
+    maxZ: vehiclePoint.z + hz,
+  };
+}
+
+function syncCarSolid() {
+  const carMesh = carBody;
+  const carYaw = carMesh.parent === carRig ? state.driveYaw : (carMesh.userData.parkYaw || 0);
+  const carSpec = cars[state.visualId].userData.spec;
+  Object.assign(world.carSolid, footprint(carMesh, carSpec, carYaw));
+  world.carSolid.active = !(state.mode === 'drive' && state.vehicle === 'car');
+  for (const kart of world.karts) {
+    const driving = state.mode === 'drive' && state.vehicle === 'kart' && carRig.userData.activeMesh === kart.mesh;
+    const yaw = driving ? state.driveYaw : kart.mesh.userData.parkYaw;
+    Object.assign(kart.solid, footprint(kart.mesh, kart.mesh.userData.spec, yaw));
+    kart.solid.active = !driving;
+  }
+}
+
+function placeVehicleItem(item, mesh, markerLift) {
+  mesh.getWorldPosition(vehiclePoint);
+  item.x = vehiclePoint.x;
+  item.z = vehiclePoint.z;
+  const marker = world.markers.find((entry) => entry.userData.item === item);
+  if (marker) marker.userData.baseY = hillHeight(item.x, item.z) + markerLift;
 }
 
 function updateCarItem() {
   const carItem = world.items.find((item) => item.id === 'car');
-  carItem.x = carRig.position.x;
-  carItem.z = carRig.position.z;
-  carItem.prompt = state.equippedId ? 'A · Enter coupe' : 'A · Equip a build';
-  const marker = world.markers.find((entry) => entry.userData.item === carItem);
-  if (marker) {
-    marker.userData.baseY = hillHeight(carItem.x, carItem.z) + 0.35;
-  }
+  placeVehicleItem(carItem, carBody, 0.35);
+  const parkedAway = state.vehicle !== 'car';
+  carItem.prompt = state.equippedId || parkedAway ? 'A · Enter coupe' : 'A · Equip a build';
+  for (const kart of world.karts) placeVehicleItem(kart.item, kart.mesh, 0.7);
 }
 
 function makeSkyTexture() {
@@ -669,24 +737,30 @@ function frame() {
   } else if (state.mode === 'drive') {
     motionSpeed = 0;
     const build = BUILD_BY_ID[state.equippedId || state.visualId];
+    const karting = state.vehicle === 'kart';
     const zone = zoneAt(carRig.position.x, carRig.position.z);
     let throttle = axis.y;
     if (input.held.a) throttle = Math.max(throttle, 1);
     if (input.held.b) throttle = -1;
-    const maxSpeed = driveMax(build, zone);
-    const target = throttle >= 0 ? throttle * maxSpeed : throttle * maxSpeed * 0.32;
-    const rate = input.held.b && state.speed > 1 ? 30 : 16;
+    const maxSpeed = karting ? KART_HANDLING.topSpeed : driveMax(build, zone);
+    const reverse = karting ? KART_HANDLING.reverse : 0.32;
+    const target = throttle >= 0 ? throttle * maxSpeed : throttle * maxSpeed * reverse;
+    const rate = input.held.b && state.speed > 1
+      ? (karting ? KART_HANDLING.brake : CAR_HANDLING.brake)
+      : (karting ? KART_HANDLING.accel : CAR_HANDLING.accel);
     const step = Math.min(rate * dt, Math.max(-rate * dt, target - state.speed));
     state.speed += step;
+    const coast = karting ? KART_HANDLING.coast : CAR_HANDLING.coast;
     if (Math.abs(throttle) < 0.04 && !input.held.a && !input.held.b) {
-      state.speed *= Math.max(0, 1 - 1.8 * dt);
+      state.speed *= Math.max(0, 1 - coast * dt);
     }
-    const grip = build.stats.grip / 100;
+    const grip = karting ? KART_HANDLING.grip : build.stats.grip / 100;
     const steerScale = 0.35 + 0.65 * Math.min(1, Math.abs(state.speed) / 6);
+    const steer = karting ? KART_HANDLING.steer : CAR_HANDLING.steerBase + grip;
     // +yaw swings the nose toward −X (a left turn when facing −Z). Right on
     // the pad is +axis.x, so the car subtracts that from yaw. Sign of speed
     // keeps the same swap while reversing.
-    state.driveYaw -= axis.x * (1.1 + grip) * steerScale * dt * Math.sign(state.speed || 1);
+    state.driveYaw -= axis.x * steer * steerScale * dt * Math.sign(state.speed || 1);
     const slide = Math.abs(axis.x) * (1 - grip) * Math.min(1, Math.abs(state.speed) / 14);
     state.speed *= 1 - slide * dt * 1.5;
     const forward = forwardFromYaw(state.driveYaw);
@@ -697,8 +771,9 @@ function frame() {
     const rz = side.z;
     let vx = fx * state.speed + rx * state.lateral;
     let vz = fz * state.speed + rz * state.lateral;
-    const wheelBase = 1.25;
-    const halfTrack = 0.76;
+    const wheelBase = karting ? KART_HANDLING.wheelBase : CAR_HANDLING.wheelBase;
+    const halfTrack = karting ? KART_HANDLING.halfTrack : CAR_HANDLING.halfTrack;
+    const mass = karting ? KART_HANDLING.mass : CAR_HANDLING.mass;
     const patches = [
       [fx * wheelBase + rx * halfTrack, fz * wheelBase + rz * halfTrack],
       [fx * wheelBase - rx * halfTrack, fz * wheelBase - rz * halfTrack],
@@ -721,9 +796,9 @@ function frame() {
       dt,
       phase: state.travel * 7.5,
     });
-    vx += impulse.dvx;
-    vz += impulse.dvz;
-    state.yawRate += impulse.dyaw;
+    vx += impulse.dvx / mass;
+    vz += impulse.dvz / mass;
+    state.yawRate += impulse.dyaw / mass;
     state.driveYaw += state.yawRate * dt;
     const headed = forwardFromYaw(state.driveYaw);
     const sided = rightFromYaw(state.driveYaw);
@@ -740,7 +815,7 @@ function frame() {
       carRig.position.z,
       moveX * dt,
       moveZ * dt,
-      build.collide,
+      karting ? KART_HANDLING.collide : build.collide,
       world.solids,
       0.35,
     );
@@ -763,10 +838,11 @@ function frame() {
     carRig.rotation.x = Math.atan2(frontH - rearH, wheelBase * 2);
     carRig.rotation.z = Math.atan2(rightH - leftH, halfTrack * 2);
     state.travel += state.speed * dt;
-    spinWheels(cars[state.visualId], state.travel);
+    spinWheels(karting ? carRig.userData.activeMesh : cars[state.visualId], state.travel);
     moving = Math.abs(state.speed) > 0.4;
     const kmh = Math.round(Math.abs(state.speed) * 3.6);
-    ui.setDrive(BUILD_BY_ID[state.equippedId].name, kmh);
+    const driveName = karting ? KART_HANDLING.name : BUILD_BY_ID[state.equippedId || state.visualId].name;
+    ui.setDrive(driveName, kmh);
   }
 
   if (state.mode === 'drive' && !input.looking && performance.now() > cam.lookUntil) {

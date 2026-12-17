@@ -16,6 +16,7 @@ import {
   trackLocalToWorld,
   zoneAt,
 } from './layout.js';
+import { KART_PADDOCK, createKart } from './kart.js';
 import {
   SHAJING_BAR_WIDTH_M,
   SHAJING_BARS,
@@ -369,6 +370,26 @@ export function createWorld(scene, anisotropy = 8) {
     prompt: 'Equip a build',
     dynamic: true,
   });
+  const karts = KART_PADDOCK.map((spot) => {
+    const mesh = createKart(spot.color);
+    mesh.position.set(spot.x, 0, spot.z);
+    mesh.rotation.y = spot.yaw;
+    mesh.userData.parkYaw = spot.yaw;
+    scene.add(mesh);
+    const item = addItem({
+      id: spot.id,
+      kind: 'kart',
+      x: spot.x,
+      z: spot.z,
+      radius: 2.4,
+      markerY: 1.15,
+      prompt: `A · Drive ${spot.name.toLowerCase()} go-kart`,
+    });
+    item.mesh = mesh;
+    const solid = { minX: 0, maxX: 0, minZ: 0, maxZ: 0, active: true, tall: false, kart: true };
+    solids.push(solid);
+    return { id: spot.id, name: spot.name, mesh, item, solid, yaw: spot.yaw };
+  });
   addItem({
     id: 'bench',
     kind: 'menu',
@@ -544,6 +565,7 @@ export function createWorld(scene, anisotropy = 8) {
     trackKm,
     trackLength: scene.userData.trackLength,
     trackSurfaces: scene.userData.trackSurfaces || [],
+    karts,
     buildingCount: scene.userData.buildingCount,
     updatePartKit: rooms.updatePartKit,
     cameraBlocked(x, y, z, options) {
