@@ -1,15 +1,12 @@
 import * as THREE from 'three';
-import { CAD_ASPHALT, CAD_BUILDING, CAD_POND } from './shajingCad.js';
+import { CAD_ASPHALT, CAD_BUILDING, CAD_OFFSET, CAD_POND } from './shajingCad.js';
+import { MAP_HALF, PLAZA_RADIUS, cityEdgeZ, zoneAt } from './layout.js';
 
-const TREE_COUNT = 150;
+const TREE_COUNT = 260;
 const TREE_SEED = 0x5a1e17;
-const MIN_GAP = 9;
-const EDGE_CLEARANCE = 10;
-
-// CAD local metres. Screen-right of the circuit and screen-above the access
-// road: the empty green marked on the editor, and nowhere else.
-export const TREE_GROVE = { minX: 90, maxX: 230, minZ: -120, maxZ: 45 };
-const GROVE = TREE_GROVE;
+const MIN_GAP = 15;
+const EDGE_CLEARANCE = 9;
+const LAND_PAD = 48;
 
 const BLOCKED = new Set([...CAD_ASPHALT, CAD_BUILDING, CAD_POND, 'cad_0', 'cad_1', 'cad_2', 'cad_3', 'cad_4']);
 
@@ -101,26 +98,44 @@ function blockedNearby(raycaster, root, x, z) {
   return false;
 }
 
-function inGrove(x, z) {
-  return x >= GROVE.minX && x <= GROVE.maxX && z >= GROVE.minZ && z <= GROVE.maxZ;
+function worldToLocal(x, z) {
+  return [CAD_OFFSET.x - x, CAD_OFFSET.z - z];
+}
+
+// Empty green of the time-attack land: the circuit zone around the track,
+// wherever the asphalt, road, buildings, ponds, plaza, street, and hills are not.
+function onCircuitGreen(worldX, worldZ) {
+  if (worldX < 8 || worldX > MAP_HALF - 8) return false;
+  if (zoneAt(worldX, worldZ) !== 'circuit') return false;
+  if (worldZ < cityEdgeZ(worldX) + 12) return false;
+  if (Math.hypot(worldX, worldZ) < PLAZA_RADIUS + 8) return false;
+  return true;
 }
 
 function chooseSpots(root) {
   root.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(root);
+  const worldMinX = CAD_OFFSET.x - bounds.max.x;
+  const worldMaxX = CAD_OFFSET.x - bounds.min.x;
+  const worldMinZ = CAD_OFFSET.z - bounds.max.z;
+  const worldMaxZ = CAD_OFFSET.z - bounds.min.z;
+  const minX = Math.max(8, worldMinX - LAND_PAD);
+  const maxX = Math.min(MAP_HALF - 8, worldMaxX + LAND_PAD);
+  const minZ = worldMinZ - LAND_PAD;
+  const maxZ = Math.min(MAP_HALF - 8, worldMaxZ + LAND_PAD);
   const rand = mulberry32(TREE_SEED);
   const raycaster = new THREE.Raycaster();
   const spots = [];
-  const spanX = GROVE.maxX - GROVE.minX;
-  const spanZ = GROVE.maxZ - GROVE.minZ;
-  for (let attempt = 0; attempt < 4000 && spots.length < TREE_COUNT; attempt += 1) {
-    const x = GROVE.minX + rand() * spanX;
-    const z = GROVE.minZ + rand() * spanZ;
-    if (!inGrove(x, z)) continue;
+  for (let attempt = 0; attempt < 12000 && spots.length < TREE_COUNT; attempt += 1) {
+    const worldX = minX + rand() * (maxX - minX);
+    const worldZ = minZ + rand() * (maxZ - minZ);
+    if (!onCircuitGreen(worldX, worldZ)) continue;
+    const [x, z] = worldToLocal(worldX, worldZ);
     raycaster.set(new THREE.Vector3(x, 30, z), new THREE.Vector3(0, -1, 0));
     raycaster.far = 50;
     const hits = raycaster.intersectObject(root, true);
     const hit = firstMeshHit(hits);
-    if (hit && (BLOCKED.has(hit.object.name) || hit.object.name === CAD_POND)) continue;
+    if (hit && BLOCKED.has(hit.object.name)) continue;
     if (blockedNearby(raycaster, root, x, z)) continue;
     const y = hit ? hit.point.y : -3;
     if (spots.some((spot) => Math.hypot(spot.x - x, spot.z - z) < MIN_GAP)) continue;

@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { CAD_GRASS_HEX, CAD_GRASS_SRGB } from '../src/shajingCad.js';
-import { addOutsideTrees, TREE_GROVE } from '../src/shajingTrees.js';
+import { CAD_GRASS_HEX, CAD_GRASS_SRGB, cadToWorld } from '../src/shajingCad.js';
+import { PLAZA_RADIUS, zoneAt } from '../src/layout.js';
+import { addOutsideTrees } from '../src/shajingTrees.js';
 
 test('the surround green is the CAD grass albedo', () => {
   assert.deepEqual(CAD_GRASS_SRGB, [122, 164, 115]);
@@ -35,7 +36,7 @@ test('trees stay off the asphalt and keep a stable count', () => {
   again.add(grass2, asphalt2);
   const second = addOutsideTrees(again);
   assert.equal(first, second);
-  assert.ok(first > 40 && first <= 150);
+  assert.ok(first > 15 && first <= 260);
   const trees = root.getObjectByName('shajing-trees');
   const dummy = new THREE.Object3D();
   trees.children.forEach((mesh) => {
@@ -44,8 +45,10 @@ test('trees stay off the asphalt and keep a stable count', () => {
       dummy.matrix.decompose(dummy.position, dummy.quaternion, dummy.scale);
       const onAsphalt = Math.abs(dummy.position.x) < 8 && Math.abs(dummy.position.z) < 20;
       assert.equal(onAsphalt, false, `${dummy.position.x}, ${dummy.position.z}`);
-      assert.ok(dummy.position.x >= TREE_GROVE.minX && dummy.position.x <= TREE_GROVE.maxX);
-      assert.ok(dummy.position.z >= TREE_GROVE.minZ && dummy.position.z <= TREE_GROVE.maxZ);
+      const [worldX, , worldZ] = cadToWorld(dummy.position.x, dummy.position.y, dummy.position.z);
+      assert.equal(zoneAt(worldX, worldZ), 'circuit');
+      assert.ok(worldX > 0, `hill ${worldX}`);
+      assert.ok(Math.hypot(worldX, worldZ) > PLAZA_RADIUS, `plaza ${worldX}, ${worldZ}`);
     }
   });
 });
