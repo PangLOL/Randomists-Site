@@ -35,7 +35,7 @@ test('trees stay off the asphalt and keep a stable count', () => {
   again.add(grass2, asphalt2);
   const second = addOutsideTrees(again);
   assert.equal(first, second);
-  assert.ok(first > 5 && first <= 52);
+  assert.ok(first > 5 && first <= 200);
   const trees = root.getObjectByName('shajing-trees');
   const dummy = new THREE.Object3D();
   trees.children.forEach((mesh) => {

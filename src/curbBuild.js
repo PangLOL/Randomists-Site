@@ -111,7 +111,82 @@ export function boundaryChains(geometry) {
     });
   }
   chains.sort((a, b) => b.points.length - a.points.length);
+  faceChainsOutward(chains, (x, z) => pointInGeometry(position, index, x, z));
   return chains;
+}
+
+function pointInTriangle(px, pz, ax, az, bx, bz, cx, cz) {
+  const v0x = cx - ax;
+  const v0z = cz - az;
+  const v1x = bx - ax;
+  const v1z = bz - az;
+  const v2x = px - ax;
+  const v2z = pz - az;
+  const dot00 = v0x * v0x + v0z * v0z;
+  const dot01 = v0x * v1x + v0z * v1z;
+  const dot02 = v0x * v2x + v0z * v2z;
+  const dot11 = v1x * v1x + v1z * v1z;
+  const dot12 = v1x * v2x + v1z * v2z;
+  const denom = dot00 * dot11 - dot01 * dot01;
+  if (Math.abs(denom) < 1e-8) return false;
+  const inv = 1 / denom;
+  const u = (dot11 * dot02 - dot01 * dot12) * inv;
+  const v = (dot00 * dot12 - dot01 * dot02) * inv;
+  return u >= -1e-4 && v >= -1e-4 && u + v <= 1.0001;
+}
+
+function pointInGeometry(position, index, x, z) {
+  const count = index ? index.count : position.count;
+  const at = (i) => (index ? index.getX(i) : i);
+  for (let t = 0; t < count; t += 3) {
+    const a = at(t);
+    const b = at(t + 1);
+    const c = at(t + 2);
+    if (pointInTriangle(
+      x, z,
+      position.getX(a), position.getZ(a),
+      position.getX(b), position.getZ(b),
+      position.getX(c), position.getZ(c),
+    )) return true;
+  }
+  return false;
+}
+
+// A sample just off each vertex must land off the asphalt. Outer edges then
+// point out of the circuit, and hole edges point into the grass island.
+// The stored normal does not depend on which way the curb is walked.
+function faceChainsOutward(chains, insideAsphalt) {
+  for (const chain of chains) {
+    for (const point of chain.points) {
+      if (Math.hypot(point.ox, point.oz) < 1e-6) continue;
+      const sx = point.x + point.ox * 0.4;
+      const sz = point.z + point.oz * 0.4;
+      if (insideAsphalt(sx, sz)) {
+        point.ox = -point.ox;
+        point.oz = -point.oz;
+      }
+    }
+  }
+}
+
+// Move along the outline by about `distance` metres. Positive direction
+// follows the chain order. Closed outlines wrap. Open ones stop at the end.
+export function stepAlong(chain, index, direction, distance = 0.55) {
+  const count = chain.points.length;
+  if (count < 2) return index;
+  const sign = direction < 0 ? -1 : 1;
+  let walked = 0;
+  let current = index;
+  for (let n = 0; n < count; n += 1) {
+    const next = chain.closed ? (current + sign + count) % count : current + sign;
+    if (!chain.closed && (next < 0 || next >= count)) return current;
+    const a = chain.points[current];
+    const b = chain.points[next];
+    walked += Math.hypot(b.x - a.x, b.z - a.z);
+    current = next;
+    if (walked >= distance) return current;
+  }
+  return current;
 }
 
 function componentHas(adj, start, target) {

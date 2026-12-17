@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { boundaryChains, buildCurbBlocks, pathBetween } from '../src/curbBuild.js';
+import { boundaryChains, buildCurbBlocks, pathBetween, stepAlong } from '../src/curbBuild.js';
 import { CAD_ROAD_TIP, CAD_TRACK_BODY, cadToWorld } from '../src/shajingCad.js';
 
 test('the access-road tip is the side of the model nearest the garage', () => {
@@ -11,7 +11,7 @@ test('the access-road tip is the side of the model nearest the garage', () => {
   const bodyDist = Math.hypot(body[0], body[2]);
   assert.ok(tipDist < bodyDist, `${tipDist} vs ${bodyDist}`);
   assert.ok(body[0] > tip[0] && body[2] > tip[2]);
-  assert.ok(tip[0] > 40 && tip[2] > 40);
+  assert.ok(tipDist < 34 && tipDist > 26, `tip distance ${tipDist}`);
 });
 
 test('curb blocks alternate outside the asphalt edge', () => {
@@ -39,4 +39,64 @@ test('curb blocks alternate outside the asphalt edge', () => {
     if (x < -0.05 || x > 10.05 || z < -0.05 || z > 10.05) outside = true;
   }
   assert.ok(outside, 'blocks sit off the asphalt');
+  const reversed = [...path].reverse();
+  const back = buildCurbBlocks(reversed, { thickness: 1, span: 2, chicane: false });
+  assertOffSquare(back.blocks.a);
+  assertOffSquare(back.blocks.b);
+});
+
+function assertOffSquare(coords) {
+  for (let i = 0; i < coords.length; i += 3) {
+    const x = coords[i];
+    const z = coords[i + 2];
+    const inside = x > 0.15 && x < 9.85 && z > 0.15 && z < 9.85;
+    assert.equal(inside, false, `${x}, ${z}`);
+  }
+}
+
+test('a hole edge keeps the curb in the grass island, both ways along it', () => {
+  const positions = new Float32Array([
+    0, -3, 0, 20, -3, 0, 20, -3, 20, 0, -3, 20,
+    6, -3, 6, 14, -3, 6, 14, -3, 14, 6, -3, 14,
+  ]);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setIndex([
+    0, 1, 5, 0, 5, 4,
+    1, 2, 6, 1, 6, 5,
+    2, 3, 7, 2, 7, 6,
+    3, 0, 4, 3, 4, 7,
+  ]);
+  const chains = boundaryChains(geometry);
+  const hole = chains.find((chain) => chain.points.every((point) => point.x >= 6 && point.x <= 14));
+  const outer = chains.find((chain) => chain !== hole);
+  assert.ok(hole && outer);
+  for (const chain of [hole, outer]) {
+    for (const long of [false, true]) {
+      const path = pathBetween(chain, 0, 2, long);
+      const built = buildCurbBlocks(path, { thickness: 1, span: 1, chicane: false });
+      const coords = [...built.blocks.a, ...built.blocks.b];
+      assert.ok(coords.length > 0);
+      for (let i = 0; i < coords.length; i += 3) {
+        const x = coords[i];
+        const z = coords[i + 2];
+        const onFrame = x > 0.2 && x < 19.8 && z > 0.2 && z < 19.8 && (x < 5.8 || x > 14.2 || z < 5.8 || z > 14.2);
+        assert.equal(onFrame, false, `${x}, ${z}`);
+      }
+    }
+  }
+});
+
+test('scrub steps a short distance along a closed edge', () => {
+  const positions = new Float32Array([
+    0, -3, 0, 10, -3, 0, 10, -3, 10,
+    0, -3, 0, 10, -3, 10, 0, -3, 10,
+  ]);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const chain = boundaryChains(geometry)[0];
+  const next = stepAlong(chain, 0, 1, 0.55);
+  const prev = stepAlong(chain, next, -1, 0.55);
+  assert.notEqual(next, 0);
+  assert.equal(prev, 0);
 });

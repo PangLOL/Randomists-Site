@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { SHAJING_CAD_URL, CAD_ASPHALT, CAD_GRASS_HEX, CAD_GRASS_LINEAR } from './shajingCad.js';
+import { SHAJING_CAD_URL, CAD_ASPHALT, CAD_GRASS, CAD_GRASS_HEX, CAD_GRASS_LINEAR, CAD_OFFSET, CAD_YAW } from './shajingCad.js';
 import { addOutsideTrees } from './shajingTrees.js';
-import { boundaryChains, buildCurbBlocks, pathBetween, snapToChain, snapToChains } from './curbBuild.js';
+import { boundaryChains, buildCurbBlocks, pathBetween, snapToChain, snapToChains, stepAlong } from './curbBuild.js';
 
 const STORE = 'randomists.shajingCurbs.v1';
 
@@ -28,15 +28,20 @@ scene.add(sun);
 const camera = new THREE.OrthographicCamera(-100, 100, 100, -100, 0.1, 800);
 camera.up.set(0, 0, 1);
 const view = { x: 0, z: 0, radius: 180 };
+const placed = new THREE.Group();
+placed.name = 'shajing-placed';
+placed.rotation.y = CAD_YAW;
+placed.position.set(CAD_OFFSET.x, CAD_OFFSET.y, CAD_OFFSET.z);
+scene.add(placed);
 const curbGroup = new THREE.Group();
 curbGroup.name = 'curbs';
-scene.add(curbGroup);
 const handleGroup = new THREE.Group();
-scene.add(handleGroup);
+placed.add(curbGroup, handleGroup);
 
 let chains = [];
 let runs = [];
 let selected = -1;
+let editPoint = 'start';
 let placing = null;
 let frameId = 0;
 
@@ -118,21 +123,40 @@ function rebuild() {
     if (built.chicane.length) curbGroup.add(meshFromPositions(built.chicane, chicaneColor));
     const start = chain.points[run.start];
     const end = chain.points[run.end];
-    addHandle(start, index === selected ? '#3ddc84' : '#9aa39a', index, 'start');
-    addHandle(end, index === selected ? '#00b4e6' : '#8aa0a8', index, 'end');
+    const active = index === selected;
+    addHandle(start, active && editPoint === 'start' ? '#3ddc84' : '#9aa39a', index, 'start', active && editPoint === 'start');
+    addHandle(end, active && editPoint === 'end' ? '#00b4e6' : '#8aa0a8', index, 'end', active && editPoint === 'end');
   });
   renderList();
   save();
 }
 
-function addHandle(point, color, index, which) {
+function addHandle(point, color, index, which, chosen) {
   const mesh = new THREE.Mesh(
-    new THREE.SphereGeometry(1.1, 12, 10),
-    new THREE.MeshBasicMaterial({ color }),
+    new THREE.SphereGeometry(chosen ? 2.4 : 1.6, 14, 10),
+    new THREE.MeshBasicMaterial({ color, depthTest: false }),
   );
-  mesh.position.set(point.x, point.y + 0.4, point.z);
+  mesh.position.set(point.x, point.y + 0.8, point.z);
+  mesh.renderOrder = 2;
   mesh.userData.handle = { index, which };
   handleGroup.add(mesh);
+}
+
+function showEditPoint() {
+  document.getElementById('edit-start').setAttribute('aria-pressed', editPoint === 'start' ? 'true' : 'false');
+  document.getElementById('edit-end').setAttribute('aria-pressed', editPoint === 'end' ? 'true' : 'false');
+}
+
+function selectPoint(which) {
+  editPoint = which === 'end' ? 'end' : 'start';
+  showEditPoint();
+  const run = selectedRun();
+  if (!run) {
+    setStatus('Place a curb, then choose its start or end.');
+    return;
+  }
+  setStatus(`Editing the ${editPoint} of curb ${selected + 1}. Scrub left or right, or drag the point.`);
+  rebuild();
 }
 
 function renderList() {
@@ -147,7 +171,8 @@ function renderList() {
       selected = index;
       writeControls(run);
       placing = null;
-      setStatus(`Curb ${index + 1}. Drag a handle to move its start or end.`);
+      showEditPoint();
+      setStatus(`Curb ${index + 1}. The ${editPoint} point is selected. Scrub or drag it.`);
       rebuild();
     });
     item.append(button);
@@ -199,6 +224,7 @@ function loadStored() {
 
 function fitCamera(object) {
   const box = new THREE.Box3().setFromObject(object);
+  box.expandByPoint(new THREE.Vector3(0, 0, 0));
   view.x = (box.min.x + box.max.x) * 0.5;
   view.z = (box.min.z + box.max.z) * 0.5;
   view.radius = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * 0.55;
@@ -221,7 +247,7 @@ function resize() {
 
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
-const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 3);
+const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(CAD_OFFSET.y - 3));
 const hitPoint = new THREE.Vector3();
 
 function pointerWorld(event) {
@@ -229,7 +255,8 @@ function pointerWorld(event) {
   pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
-  return raycaster.ray.intersectPlane(plane, hitPoint) ? hitPoint.clone() : null;
+  if (!raycaster.ray.intersectPlane(plane, hitPoint)) return null;
+  return { x: CAD_OFFSET.x - hitPoint.x, z: CAD_OFFSET.z - hitPoint.z, y: hitPoint.y };
 }
 
 let drag = null;
@@ -251,8 +278,11 @@ function onPointerDown(event) {
   if (hits[0]?.object.userData.handle) {
     drag.handle = hits[0].object.userData.handle;
     selected = drag.handle.index;
+    editPoint = drag.handle.which;
+    showEditPoint();
     writeControls(runs[selected]);
     placing = null;
+    setStatus(`Editing the ${editPoint} of curb ${selected + 1}. Scrub left or right, or drag the point.`);
   }
 }
 
@@ -283,7 +313,7 @@ function onPointerMove(event) {
     const spanX = camera.right - camera.left;
     const spanZ = camera.top - camera.bottom;
     const rect = renderer.domElement.getBoundingClientRect();
-    view.x -= (event.movementX / rect.width) * spanX;
+    view.x += (event.movementX / rect.width) * spanX;
     view.z += (event.movementY / rect.height) * spanZ;
     resize();
   }
@@ -305,8 +335,10 @@ function onPointerUp(event) {
   const nearest = runs.findIndex((run) => run.chainIndex === snap.chainIndex && (run.start === snap.index || run.end === snap.index));
   if (nearest >= 0) {
     selected = nearest;
+    editPoint = runs[nearest].end === snap.index ? 'end' : 'start';
+    showEditPoint();
     writeControls(runs[nearest]);
-    setStatus(`Curb ${nearest + 1}. Drag a handle to move its start or end.`);
+    setStatus(`Editing the ${editPoint} of curb ${nearest + 1}. Scrub left or right, or drag the point.`);
     rebuild();
   }
 }
@@ -349,10 +381,64 @@ function placePoint(world) {
     colorB: document.getElementById('color-b').value,
   });
   selected = runs.length - 1;
+  editPoint = 'end';
   placing = null;
-  setStatus(`Curb ${selected + 1} is on the outside of that edge. Adjust the sliders, or add another.`);
+  showEditPoint();
+  setStatus(`Curb ${selected + 1} is outside the asphalt. The end point is selected. Scrub or drag it.`);
   rebuild();
 }
+
+function scrub(direction) {
+  const run = selectedRun();
+  if (!run) {
+    setStatus('Place a curb, then select its start or end.');
+    return;
+  }
+  const chain = chains[run.chainIndex];
+  if (!chain) return;
+  const current = editPoint === 'end' ? run.end : run.start;
+  const other = editPoint === 'end' ? run.start : run.end;
+  let next = stepAlong(chain, current, direction, 0.55);
+  if (next === other) next = stepAlong(chain, next, direction, 0.55);
+  if (next === other || next === current) return;
+  const point = chain.points[next];
+  if (editPoint === 'end') {
+    run.end = next;
+    run.bx = point.x;
+    run.bz = point.z;
+  } else {
+    run.start = next;
+    run.ax = point.x;
+    run.az = point.z;
+  }
+  setStatus(`Moved the ${editPoint} of curb ${selected + 1} along the edge.`);
+  rebuild();
+}
+
+function holdScrub(button, direction) {
+  let timer = 0;
+  const stop = () => {
+    if (timer) window.clearInterval(timer);
+    timer = 0;
+    button.removeEventListener('pointerup', stop);
+    button.removeEventListener('pointercancel', stop);
+    button.removeEventListener('pointerleave', stop);
+  };
+  button.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    scrub(direction);
+    stop();
+    timer = window.setInterval(() => scrub(direction), 90);
+    button.addEventListener('pointerup', stop);
+    button.addEventListener('pointercancel', stop);
+    button.addEventListener('pointerleave', stop);
+  });
+}
+
+document.getElementById('edit-start').addEventListener('click', () => selectPoint('start'));
+document.getElementById('edit-end').addEventListener('click', () => selectPoint('end'));
+holdScrub(document.getElementById('scrub-left'), -1);
+holdScrub(document.getElementById('scrub-right'), 1);
 
 document.getElementById('curb-add').addEventListener('click', () => {
   placing = { step: 'start' };
@@ -452,6 +538,10 @@ loader.load(SHAJING_CAD_URL, (gltf) => {
   const root = gltf.scene;
   root.traverse((node) => {
     if (!node.isMesh) return;
+    if (CAD_GRASS.has(node.name)) {
+      node.visible = false;
+      return;
+    }
     node.material.side = THREE.DoubleSide;
     if (node.name === 'cad_11') chains = boundaryChains(node.geometry);
   });
@@ -465,11 +555,18 @@ loader.load(SHAJING_CAD_URL, (gltf) => {
     }),
   );
   grass.rotation.x = -Math.PI / 2;
-  grass.position.y = -3.08;
+  grass.position.y = 0;
   grass.name = 'curb-grass-ground';
-  scene.add(grass);
-  scene.add(root);
-  fitCamera(root);
+  const plaza = new THREE.Mesh(
+    new THREE.CircleGeometry(34, 48),
+    new THREE.MeshStandardMaterial({ color: '#f3ead7', roughness: 0.9, metalness: 0 }),
+  );
+  plaza.rotation.x = -Math.PI / 2;
+  plaza.position.y = 0.02;
+  plaza.name = 'garage-plaza';
+  scene.add(grass, plaza);
+  placed.add(root);
+  fitCamera(placed);
   loadStored();
   writeControls(selectedRun());
   rebuild();
@@ -485,7 +582,7 @@ window.__curbEditor = {
   get runs() { return runs; },
   get chains() { return chains; },
   project(x, z) {
-    const vector = new THREE.Vector3(x, -3, z).project(camera);
+    const vector = new THREE.Vector3(CAD_OFFSET.x - x, CAD_OFFSET.y - 3, CAD_OFFSET.z - z).project(camera);
     const rect = renderer.domElement.getBoundingClientRect();
     return {
       x: rect.left + (vector.x * 0.5 + 0.5) * rect.width,

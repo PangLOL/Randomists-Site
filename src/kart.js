@@ -37,9 +37,9 @@ export const CAR_HANDLING = {
 // On the CAD pit apron, track-side of the buildings, after the model is
 // turned so the access road points toward the garage. Nose points east.
 const PIT_BAYS = [
-  { id: 'kart-red', name: 'Red', color: '#e23b2f', x: 184.4, z: 218.6 },
-  { id: 'kart-yellow', name: 'Yellow', color: '#f0c14a', x: 248.8, z: 224.1 },
-  { id: 'kart-blue', name: 'Blue', color: '#2f6fe0', x: 299.3, z: 219.7 },
+  { id: 'kart-red', name: 'Red', color: '#e23b2f', x: 141.0, z: 171.5 },
+  { id: 'kart-yellow', name: 'Yellow', color: '#f0c14a', x: 205.4, z: 177.0 },
+  { id: 'kart-blue', name: 'Blue', color: '#2f6fe0', x: 255.9, z: 172.6 },
 ];
 
 export const KART_PADDOCK = PIT_BAYS.map((bay) => ({

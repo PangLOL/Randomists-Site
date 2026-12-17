@@ -733,7 +733,7 @@ function addTrack(scene, solids) {
   scene.userData.trackLength = SHAJING_LAP_M;
   scene.userData.trackKm = km;
   scene.userData.trackSurfaces = [];
-  scene.userData.gantryPoint = { x: 240, z: 228 };
+  scene.userData.gantryPoint = { x: 196.6, z: 180.9 };
   const group = new THREE.Group();
   group.name = 'shajing-cad';
   group.rotation.y = CAD_YAW;

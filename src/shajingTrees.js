@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { CAD_ASPHALT, CAD_BUILDING, CAD_GRASS, CAD_POND } from './shajingCad.js';
 
-const TREE_COUNT = 52;
+const TREE_COUNT = 200;
 const TREE_SEED = 0x5a1e17;
-const MIN_GAP = 14;
-const EDGE_CLEARANCE = 3.5;
+const MIN_GAP = 12;
+const EDGE_CLEARANCE = 10;
 
 const BLOCKED = new Set([...CAD_ASPHALT, CAD_BUILDING, CAD_POND, 'cad_0', 'cad_1', 'cad_2', 'cad_3', 'cad_4']);
 
@@ -53,6 +53,7 @@ function treeGeometry(kind) {
   }
   const geometry = mergeParts(parts);
   paint(geometry, 1.3, [0.45, 0.32, 0.2], kind === 2 ? [0.28, 0.46, 0.18] : [0.2, 0.4, 0.14]);
+  geometry.scale(2.8, 2.8, 2.8);
   return geometry;
 }
 
@@ -102,7 +103,7 @@ function chooseSpots(root) {
   const rand = mulberry32(TREE_SEED);
   const raycaster = new THREE.Raycaster();
   const spots = [];
-  for (let attempt = 0; attempt < 800 && spots.length < TREE_COUNT; attempt += 1) {
+  for (let attempt = 0; attempt < 6000 && spots.length < TREE_COUNT; attempt += 1) {
     const x = bounds.min.x - pad + rand() * (bounds.max.x - bounds.min.x + pad * 2);
     const z = bounds.min.z - pad + rand() * (bounds.max.z - bounds.min.z + pad * 2);
     raycaster.set(new THREE.Vector3(x, 30, z), new THREE.Vector3(0, -1, 0));
@@ -127,7 +128,7 @@ function chooseSpots(root) {
       y,
       z,
       kind: Math.floor(rand() * 3),
-      scale: 0.8 + rand() * 0.55,
+      scale: 1.15 + rand() * 0.7,
       yaw: rand() * Math.PI * 2,
       tint: 0.84 + rand() * 0.28,
     });

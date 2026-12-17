@@ -22,6 +22,15 @@
     </header>
     <aside class="curb-panel" aria-label="Curb controls">
       <p id="curb-status">Loading the CAD model.</p>
+      <div class="curb-choice" id="edit-point">
+        <span>Edit point</span>
+        <button id="edit-start" type="button" aria-pressed="true">Start</button>
+        <button id="edit-end" type="button" aria-pressed="false">End</button>
+      </div>
+      <div class="curb-choice">
+        <button id="scrub-left" type="button">Scrub left</button>
+        <button id="scrub-right" type="button">Scrub right</button>
+      </div>
       <label class="curb-slide">Thickness <output id="thick-out">1.20 m</output>
         <input id="curb-thick" type="range" min="0.25" max="3.5" step="0.05" value="1.2" />
       </label>

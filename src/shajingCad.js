@@ -10,7 +10,10 @@ export const SHAJING_CAD_URL = '/assets/shajing/shajing-cad-no-curbs.glb';
 // into the circuit. A half turn about Y sends the CAD tip (positive X and
 // Z) toward the origin.
 export const CAD_YAW = Math.PI;
-export const CAD_OFFSET = { x: 220, y: 3.06, z: 240 };
+// The pale disk around the garage is a 34 m plaza. The access-road tip sits
+// 4 m inside that disk so the road end overlaps the garage land. Rotation
+// stays a half turn; only this translation changed.
+export const CAD_OFFSET = { x: 176.55, y: 3.06, z: 192.94 };
 
 // Measured from the CAD asphalt. Tip is the far end of the access road.
 // Track is the body of the circuit, on the other side of the pit buildings.
