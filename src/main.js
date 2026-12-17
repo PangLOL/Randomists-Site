@@ -28,6 +28,7 @@ import {
   yawFromForward,
 } from './facing.js';
 import { hillHeight, placeName, surfaceY, zoneAt } from './layout.js';
+import { surfaceContactImpulse } from './surfaceDrag.js';
 
 const rootStyle = document.documentElement.style;
 rootStyle.setProperty('--brand-hash-magenta', BRAND.hashMagenta);
@@ -88,6 +89,10 @@ fill.position.set(-6, 4, -4);
 scene.add(fill);
 
 const world = createWorld(scene, renderer.capabilities.getMaxAnisotropy());
+const surfaceRay = new THREE.Raycaster();
+const surfaceOrigin = new THREE.Vector3();
+const surfaceDown = new THREE.Vector3(0, -1, 0);
+const surfaceNormal = new THREE.Vector3();
 
 const storedLook = loadAvatarStore();
 let avatarConfig = storedLook.config;
@@ -120,6 +125,8 @@ const state = {
   selectedId: 'street',
   driveYaw: 0,
   speed: 0,
+  lateral: 0,
+  yawRate: 0,
   travel: 0,
   rest: null,
 };
@@ -458,6 +465,8 @@ function standUp() {
 function enterCar() {
   state.mode = 'drive';
   state.speed = 0;
+  state.lateral = 0;
+  state.yawRate = 0;
   avatar.visible = false;
   ui.setMode('drive');
   ui.setPrompt(null);
@@ -482,8 +491,44 @@ function exitCar() {
   avatar.rotation.y = yawFromForward(faceX, faceZ);
   cam.yaw = avatar.rotation.y;
   state.speed = 0;
+  state.lateral = 0;
+  state.yawRate = 0;
   state.mode = 'foot';
   ui.setMode('foot');
+}
+
+function sampleSurfaceContacts(x, z, y, patches, vx, vz, yawRate) {
+  const targets = world.trackSurfaces;
+  if (!targets?.length) return [];
+  const contacts = [];
+  const axles = ['front', 'front', 'rear', 'rear'];
+  const sides = [1, -1, 1, -1];
+  for (let i = 0; i < patches.length; i += 1) {
+    const [dx, dz] = patches[i];
+    surfaceOrigin.set(x + dx, y + 2.4, z + dz);
+    surfaceRay.set(surfaceOrigin, surfaceDown);
+    surfaceRay.far = 4.2;
+    const hits = surfaceRay.intersectObjects(targets, false);
+    const hit = hits[0];
+    const kind = hit?.object?.userData?.driveSurface;
+    if (kind !== 'curb' && kind !== 'grass') continue;
+    const faceNormal = hit.face?.normal;
+    if (!faceNormal) continue;
+    surfaceNormal.copy(faceNormal).transformDirection(hit.object.matrixWorld);
+    contacts.push({
+      surface: kind,
+      axle: axles[i] || 'rear',
+      side: sides[i] || 1,
+      nx: surfaceNormal.x,
+      ny: surfaceNormal.y,
+      nz: surfaceNormal.z,
+      vx: vx + yawRate * dz,
+      vz: vz - yawRate * dx,
+      px: x + dx,
+      pz: z + dz,
+    });
+  }
+  return contacts;
 }
 
 function driveMax(build, zone) {
@@ -650,21 +695,8 @@ function frame() {
     const side = rightFromYaw(state.driveYaw);
     const rx = side.x;
     const rz = side.z;
-    const desiredX = carRig.position.x + fx * state.speed * dt;
-    const desiredZ = carRig.position.z + fz * state.speed * dt;
-    const solved = stepCircle(
-      carRig.position.x,
-      carRig.position.z,
-      fx * state.speed * dt,
-      fz * state.speed * dt,
-      build.collide,
-      world.solids,
-      0.35,
-    );
-    if (Math.hypot(solved.x - desiredX, solved.z - desiredZ) > 0.04) state.speed *= 0.35;
-    // Nose is local −Z. Positive pitch lifts the nose; positive roll lifts
-    // the right side. Sample the dirt under the four contact patches so the
-    // body follows the slope instead of staying level to the horizon.
+    let vx = fx * state.speed + rx * state.lateral;
+    let vz = fz * state.speed + rz * state.lateral;
     const wheelBase = 1.25;
     const halfTrack = 0.76;
     const patches = [
@@ -673,6 +705,53 @@ function frame() {
       [-fx * wheelBase + rx * halfTrack, -fz * wheelBase + rz * halfTrack],
       [-fx * wheelBase - rx * halfTrack, -fz * wheelBase - rz * halfTrack],
     ];
+    const impulse = surfaceContactImpulse({
+      contacts: sampleSurfaceContacts(
+        carRig.position.x,
+        carRig.position.z,
+        carRig.position.y,
+        patches,
+        vx,
+        vz,
+        state.yawRate,
+      ),
+      forward: { x: fx, z: fz },
+      right: { x: rx, z: rz },
+      origin: { x: carRig.position.x, z: carRig.position.z },
+      dt,
+      phase: state.travel * 7.5,
+    });
+    vx += impulse.dvx;
+    vz += impulse.dvz;
+    state.yawRate += impulse.dyaw;
+    state.driveYaw += state.yawRate * dt;
+    const headed = forwardFromYaw(state.driveYaw);
+    const sided = rightFromYaw(state.driveYaw);
+    state.speed = vx * headed.x + vz * headed.z;
+    state.lateral = vx * sided.x + vz * sided.z;
+    state.lateral *= Math.exp(-3.2 * dt);
+    state.yawRate *= Math.exp(-2.4 * dt);
+    const moveX = headed.x * state.speed + sided.x * state.lateral;
+    const moveZ = headed.z * state.speed + sided.z * state.lateral;
+    const desiredX = carRig.position.x + moveX * dt;
+    const desiredZ = carRig.position.z + moveZ * dt;
+    const solved = stepCircle(
+      carRig.position.x,
+      carRig.position.z,
+      moveX * dt,
+      moveZ * dt,
+      build.collide,
+      world.solids,
+      0.35,
+    );
+    if (Math.hypot(solved.x - desiredX, solved.z - desiredZ) > 0.04) {
+      state.speed *= 0.35;
+      state.lateral *= 0.35;
+      state.yawRate *= 0.35;
+    }
+    // Nose is local −Z. Positive pitch lifts the nose; positive roll lifts
+    // the right side. Sample the dirt under the four contact patches so the
+    // body follows the slope instead of staying level to the horizon.
     const heights = patches.map(([dx, dz]) => hillHeight(solved.x + dx, solved.z + dz));
     const frontH = (heights[0] + heights[1]) * 0.5;
     const rearH = (heights[2] + heights[3]) * 0.5;
@@ -825,11 +904,29 @@ if (import.meta.env.DEV) {
     zoom(dist) {
       cam.dist = Math.max(2.3, Math.min(34, dist));
     },
+    wheelsAt(x, z, yaw = 0) {
+      const forward = forwardFromYaw(yaw);
+      const side = rightFromYaw(yaw);
+      const patches = [
+        [forward.x * 1.25 + side.x * 0.76, forward.z * 1.25 + side.z * 0.76],
+        [forward.x * 1.25 - side.x * 0.76, forward.z * 1.25 - side.z * 0.76],
+        [-forward.x * 1.25 + side.x * 0.76, -forward.z * 1.25 + side.z * 0.76],
+        [-forward.x * 1.25 - side.x * 0.76, -forward.z * 1.25 - side.z * 0.76],
+      ];
+      return sampleSurfaceContacts(x, z, 0.2, patches, 0, 0, 0).map((hit) => ({
+        surface: hit.surface,
+        axle: hit.axle,
+        side: hit.side,
+      }));
+    },
     driveAt(x, z, yaw, lookYaw = 0.9) {
       state.mode = 'drive';
       state.equippedId = 'street';
       state.visualId = 'street';
       state.driveYaw = yaw;
+      state.speed = 0;
+      state.lateral = 0;
+      state.yawRate = 0;
       cam.lookYaw = lookYaw;
       cam.lookPitch = -0.42;
       cam.driveDist = 7;

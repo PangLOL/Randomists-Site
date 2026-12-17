@@ -543,6 +543,7 @@ export function createWorld(scene, anisotropy = 8) {
     groundMap,
     trackKm,
     trackLength: scene.userData.trackLength,
+    trackSurfaces: scene.userData.trackSurfaces || [],
     buildingCount: scene.userData.buildingCount,
     updatePartKit: rooms.updatePartKit,
     cameraBlocked(x, y, z, options) {
@@ -691,10 +692,11 @@ function makeWindowTexture() {
 }
 
 function addTrack(scene, solids) {
-  addCircuitGround(scene);
-  addAsphalt(scene);
+  const grass = addCircuitGround(scene);
+  const asphalt = addAsphalt(scene);
   addClosureLines(scene);
-  addCircuitCurbs(scene);
+  const curbs = addCircuitCurbs(scene);
+  scene.userData.trackSurfaces = [grass, asphalt, curbs].filter(Boolean);
   addPitBuildings(scene, solids);
 
   const length = SHAJING_LAP_M;
@@ -762,6 +764,7 @@ function addAsphalt(scene) {
   mesh.position.y = 0.08;
   mesh.receiveShadow = true;
   scene.add(mesh);
+  return tagDriveSurface(mesh, 'asphalt');
 }
 
 // Samples an open polyline in world metres, keeping the distance along it.
@@ -869,6 +872,13 @@ function addRibbonMesh(scene, lines, width, y, colorAt, offset) {
   );
   mesh.receiveShadow = true;
   scene.add(mesh);
+  return mesh;
+}
+
+function tagDriveSurface(mesh, kind) {
+  if (!mesh) return null;
+  mesh.userData.driveSurface = kind;
+  return mesh;
 }
 
 function addClosureLines(scene) {
@@ -919,10 +929,11 @@ function addCircuitGround(scene) {
   mesh.position.y = 0.025;
   mesh.receiveShadow = true;
   scene.add(mesh);
+  return tagDriveSurface(mesh, 'grass');
 }
 
 function addCircuitCurbs(scene) {
-  addRibbonMesh(
+  return tagDriveSurface(addRibbonMesh(
     scene,
     SHAJING_CURBS,
     SHAJING_CURB_WIDTH_M,
@@ -934,7 +945,7 @@ function addCircuitCurbs(scene) {
       white: [0.95, 0.95, 0.93],
     },
     -4,
-  );
+  ), 'curb');
 }
 
 function addPitBuildings(scene, solids) {
