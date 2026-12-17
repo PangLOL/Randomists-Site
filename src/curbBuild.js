@@ -54,7 +54,112 @@ export function trackEdgesFromGrass(grassGeometries, asphaltGeometry, moreAsphal
   }
   chains.sort((a, b) => spanLength(b.points) - spanLength(a.points));
   for (const chain of infieldEdges(asphaltGeometries, chains)) chains.push(chain);
+  joinContinuations(chains);
   return chains;
+}
+
+function endHeading(points, atEnd) {
+  const index = atEnd ? points.length - 1 : 0;
+  const prev = atEnd ? points.length - 2 : 1;
+  const dx = points[index].x - points[prev].x;
+  const dz = points[index].z - points[prev].z;
+  const length = Math.hypot(dx, dz) || 1;
+  return { dx: dx / length, dz: dz / length };
+}
+
+// Pit openings break one side of the road into short pieces. If two open
+// ends point at each other across a few metres, they are that same side.
+function joinContinuations(chains) {
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = 0; i < chains.length && !changed; i += 1) {
+      if (chains[i].closed || chains[i].points.length < 2) continue;
+      for (let j = i + 1; j < chains.length; j += 1) {
+        if (chains[j].closed || chains[j].points.length < 2) continue;
+        const joined = continueChains(chains[i], chains[j]);
+        if (!joined) continue;
+        chains[i] = joined;
+        chains.splice(j, 1);
+        changed = true;
+        break;
+      }
+    }
+  }
+}
+
+function continueChains(a, b) {
+  const options = [
+    { aEnd: true, bEnd: false },
+    { aEnd: true, bEnd: true },
+    { aEnd: false, bEnd: false },
+    { aEnd: false, bEnd: true },
+  ];
+  let best = null;
+  for (const option of options) {
+    const ea = endHeading(a.points, option.aEnd);
+    const eb = endHeading(b.points, option.bEnd);
+    const ax = option.aEnd ? a.points[a.points.length - 1].x : a.points[0].x;
+    const az = option.aEnd ? a.points[a.points.length - 1].z : a.points[0].z;
+    const bx = option.bEnd ? b.points[b.points.length - 1].x : b.points[0].x;
+    const bz = option.bEnd ? b.points[b.points.length - 1].z : b.points[0].z;
+    const dx = bx - ax;
+    const dz = bz - az;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.4 || dist > 14) continue;
+    const along = ea.dx * dx + ea.dz * dz;
+    const facing = -(ea.dx * eb.dx + ea.dz * eb.dz);
+    if (along < 0.4 || facing < 0.5) continue;
+    const align = facing;
+    if (!best || align > best.align) best = { ...option, dist, align };
+  }
+  if (!best) return null;
+  const ap = best.aEnd ? a.points : [...a.points].reverse();
+  const bp = best.bEnd ? [...b.points].reverse() : [...b.points];
+  const from = ap[ap.length - 1];
+  const to = bp[0];
+  const span = Math.hypot(to.x - from.x, to.z - from.z);
+  const steps = Math.max(1, Math.round(span / 0.75));
+  const bridge = [];
+  for (let step = 1; step < steps; step += 1) {
+    const t = step / steps;
+    bridge.push({
+      x: from.x + (to.x - from.x) * t,
+      y: from.y,
+      z: from.z + (to.z - from.z) * t,
+      ox: from.ox,
+      oz: from.oz,
+    });
+  }
+  return { closed: false, points: [...ap, ...bridge, ...bp] };
+}
+
+// A pit mouth is a short break in the hole test where the outline still
+// follows one side of the road. Keep that break when it is a continuation,
+// not a spike that leaves the edge and comes back.
+function holeRunWithMouths(chain, field) {
+  const flags = chain.points.map((point) => field.nearHole(point.x, point.z));
+  const keep = flags.slice();
+  let index = 0;
+  while (index < flags.length) {
+    if (flags[index]) {
+      index += 1;
+      continue;
+    }
+    const start = index;
+    let length = 0;
+    while (index < flags.length && !flags[index]) {
+      if (index > start) length += Math.hypot(chain.points[index].x - chain.points[index - 1].x, chain.points[index].z - chain.points[index - 1].z);
+      index += 1;
+    }
+    const before = start > 0 && flags[start - 1];
+    const after = index < flags.length && flags[index];
+    const chord = Math.hypot(chain.points[Math.max(start, index - 1)].x - chain.points[start].x, chain.points[Math.max(start, index - 1)].z - chain.points[start].z);
+    if (!before || !after || length > 8) continue;
+    if (chord < length * 0.7) continue;
+    for (let k = start; k < index; k += 1) keep[k] = true;
+  }
+  return keep;
 }
 
 // The grass borders above sit on the outside of the asphalt. A grass island
@@ -69,33 +174,41 @@ function infieldEdges(geometries, existing) {
   const field = enclosureGrid(geometries);
   if (!field) return [];
   const added = [];
-  const nearCovered = (x, z) => {
+  const sameEdge = (point) => {
+    let best = null;
+    let bestDist = 2;
     for (let i = 0; i < covered.length; i += 1) {
-      if (Math.hypot(covered[i].x - x, covered[i].z - z) < 4) return true;
+      const dist = Math.hypot(covered[i].x - point.x, covered[i].z - point.z);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = covered[i];
+      }
     }
-    return false;
+    if (!best) return false;
+    const dot = Math.abs((point.ox || 0) * (best.ox || 0) + (point.oz || 0) * (best.oz || 0));
+    return dot > 0.75;
   };
   for (const geometry of geometries) {
     if (!geometry) continue;
     for (const chain of boundaryChains(geometry)) {
+      const keep = holeRunWithMouths(chain, field);
       let run = [];
       const flush = () => {
         if (run.length < 8) {
           run = [];
           return;
         }
-        const length = spanLength(run);
-        const mid = run[run.length >> 1];
-        const whole = run.length === chain.points.length && chain.closed;
-        if (length >= 8 && !nearCovered(mid.x, mid.z)) {
+        const fresh = run.filter((point) => !sameEdge(point));
+        const whole = run.length === chain.points.length && chain.closed && fresh.length === run.length;
+        if (spanLength(fresh) >= 8) {
           const points = run.map((point) => ({ ...point }));
           added.push({ closed: whole, points });
           for (const point of points) covered.push(point);
         }
         run = [];
       };
-      for (const point of chain.points) {
-        if (field.nearHole(point.x, point.z)) run.push(point);
+      for (let i = 0; i < chain.points.length; i += 1) {
+        if (keep[i]) run.push(chain.points[i]);
         else flush();
       }
       flush();
