@@ -102,32 +102,22 @@ function dropRetrace(points) {
   return points.filter((_, index) => keep[index]);
 }
 
-// A pit mouth is a short break in the hole test where the outline still
-// follows one side of the road. Keep that break when it is a continuation,
-// not a spike that leaves the edge and comes back.
-function holeRunWithMouths(chain, field) {
-  const flags = chain.points.map((point) => field.nearHole(point.x, point.z));
-  const keep = flags.slice();
-  let index = 0;
-  while (index < flags.length) {
-    if (flags[index]) {
-      index += 1;
-      continue;
-    }
-    const start = index;
-    let length = 0;
-    while (index < flags.length && !flags[index]) {
-      if (index > start) length += Math.hypot(chain.points[index].x - chain.points[index - 1].x, chain.points[index].z - chain.points[index - 1].z);
-      index += 1;
-    }
-    const before = start > 0 && flags[start - 1];
-    const after = index < flags.length && flags[index];
-    const chord = Math.hypot(chain.points[Math.max(start, index - 1)].x - chain.points[start].x, chain.points[Math.max(start, index - 1)].z - chain.points[start].z);
-    if (!before || !after || length > 8) continue;
-    if (chord < length * 0.7) continue;
-    for (let k = start; k < index; k += 1) keep[k] = true;
-  }
-  return keep;
+// A pit-mouth contour can leave the grass, cross the asphalt corner, and
+// end on the gray pavement. That pavement point is a selectable hook, so a
+// curb placed there sits on the apron. Drop pavement points from either
+// end and keep the grass shore of the curve.
+function trimAsphaltEnds(points, geometries) {
+  const inside = (point) => geometries.some((geometry) => geometry && pointInGeometry(
+    geometry.attributes.position,
+    geometry.index,
+    point.x,
+    point.z,
+  ));
+  let start = 0;
+  let end = points.length;
+  while (start < end && inside(points[start])) start += 1;
+  while (end > start && inside(points[end - 1])) end -= 1;
+  return points.slice(start, end);
 }
 
 // The grass borders above sit on the outside of the asphalt. A grass island
@@ -159,7 +149,7 @@ function infieldEdges(geometries, existing) {
   for (const geometry of geometries) {
     if (!geometry) continue;
     for (const chain of boundaryChains(geometry)) {
-      const keep = holeRunWithMouths(chain, field);
+      const keep = chain.points.map((point) => field.nearHole(point.x, point.z));
       let run = [];
       const flush = () => {
         if (run.length < 8) {
@@ -169,8 +159,12 @@ function infieldEdges(geometries, existing) {
         const fresh = run.filter((point) => !sameEdge(point));
         const whole = run.length === chain.points.length && chain.closed && fresh.length === run.length;
         if (spanLength(fresh) >= 8) {
-          const points = run.map((point) => ({ ...point }));
-          added.push({ closed: whole, points });
+          const points = trimAsphaltEnds(run.map((point) => ({ ...point })), geometries);
+          if (points.length < 8) {
+            run = [];
+            return;
+          }
+          added.push({ closed: whole && points.length === run.length, points });
           for (const point of points) covered.push(point);
         }
         run = [];

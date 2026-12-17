@@ -290,6 +290,95 @@ test('two close marks on the sweeper follow the curve, not an out-and-back', () 
   assert.ok(offAsphalt > onAsphalt, `grass ${offAsphalt} asphalt ${onAsphalt}`);
 });
 
+test('the pit-mouth hook on the pavement is not a selectable edge', () => {
+  const data = fs.readFileSync(new URL('../public/assets/shajing/shajing-cad-no-curbs.glb', import.meta.url));
+  const jsonLen = data.readUInt32LE(12);
+  const json = JSON.parse(data.subarray(20, 20 + jsonLen).toString());
+  const bin = data.subarray(20 + jsonLen + 8);
+  const view = (idx) => {
+    const accessor = json.accessors[idx];
+    const bufferView = json.bufferViews[accessor.bufferView];
+    const start = (bufferView.byteOffset || 0) + (accessor.byteOffset || 0);
+    const width = accessor.type === 'VEC3' ? 3 : 1;
+    const slice = bin.subarray(start, start + accessor.count * width * 4);
+    const copy = new Uint8Array(slice.byteLength);
+    copy.set(slice);
+    return accessor.componentType === 5126 ? new Float32Array(copy.buffer) : new Uint32Array(copy.buffer);
+  };
+  const geom = (meshIndex) => {
+    const primitive = json.meshes[meshIndex].primitives[0];
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(view(primitive.attributes.POSITION), 3));
+    if (primitive.indices != null) geometry.setIndex(new THREE.BufferAttribute(view(primitive.indices), 1));
+    return geometry;
+  };
+  const asphalt = [geom(11), geom(12)];
+  const inside = (x, z) => asphalt.some((geometry) => {
+    const position = geometry.attributes.position;
+    const asphaltIndex = geometry.index;
+    for (let t = 0; t < asphaltIndex.count; t += 3) {
+      const a = asphaltIndex.getX(t);
+      const b = asphaltIndex.getX(t + 1);
+      const c = asphaltIndex.getX(t + 2);
+      const ax = position.getX(a);
+      const az = position.getZ(a);
+      const bx = position.getX(b);
+      const bz = position.getZ(b);
+      const cx = position.getX(c);
+      const cz = position.getZ(c);
+      const area = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+      const ab = (x - ax) * (bz - az) - (bx - ax) * (z - az);
+      const bc = (x - bx) * (cz - bz) - (cx - bx) * (z - bz);
+      const ca = (x - cx) * (az - cz) - (ax - cx) * (z - cz);
+      if (((ab >= 0 && bc >= 0 && ca >= 0) || (ab <= 0 && bc <= 0 && ca <= 0)) && area !== 0) return true;
+    }
+    return false;
+  });
+  const chains = trackEdgesFromGrass([6, 7, 8, 9].map(geom), asphalt[0], [asphalt[1]]);
+  let nearest = Infinity;
+  chains.forEach((chain) => {
+    chain.points.forEach((point) => {
+      nearest = Math.min(nearest, Math.hypot(point.x - 41.55, point.z - 2.23));
+    });
+  });
+  assert.ok(nearest > 0.8, `pavement hook still selectable at ${nearest}`);
+  let best = null;
+  chains.forEach((chain) => {
+    let start = 0;
+    let end = 0;
+    let startDist = Infinity;
+    let endDist = Infinity;
+    chain.points.forEach((point, index) => {
+      const toStart = Math.hypot(point.x - 47.4, point.z + 5.3);
+      const toEnd = Math.hypot(point.x - 48.6, point.z + 8.6);
+      if (toStart < startDist) {
+        startDist = toStart;
+        start = index;
+      }
+      if (toEnd < endDist) {
+        endDist = toEnd;
+        end = index;
+      }
+    });
+    if (startDist > 1 || endDist > 1) return;
+    const path = pathBetween(chain, start, end, false);
+    let length = 0;
+    for (let i = 1; i < path.length; i += 1) {
+      length += Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z);
+    }
+    if (path.some((point) => Math.hypot(point.x - 41.55, point.z - 2.23) < 1)) return;
+    if (!best || length < best.length) best = { length, path };
+  });
+  assert.ok(best, 'the inside of the pit-opening curve is not one edge');
+  assert.ok(best.length < 8, `inside path ${best.length}`);
+  const built = buildCurbBlocks(best.path, { thickness: 1.2, span: 2, chicane: false });
+  for (const coords of [built.blocks.a, built.blocks.b]) {
+    for (let i = 0; i < coords.length; i += 3) {
+      assert.equal(inside(coords[i], coords[i + 2]), false, `${coords[i]}, ${coords[i + 2]}`);
+    }
+  }
+});
+
 test('a chicane is the patch between the curb edge and the straight chord', () => {
   const path = [];
   for (let i = 0; i <= 8; i += 1) {
