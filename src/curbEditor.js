@@ -554,6 +554,7 @@ loader.load(SHAJING_CAD_URL, (gltf) => {
   const root = gltf.scene;
   const grassGeoms = [];
   let asphaltGeom = null;
+  const moreAsphalt = [];
   root.traverse((node) => {
     if (!node.isMesh) return;
     if (CAD_GRASS.has(node.name)) {
@@ -562,8 +563,9 @@ loader.load(SHAJING_CAD_URL, (gltf) => {
     }
     node.material.side = THREE.DoubleSide;
     if (node.name === 'cad_11') asphaltGeom = node.geometry;
+    if (node.name === 'cad_12') moreAsphalt.push(node.geometry);
   });
-  chains = trackEdgesFromGrass(grassGeoms, asphaltGeom);
+  chains = trackEdgesFromGrass(grassGeoms, asphaltGeom, moreAsphalt);
   addOutsideTrees(root);
   const grass = new THREE.Mesh(
     new THREE.PlaneGeometry(4000, 4000),

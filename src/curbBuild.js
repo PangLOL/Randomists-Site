@@ -29,7 +29,8 @@ function outwardOf(ax, az, bx, bz, cx, cz) {
 // not replaced by long chords that cut across the track.
 // Curb edges taken from the grass-mesh boundary where it meets the asphalt.
 // Those edges include the straights the asphalt grid contour was skipping.
-export function trackEdgesFromGrass(grassGeometries, asphaltGeometry) {
+export function trackEdgesFromGrass(grassGeometries, asphaltGeometry, moreAsphalt = []) {
+  const asphaltGeometries = [asphaltGeometry, ...moreAsphalt].filter(Boolean);
   const chains = [];
   for (const geometry of grassGeometries) {
     for (const chain of edgeChains(geometry)) {
@@ -52,7 +53,162 @@ export function trackEdgesFromGrass(grassGeometries, asphaltGeometry) {
     ));
   }
   chains.sort((a, b) => spanLength(b.points) - spanLength(a.points));
+  for (const chain of infieldEdges(asphaltGeometries, chains)) chains.push(chain);
   return chains;
+}
+
+// The grass borders above sit on the outside of the asphalt. A grass island
+// inside a loop is the hole in that asphalt, so its shore comes from the
+// asphalt contour where the contour faces the hole. The contour is already
+// stepped onto the grass.
+function infieldEdges(geometries, existing) {
+  const covered = [];
+  for (const chain of existing) {
+    for (const point of chain.points) covered.push(point);
+  }
+  const field = enclosureGrid(geometries);
+  if (!field) return [];
+  const added = [];
+  const nearCovered = (x, z) => {
+    for (let i = 0; i < covered.length; i += 1) {
+      if (Math.hypot(covered[i].x - x, covered[i].z - z) < 4) return true;
+    }
+    return false;
+  };
+  for (const geometry of geometries) {
+    if (!geometry) continue;
+    for (const chain of boundaryChains(geometry)) {
+      let run = [];
+      const flush = () => {
+        if (run.length < 8) {
+          run = [];
+          return;
+        }
+        const length = spanLength(run);
+        const mid = run[run.length >> 1];
+        const whole = run.length === chain.points.length && chain.closed;
+        if (length >= 8 && !nearCovered(mid.x, mid.z)) {
+          const points = run.map((point) => ({ ...point }));
+          added.push({ closed: whole, points });
+          for (const point of points) covered.push(point);
+        }
+        run = [];
+      };
+      for (const point of chain.points) {
+        if (field.nearHole(point.x, point.z)) run.push(point);
+        else flush();
+      }
+      flush();
+    }
+  }
+  return added;
+}
+
+function enclosureGrid(geometries) {
+  const triangles = [];
+  for (const geometry of geometries) {
+    if (!geometry) continue;
+    const position = geometry.attributes.position;
+    const index = geometry.index;
+    const count = index ? index.count : position.count;
+    const at = (i) => (index ? index.getX(i) : i);
+    for (let t = 0; t < count; t += 3) {
+      const a = at(t);
+      const b = at(t + 1);
+      const c = at(t + 2);
+      triangles.push([
+        position.getX(a), position.getZ(a),
+        position.getX(b), position.getZ(b),
+        position.getX(c), position.getZ(c),
+      ]);
+    }
+  }
+  if (!triangles.length) return null;
+  let minX = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxZ = -Infinity;
+  for (const tri of triangles) {
+    for (let i = 0; i < 6; i += 2) {
+      minX = Math.min(minX, tri[i]);
+      maxX = Math.max(maxX, tri[i]);
+      minZ = Math.min(minZ, tri[i + 1]);
+      maxZ = Math.max(maxZ, tri[i + 1]);
+    }
+  }
+  const cell = 1.5;
+  minX -= 4;
+  minZ -= 4;
+  maxX += 4;
+  maxZ += 4;
+  const cols = Math.max(1, Math.ceil((maxX - minX) / cell));
+  const rows = Math.max(1, Math.ceil((maxZ - minZ) / cell));
+  if (cols * rows > 400000) return null;
+  const grid = new Uint8Array(cols * rows);
+  const mark = (x, z) => {
+    const col = Math.floor((x - minX) / cell);
+    const row = Math.floor((z - minZ) / cell);
+    if (col < 0 || row < 0 || col >= cols || row >= rows) return;
+    grid[row * cols + col] = 1;
+  };
+  const draw = (ax, az, bx, bz) => {
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.4));
+    for (let i = 0; i <= steps; i += 1) {
+      const t = i / steps;
+      mark(ax + (bx - ax) * t, az + (bz - az) * t);
+    }
+  };
+  for (const tri of triangles) {
+    draw(tri[0], tri[1], tri[2], tri[3]);
+    draw(tri[2], tri[3], tri[4], tri[5]);
+    draw(tri[4], tri[5], tri[0], tri[1]);
+  }
+  const barrier = new Uint8Array(grid);
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      if (!grid[row * cols + col]) continue;
+      for (let dr = -1; dr <= 1; dr += 1) {
+        for (let dc = -1; dc <= 1; dc += 1) {
+          const nr = row + dr;
+          const nc = col + dc;
+          if (nr < 0 || nc < 0 || nr >= rows || nc >= cols) continue;
+          barrier[nr * cols + nc] = 1;
+        }
+      }
+    }
+  }
+  const outside = new Uint8Array(cols * rows);
+  const queue = [0];
+  outside[0] = 1;
+  for (let qi = 0; qi < queue.length; qi += 1) {
+    const row = Math.floor(queue[qi] / cols);
+    const col = queue[qi] % cols;
+    for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nr = row + dr;
+      const nc = col + dc;
+      if (nr < 0 || nc < 0 || nr >= rows || nc >= cols) continue;
+      const next = nr * cols + nc;
+      if (outside[next] || barrier[next]) continue;
+      outside[next] = 1;
+      queue.push(next);
+    }
+  }
+  return {
+    nearHole(x, z) {
+      const col = Math.floor((x - minX) / cell);
+      const row = Math.floor((z - minZ) / cell);
+      for (let dr = -2; dr <= 2; dr += 1) {
+        for (let dc = -2; dc <= 2; dc += 1) {
+          const nr = row + dr;
+          const nc = col + dc;
+          if (nr < 0 || nc < 0 || nr >= rows || nc >= cols) continue;
+          const index = nr * cols + nc;
+          if (!barrier[index] && !outside[index]) return true;
+        }
+      }
+      return false;
+    },
+  };
 }
 
 function nearAsphalt(geometry, x, z, limit) {

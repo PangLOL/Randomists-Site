@@ -155,6 +155,52 @@ test('grass edges keep a straight that meets the asphalt', () => {
   assert.ok(Math.max(...xs) - Math.min(...xs) > 30);
 });
 
+function framePositions() {
+  const coords = [];
+  const push = (x0, z0, x1, z1) => {
+    const steps = 8;
+    for (let i = 0; i < steps; i += 1) {
+      const a = x0 + ((x1 - x0) * i) / steps;
+      const b = x0 + ((x1 - x0) * (i + 1)) / steps;
+      const c = z0 + ((z1 - z0) * i) / steps;
+      const d = z0 + ((z1 - z0) * (i + 1)) / steps;
+      const horizontal = Math.abs(z1 - z0) < Math.abs(x1 - x0);
+      if (horizontal) {
+        coords.push(a, -3, z0, b, -3, z0, b, -3, z1, a, -3, z0, b, -3, z1, a, -3, z1);
+      } else {
+        coords.push(x0, -3, c, x1, -3, c, x1, -3, d, x0, -3, c, x1, -3, d, x0, -3, d);
+      }
+    }
+  };
+  push(0, 0, 40, 8);
+  push(0, 32, 40, 40);
+  push(0, 8, 8, 32);
+  push(32, 8, 40, 32);
+  return new Float32Array(coords);
+}
+
+test('an inner grass island keeps a selectable edge on the grass side', () => {
+  const asphalt = new THREE.BufferGeometry();
+  asphalt.setAttribute('position', new THREE.BufferAttribute(framePositions(), 3));
+  const grass = new THREE.BufferGeometry();
+  grass.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+    0, -3, -12, 40, -3, -12, 40, -3, 0,
+    0, -3, -12, 40, -3, 0, 0, -3, 0,
+  ]), 3));
+  const chains = trackEdgesFromGrass([grass], asphalt);
+  const inner = chains.find((chain) => chain.points.every((point) => point.x > 4 && point.x < 36 && point.z > 4 && point.z < 36));
+  assert.ok(inner, 'inner shore missing');
+  const path = inner.points.slice(0, Math.min(inner.points.length, 12));
+  const built = buildCurbBlocks(path, { thickness: 1.2, span: 2, chicane: false });
+  const coords = [...built.blocks.a, ...built.blocks.b];
+  for (let i = 0; i < coords.length; i += 3) {
+    const x = coords[i];
+    const z = coords[i + 2];
+    const onAsphalt = (z < 8.2 || z > 31.8 || x < 8.2 || x > 31.8) && x > -0.2 && x < 40.2 && z > -0.2 && z < 40.2;
+    assert.equal(onAsphalt, false, `${x}, ${z}`);
+  }
+});
+
 test('a chicane is the patch between the curb edge and the straight chord', () => {
   const path = [];
   for (let i = 0; i <= 8; i += 1) {
