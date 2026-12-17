@@ -1,10 +1,15 @@
 import * as THREE from 'three';
-import { CAD_ASPHALT, CAD_BUILDING, CAD_GRASS, CAD_POND } from './shajingCad.js';
+import { CAD_ASPHALT, CAD_BUILDING, CAD_POND } from './shajingCad.js';
 
-const TREE_COUNT = 200;
+const TREE_COUNT = 150;
 const TREE_SEED = 0x5a1e17;
-const MIN_GAP = 12;
+const MIN_GAP = 9;
 const EDGE_CLEARANCE = 10;
+
+// CAD local metres. Screen-right of the circuit and screen-above the access
+// road: the empty green marked on the editor, and nowhere else.
+export const TREE_GROVE = { minX: 90, maxX: 230, minZ: -120, maxZ: 45 };
+const GROVE = TREE_GROVE;
 
 const BLOCKED = new Set([...CAD_ASPHALT, CAD_BUILDING, CAD_POND, 'cad_0', 'cad_1', 'cad_2', 'cad_3', 'cad_4']);
 
@@ -96,32 +101,28 @@ function blockedNearby(raycaster, root, x, z) {
   return false;
 }
 
+function inGrove(x, z) {
+  return x >= GROVE.minX && x <= GROVE.maxX && z >= GROVE.minZ && z <= GROVE.maxZ;
+}
+
 function chooseSpots(root) {
   root.updateMatrixWorld(true);
-  const bounds = new THREE.Box3().setFromObject(root);
-  const pad = 28;
   const rand = mulberry32(TREE_SEED);
   const raycaster = new THREE.Raycaster();
   const spots = [];
-  for (let attempt = 0; attempt < 6000 && spots.length < TREE_COUNT; attempt += 1) {
-    const x = bounds.min.x - pad + rand() * (bounds.max.x - bounds.min.x + pad * 2);
-    const z = bounds.min.z - pad + rand() * (bounds.max.z - bounds.min.z + pad * 2);
+  const spanX = GROVE.maxX - GROVE.minX;
+  const spanZ = GROVE.maxZ - GROVE.minZ;
+  for (let attempt = 0; attempt < 4000 && spots.length < TREE_COUNT; attempt += 1) {
+    const x = GROVE.minX + rand() * spanX;
+    const z = GROVE.minZ + rand() * spanZ;
+    if (!inGrove(x, z)) continue;
     raycaster.set(new THREE.Vector3(x, 30, z), new THREE.Vector3(0, -1, 0));
     raycaster.far = 50;
     const hits = raycaster.intersectObject(root, true);
     const hit = firstMeshHit(hits);
-    const outside = x < bounds.min.x || x > bounds.max.x || z < bounds.min.z || z > bounds.max.z;
-    let y = -3;
-    if (hit && CAD_GRASS.has(hit.object.name)) {
-      if (hits.some((item) => item.object.name === CAD_POND)) continue;
-      if (blockedNearby(raycaster, root, x, z)) continue;
-      y = hit.point.y;
-    } else if (!hit && outside) {
-      y = -3;
-    } else {
-      continue;
-    }
-    if (hit && BLOCKED.has(hit.object.name)) continue;
+    if (hit && (BLOCKED.has(hit.object.name) || hit.object.name === CAD_POND)) continue;
+    if (blockedNearby(raycaster, root, x, z)) continue;
+    const y = hit ? hit.point.y : -3;
     if (spots.some((spot) => Math.hypot(spot.x - x, spot.z - z) < MIN_GAP)) continue;
     spots.push({
       x,

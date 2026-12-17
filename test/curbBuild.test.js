@@ -87,6 +87,42 @@ test('a hole edge keeps the curb in the grass island, both ways along it', () =>
   }
 });
 
+test('a curved curb follows the bend without crossing the asphalt', () => {
+  const positions = [];
+  const index = [];
+  const segments = 48;
+  const inner = 12;
+  const outer = 20;
+  for (let i = 0; i <= segments; i += 1) {
+    const angle = (i / segments) * Math.PI;
+    positions.push(Math.cos(angle) * inner, -3, Math.sin(angle) * inner);
+    positions.push(Math.cos(angle) * outer, -3, Math.sin(angle) * outer);
+    if (i < segments) {
+      const a = i * 2;
+      index.push(a, a + 1, a + 3, a, a + 3, a + 2);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(index);
+  const chains = boundaryChains(geometry);
+  const arc = chains[0];
+  assert.ok(arc.points.length > 40, `contour ${arc.points.length}`);
+  let longest = 0;
+  for (let i = 1; i < arc.points.length; i += 1) {
+    longest = Math.max(longest, Math.hypot(arc.points[i].x - arc.points[i - 1].x, arc.points[i].z - arc.points[i - 1].z));
+  }
+  assert.ok(longest < 3, `edge ${longest}`);
+  const built = buildCurbBlocks(arc.points, { thickness: 1.2, span: 2, chicane: false });
+  const coords = [...built.blocks.a, ...built.blocks.b];
+  for (let i = 0; i < coords.length; i += 3) {
+    const radius = Math.hypot(coords[i], coords[i + 2]);
+    const angle = Math.atan2(coords[i + 2], coords[i]);
+    const onRoad = angle > 0.08 && angle < Math.PI - 0.08 && radius > 12.4 && radius < 19.6;
+    assert.equal(onRoad, false, `${coords[i]}, ${coords[i + 2]}`);
+  }
+});
+
 test('scrub steps a short distance along a closed edge', () => {
   const positions = new Float32Array([
     0, -3, 0, 10, -3, 0, 10, -3, 10,

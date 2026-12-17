@@ -398,7 +398,8 @@ function scrub(direction) {
   if (!chain) return;
   const current = editPoint === 'end' ? run.end : run.start;
   const other = editPoint === 'end' ? run.start : run.end;
-  let next = stepAlong(chain, current, direction, 0.55);
+  const distance = Number(document.getElementById('scrub-dist').value);
+  let next = stepAlong(chain, current, direction, distance);
   if (next === other) next = stepAlong(chain, next, direction, 0.55);
   if (next === other || next === current) return;
   const point = chain.points[next];
@@ -411,7 +412,7 @@ function scrub(direction) {
     run.ax = point.x;
     run.az = point.z;
   }
-  setStatus(`Moved the ${editPoint} of curb ${selected + 1} along the edge.`);
+  setStatus(`Moved the ${editPoint} of curb ${selected + 1} by ${distance.toFixed(2)} m.`);
   rebuild();
 }
 
@@ -480,6 +481,10 @@ document.getElementById('curb-download').addEventListener('click', () => {
     (error) => setStatus(`Could not build the GLB. ${error?.message || ''}`),
     { binary: true },
   );
+});
+
+document.getElementById('scrub-dist').addEventListener('input', () => {
+  document.getElementById('scrub-out').textContent = `${Number(document.getElementById('scrub-dist').value).toFixed(2)} m`;
 });
 
 for (const id of ['curb-thick', 'curb-span', 'curb-chicane', 'color-a', 'color-b']) {

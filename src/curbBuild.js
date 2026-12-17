@@ -22,10 +22,147 @@ function outwardOf(ax, az, bx, bz, cx, cz) {
   return [nx, nz];
 }
 
-// Boundary polylines of an asphalt mesh. Vertices are welded in XZ so a
-// triangle soup still yields the track edge. Each point carries a unit
-// outward normal in XZ, pointing off the asphalt.
+// Boundary polylines of an asphalt mesh. A small clean mesh keeps its
+// triangle edges. A large CAD mesh is contoured on a grid so curves are
+// not replaced by long chords that cut across the track.
 export function boundaryChains(geometry) {
+  if (geometry.attributes.position.count > 80) return contourChains(geometry);
+  return edgeChains(geometry);
+}
+
+const CELL = 0.4;
+
+function contourChains(geometry) {
+  const position = geometry.attributes.position;
+  const index = geometry.index;
+  const count = index ? index.count : position.count;
+  const at = (i) => (index ? index.getX(i) : i);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (let i = 0; i < position.count; i += 1) {
+    minX = Math.min(minX, position.getX(i));
+    maxX = Math.max(maxX, position.getX(i));
+    minZ = Math.min(minZ, position.getZ(i));
+    maxZ = Math.max(maxZ, position.getZ(i));
+  }
+  const originX = minX - CELL;
+  const originZ = minZ - CELL;
+  const cols = Math.ceil((maxX - minX) / CELL) + 3;
+  const rows = Math.ceil((maxZ - minZ) / CELL) + 3;
+  const grid = new Uint8Array(cols * rows);
+  const fill = (x, z) => {
+    const c = Math.floor((x - originX) / CELL);
+    const r = Math.floor((z - originZ) / CELL);
+    if (c < 0 || r < 0 || c >= cols || r >= rows) return;
+    grid[r * cols + c] = 1;
+  };
+  for (let t = 0; t < count; t += 3) {
+    const a = at(t);
+    const b = at(t + 1);
+    const c = at(t + 2);
+    const ax = position.getX(a);
+    const az = position.getZ(a);
+    const bx = position.getX(b);
+    const bz = position.getZ(b);
+    const cx = position.getX(c);
+    const cz = position.getZ(c);
+    const minCX = Math.floor((Math.min(ax, bx, cx) - originX) / CELL);
+    const maxCX = Math.ceil((Math.max(ax, bx, cx) - originX) / CELL);
+    const minRZ = Math.floor((Math.min(az, bz, cz) - originZ) / CELL);
+    const maxRZ = Math.ceil((Math.max(az, bz, cz) - originZ) / CELL);
+    for (let r = minRZ; r <= maxRZ; r += 1) {
+      for (let col = minCX; col <= maxCX; col += 1) {
+        const x = originX + (col + 0.5) * CELL;
+        const z = originZ + (r + 0.5) * CELL;
+        if (pointInTriangle(x, z, ax, az, bx, bz, cx, cz)) fill(x, z);
+      }
+    }
+  }
+  const next = new Map();
+  const occupied = (col, row) => col >= 0 && row >= 0 && col < cols && row < rows && grid[row * cols + col] === 1;
+  const link = (x0, z0, x1, z1) => next.set(`${x0},${z0}`, `${x1},${z1}`);
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      if (!occupied(col, row)) continue;
+      if (!occupied(col, row + 1)) link(col + 1, row + 1, col, row + 1);
+      if (!occupied(col, row - 1)) link(col, row, col + 1, row);
+      if (!occupied(col + 1, row)) link(col + 1, row, col + 1, row + 1);
+      if (!occupied(col - 1, row)) link(col, row + 1, col, row);
+    }
+  }
+  const used = new Set();
+  const chains = [];
+  for (const start of next.keys()) {
+    if (used.has(start)) continue;
+    const raw = [];
+    let cursor = start;
+    let guard = 0;
+    while (cursor && !used.has(cursor) && guard < next.size + 2) {
+      used.add(cursor);
+      const [gx, gz] = cursor.split(',').map(Number);
+      raw.push({ x: originX + gx * CELL, y: -3, z: originZ + gz * CELL, ox: 0, oz: 0 });
+      cursor = next.get(cursor);
+      guard += 1;
+    }
+    if (raw.length < 8) continue;
+    let points = chaikin(chaikin(raw, true), true);
+    points = resampleOpen(points, 0.5);
+    applyTangentNormals(points, true);
+    chains.push({ closed: true, points });
+  }
+  chains.sort((a, b) => b.points.length - a.points.length);
+  faceChainsOutward(chains, (x, z) => pointInGeometry(position, index, x, z));
+  // The grid contour sits inside the filled cells. Step it out so the
+  // curb's inner edge is off the asphalt, including on a bend.
+  for (const chain of chains) {
+    for (const point of chain.points) {
+      point.x += point.ox * (CELL + 0.25);
+      point.z += point.oz * (CELL + 0.25);
+    }
+  }
+  return chains;
+}
+
+function chaikin(points, closed) {
+  const out = [];
+  const count = points.length;
+  const last = closed ? count : count - 1;
+  for (let i = 0; i < last; i += 1) {
+    const a = points[i];
+    const b = points[(i + 1) % count];
+    out.push({
+      x: a.x * 0.75 + b.x * 0.25, y: a.y, z: a.z * 0.75 + b.z * 0.25, ox: 0, oz: 0,
+    });
+    out.push({
+      x: a.x * 0.25 + b.x * 0.75, y: b.y, z: a.z * 0.25 + b.z * 0.75, ox: 0, oz: 0,
+    });
+  }
+  return out;
+}
+
+function applyTangentNormals(points, closed) {
+  const count = points.length;
+  for (let i = 0; i < count; i += 1) {
+    const prev = points[(i - 1 + count) % count];
+    const next = points[(i + 1) % count];
+    if (!closed && (i === 0 || i === count - 1)) continue;
+    const dx = next.x - prev.x;
+    const dz = next.z - prev.z;
+    const len = Math.hypot(dx, dz) || 1;
+    points[i].ox = dz / len;
+    points[i].oz = -dx / len;
+  }
+  if (!closed && count > 1) {
+    points[0].ox = points[1].ox;
+    points[0].oz = points[1].oz;
+    points[count - 1].ox = points[count - 2].ox;
+    points[count - 1].oz = points[count - 2].oz;
+  }
+}
+
+function edgeChains(geometry) {
   const position = geometry.attributes.position;
   const index = geometry.index;
   const count = index ? index.count : position.count;
@@ -301,71 +438,122 @@ function pushQuad(target, a, b, c, d, y) {
   );
 }
 
-// Solid alternating blocks along an offset of the edge. The inner edge of
-// each block lies on the asphalt boundary, so the curb sits outside the
-// driving surface. A chicane is a second solid band further outside, in
-// one of the two curb colours.
-export function buildCurbBlocks(points, options) {
-  const thickness = Math.max(0.05, options.thickness);
-  const span = Math.max(0.05, options.span);
-  const center = offsetPath(points, thickness * 0.5);
-  const blocks = { a: [], b: [] };
-  let cursor = 0;
+function alignNormals(points) {
+  for (let i = 1; i < points.length; i += 1) {
+    const prev = points[i - 1];
+    const point = points[i];
+    if (prev.ox * point.ox + prev.oz * point.oz < 0) {
+      point.ox = -point.ox;
+      point.oz = -point.oz;
+    }
+  }
+}
+
+function resampleOpen(points, step) {
+  if (points.length < 2) return points.map((point) => ({ ...point }));
+  const out = [{ ...points[0] }];
+  let carry = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1];
+    const b = points[i];
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    if (len < 1e-6) continue;
+    let walked = 0;
+    while (carry + (len - walked) >= step - 1e-6) {
+      const need = step - carry;
+      walked += need;
+      const t = walked / len;
+      const ox = a.ox + (b.ox - a.ox) * t;
+      const oz = a.oz + (b.oz - a.oz) * t;
+      const nlen = Math.hypot(ox, oz) || 1;
+      out.push({
+        x: a.x + (b.x - a.x) * t,
+        y: a.y,
+        z: a.z + (b.z - a.z) * t,
+        ox: ox / nlen,
+        oz: oz / nlen,
+      });
+      carry = 0;
+    }
+    carry += len - walked;
+  }
+  out.push({ ...points[points.length - 1] });
+  return out;
+}
+
+function crossSection(point, inner, outer) {
+  return {
+    y: point.y,
+    ix: point.x + point.ox * inner,
+    iz: point.z + point.oz * inner,
+    ox: point.x + point.ox * outer,
+    oz: point.z + point.oz * outer,
+  };
+}
+
+function lerpSection(a, b, t) {
+  return {
+    y: a.y,
+    ix: a.ix + (b.ix - a.ix) * t,
+    iz: a.iz + (b.iz - a.iz) * t,
+    ox: a.ox + (b.ox - a.ox) * t,
+    oz: a.oz + (b.oz - a.oz) * t,
+  };
+}
+
+// One continuous ribbon. Consecutive blocks share an edge, so a curve
+// stays flush instead of leaving gaps or spiked corners.
+function appendRibbon(target, samples, inner, outer, span) {
+  if (samples.length < 2) return 0;
+  const sections = samples.map((point) => crossSection(point, inner, outer));
   let colour = 0;
   let walked = 0;
-  for (let i = 1; i < center.length; i += 1) {
-    let ax = center[i - 1].x;
-    let az = center[i - 1].z;
-    const bx = center[i].x;
-    const bz = center[i].z;
-    let remain = Math.hypot(bx - ax, bz - az);
-    if (remain < 1e-4) continue;
-    const ox = center[i].ox;
-    const oz = center[i].oz;
+  let cursor = 0;
+  for (let i = 1; i < sections.length; i += 1) {
+    const start = sections[i - 1];
+    const end = sections[i];
+    const seg = Math.hypot(samples[i].x - samples[i - 1].x, samples[i].z - samples[i - 1].z);
+    if (seg < 1e-6) continue;
+    let remain = seg;
+    let from = start;
     while (remain > 1e-4) {
-      const room = span - walked;
+      const room = span ? span - walked : remain;
       const step = Math.min(room, remain);
-      const t = step / Math.hypot(bx - ax, bz - az);
-      const nx = ax + (bx - ax) * t;
-      const nz = az + (bz - az) * t;
-      const half = thickness * 0.5;
-      const y = center[i].y;
+      const cut = step >= remain - 1e-6 ? end : lerpSection(start, end, (seg - remain + step) / seg);
+      const bucket = span && colour % 2 === 1 ? target.b : target.a;
       pushQuad(
-        colour % 2 === 0 ? blocks.a : blocks.b,
-        { x: ax - ox * half, z: az - oz * half },
-        { x: ax + ox * half, z: az + oz * half },
-        { x: nx + ox * half, z: nz + oz * half },
-        { x: nx - ox * half, z: nz - oz * half },
-        y,
+        bucket,
+        { x: from.ix, z: from.iz },
+        { x: from.ox, z: from.oz },
+        { x: cut.ox, z: cut.oz },
+        { x: cut.ix, z: cut.iz },
+        from.y,
       );
       walked += step;
       remain -= step;
-      ax = nx;
-      az = nz;
       cursor += step;
-      if (walked >= span - 1e-4) {
+      from = cut;
+      if (span && walked >= span - 1e-4) {
         walked = 0;
         colour += 1;
       }
     }
   }
+  return cursor;
+}
 
+// Solid alternating blocks along the outside of the edge. Samples follow
+// the curve, and each block meets the next on a shared edge.
+export function buildCurbBlocks(points, options) {
+  const thickness = Math.max(0.05, options.thickness);
+  const span = Math.max(0.05, options.span);
+  const samples = resampleOpen(points.map((point) => ({ ...point })), Math.min(0.45, span));
+  alignNormals(samples);
+  const blocks = { a: [], b: [] };
+  const length = appendRibbon(blocks, samples, 0, thickness, span);
   const chicane = [];
   if (options.chicane) {
-    const outer = offsetPath(points, thickness * 1.5);
-    for (let i = 1; i < outer.length; i += 1) {
-      const a = outer[i - 1];
-      const b = outer[i];
-      const half = thickness * 0.5;
-      pushQuad(
-        chicane,
-        { x: a.x - a.ox * half, z: a.z - a.oz * half },
-        { x: a.x + a.ox * half, z: a.z + a.oz * half },
-        { x: b.x + b.ox * half, z: b.z + b.oz * half },
-        { x: b.x - b.ox * half, z: b.z - b.oz * half },
-        b.y,
-      );
-    }
+    appendRibbon({ a: chicane, b: chicane }, samples, thickness, thickness * 2, 0);
   }
-  return { blocks, chicane, length: cursor };
+  return { blocks, chicane, length };
 }
