@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAD_ASPHALT, CAD_BUILDING, CAD_OFFSET, CAD_POND } from './shajingCad.js';
+import { CAD_ASPHALT, CAD_BUILDING, CAD_OFFSET, CAD_POND, CAD_ROAD_TIP } from './shajingCad.js';
 import { MAP_HALF, PLAZA_RADIUS, cityEdgeZ, zoneAt } from './layout.js';
 
 const TREE_COUNT = 260;
@@ -7,6 +7,10 @@ const TREE_SEED = 0x5a1e17;
 const MIN_GAP = 15;
 const EDGE_CLEARANCE = 9;
 const LAND_PAD = 48;
+// Widest canopy is the 1.9 m cone, scaled by the mesh and the largest instance.
+// 16 m from the access-road edge leaves about 6 m of open grass beyond that canopy.
+export const ROAD_MARGIN = 16;
+const MASK_CELL = 1.5;
 
 const BLOCKED = new Set([...CAD_ASPHALT, CAD_BUILDING, CAD_POND, 'cad_0', 'cad_1', 'cad_2', 'cad_3', 'cad_4']);
 
@@ -112,6 +116,204 @@ function onCircuitGreen(worldX, worldZ) {
   return true;
 }
 
+// Infield pockets are the grass the asphalt loop encloses. The leading road
+// is the asphalt spur from the garage tip up to that loop.
+function circuitMask(root) {
+  const triangles = asphaltTriangles(root);
+  if (!triangles.length) return () => true;
+  let minX = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxZ = -Infinity;
+  for (const tri of triangles) {
+    for (let i = 0; i < 6; i += 2) {
+      minX = Math.min(minX, tri[i]);
+      maxX = Math.max(maxX, tri[i]);
+      minZ = Math.min(minZ, tri[i + 1]);
+      maxZ = Math.max(maxZ, tri[i + 1]);
+    }
+  }
+  minX -= 8;
+  minZ -= 8;
+  maxX += 8;
+  maxZ += 8;
+  const cols = Math.ceil((maxX - minX) / MASK_CELL);
+  const rows = Math.ceil((maxZ - minZ) / MASK_CELL);
+  const grid = new Uint8Array(cols * rows);
+  const mark = (x, z) => {
+    const c = Math.floor((x - minX) / MASK_CELL);
+    const r = Math.floor((z - minZ) / MASK_CELL);
+    if (c < 0 || r < 0 || c >= cols || r >= rows) return;
+    grid[r * cols + c] = 1;
+  };
+  const drawSeg = (ax, az, bx, bz) => {
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.4));
+    for (let i = 0; i <= steps; i += 1) {
+      const t = i / steps;
+      mark(ax + (bx - ax) * t, az + (bz - az) * t);
+    }
+  };
+  for (const tri of triangles) {
+    drawSeg(tri[0], tri[1], tri[2], tri[3]);
+    drawSeg(tri[2], tri[3], tri[4], tri[5]);
+    drawSeg(tri[4], tri[5], tri[0], tri[1]);
+    mark((tri[0] + tri[2] + tri[4]) / 3, (tri[1] + tri[3] + tri[5]) / 3);
+  }
+  const barrier = new Uint8Array(grid);
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      if (!grid[r * cols + c]) continue;
+      for (let dr = -1; dr <= 1; dr += 1) {
+        for (let dc = -1; dc <= 1; dc += 1) {
+          const nr = r + dr;
+          const nc = c + dc;
+          if (nr < 0 || nc < 0 || nr >= rows || nc >= cols) continue;
+          barrier[nr * cols + nc] = 1;
+        }
+      }
+    }
+  }
+  const outside = new Uint8Array(cols * rows);
+  const queue = [0];
+  outside[0] = 1;
+  for (let qi = 0; qi < queue.length; qi += 1) {
+    const r = Math.floor(queue[qi] / cols);
+    const c = queue[qi] % cols;
+    for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nr = r + dr;
+      const nc = c + dc;
+      if (nr < 0 || nc < 0 || nr >= rows || nc >= cols) continue;
+      const next = nr * cols + nc;
+      if (outside[next] || barrier[next]) continue;
+      outside[next] = 1;
+      queue.push(next);
+    }
+  }
+  const infield = new Uint8Array(cols * rows);
+  const seen = new Int32Array(cols * rows);
+  seen.fill(-1);
+  let pocket = 0;
+  let minIX = Infinity;
+  let maxIX = -Infinity;
+  let minIZ = Infinity;
+  let maxIZ = -Infinity;
+  let kept = false;
+  for (let start = 0; start < grid.length; start += 1) {
+    if (barrier[start] || outside[start] || seen[start] !== -1) continue;
+    const cells = [start];
+    seen[start] = pocket;
+    let minx = Infinity;
+    let maxx = -Infinity;
+    let minz = Infinity;
+    let maxz = -Infinity;
+    for (let qi = 0; qi < cells.length; qi += 1) {
+      const r = Math.floor(cells[qi] / cols);
+      const c = cells[qi] % cols;
+      const x = minX + (c + 0.5) * MASK_CELL;
+      const z = minZ + (r + 0.5) * MASK_CELL;
+      minx = Math.min(minx, x);
+      maxx = Math.max(maxx, x);
+      minz = Math.min(minz, z);
+      maxz = Math.max(maxz, z);
+      for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nr = r + dr;
+        const nc = c + dc;
+        if (nr < 0 || nc < 0 || nr >= rows || nc >= cols) continue;
+        const next = nr * cols + nc;
+        if (seen[next] !== -1 || barrier[next] || outside[next]) continue;
+        seen[next] = pocket;
+        cells.push(next);
+      }
+    }
+    const span = Math.min(maxx - minx, maxz - minz);
+    if (cells.length * MASK_CELL * MASK_CELL >= 80 && span >= 6) {
+      kept = true;
+      minIX = Math.min(minIX, minx);
+      maxIX = Math.max(maxIX, maxx);
+      minIZ = Math.min(minIZ, minz);
+      maxIZ = Math.max(maxIZ, maxz);
+      for (const cell of cells) infield[cell] = 1;
+    }
+    pocket += 1;
+  }
+  const road = [];
+  if (kept) {
+    const pad = 0;
+    const insideCircuit = (x, z) => x > minIX - pad && x < maxIX + pad && z > minIZ - pad && z < maxIZ + pad;
+    let start = -1;
+    let best = Infinity;
+    for (let i = 0; i < grid.length; i += 1) {
+      if (!grid[i]) continue;
+      const r = Math.floor(i / cols);
+      const c = i % cols;
+      const x = minX + (c + 0.5) * MASK_CELL;
+      const z = minZ + (r + 0.5) * MASK_CELL;
+      const dist = (x - CAD_ROAD_TIP.x) ** 2 + (z - CAD_ROAD_TIP.z) ** 2;
+      if (dist < best) {
+        best = dist;
+        start = i;
+      }
+    }
+    if (start < 0) return () => true;
+    const walked = new Uint8Array(cols * rows);
+    const roadQueue = [start];
+    walked[start] = 1;
+    for (let qi = 0; qi < roadQueue.length; qi += 1) {
+      const r = Math.floor(roadQueue[qi] / cols);
+      const c = roadQueue[qi] % cols;
+      const x = minX + (c + 0.5) * MASK_CELL;
+      const z = minZ + (r + 0.5) * MASK_CELL;
+      road.push({ x, z });
+      if (insideCircuit(x, z)) continue;
+      for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const nr = r + dr;
+        const nc = c + dc;
+        if (nr < 0 || nc < 0 || nr >= rows || nc >= cols) continue;
+        const next = nr * cols + nc;
+        if (walked[next] || !grid[next]) continue;
+        walked[next] = 1;
+        roadQueue.push(next);
+      }
+    }
+  }
+  return (x, z) => {
+    const c = Math.floor((x - minX) / MASK_CELL);
+    const r = Math.floor((z - minZ) / MASK_CELL);
+    if (c >= 0 && r >= 0 && c < cols && r < rows && infield[r * cols + c]) return false;
+    const limit = ROAD_MARGIN + MASK_CELL * 0.5;
+    for (let i = 0; i < road.length; i += 1) {
+      if (Math.hypot(road[i].x - x, road[i].z - z) <= limit) return false;
+    }
+    return true;
+  };
+}
+
+function asphaltTriangles(root) {
+  root.updateMatrixWorld(true);
+  const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const vertex = new THREE.Vector3();
+  const triangles = [];
+  root.traverse((node) => {
+    if (!node.isMesh || !CAD_ASPHALT.has(node.name)) return;
+    const position = node.geometry.attributes.position;
+    const index = node.geometry.index;
+    const count = index ? index.count : position.count;
+    const at = (i) => (index ? index.getX(i) : i);
+    const point = (i) => {
+      vertex.fromBufferAttribute(position, i).applyMatrix4(node.matrixWorld).applyMatrix4(rootInv);
+      return [vertex.x, vertex.z];
+    };
+    for (let t = 0; t < count; t += 3) {
+      triangles.push([...point(at(t)), ...point(at(t + 1)), ...point(at(t + 2))]);
+    }
+  });
+  return triangles;
+}
+
+export function circuitAllowsTree(root, x, z) {
+  return circuitMask(root)(x, z);
+}
+
 function chooseSpots(root) {
   root.updateMatrixWorld(true);
   const bounds = new THREE.Box3().setFromObject(root);
@@ -149,7 +351,8 @@ function chooseSpots(root) {
       tint: 0.84 + rand() * 0.28,
     });
   }
-  return spots;
+  const allows = circuitMask(root);
+  return spots.filter((spot) => allows(spot.x, spot.z));
 }
 
 // Low-poly trees in CAD space, parented to the model so the garage turn

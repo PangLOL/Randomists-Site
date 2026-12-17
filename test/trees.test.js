@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { CAD_GRASS_HEX, CAD_GRASS_SRGB, cadToWorld } from '../src/shajingCad.js';
 import { PLAZA_RADIUS, zoneAt } from '../src/layout.js';
-import { addOutsideTrees } from '../src/shajingTrees.js';
+import { ROAD_MARGIN, addOutsideTrees, circuitAllowsTree } from '../src/shajingTrees.js';
 
 test('the surround green is the CAD grass albedo', () => {
   assert.deepEqual(CAD_GRASS_SRGB, [122, 164, 115]);
@@ -51,4 +51,31 @@ test('trees stay off the asphalt and keep a stable count', () => {
       assert.ok(Math.hypot(worldX, worldZ) > PLAZA_RADIUS, `plaza ${worldX}, ${worldZ}`);
     }
   });
+});
+
+function quad(name, x0, z0, x1, z1) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+    x0, -3, z0, x1, -3, z0, x1, -3, z1,
+    x0, -3, z0, x1, -3, z1, x0, -3, z1,
+  ]), 3));
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
+  mesh.name = name;
+  return mesh;
+}
+
+test('enclosed infield and the access road stay clear of trees', () => {
+  const root = new THREE.Group();
+  root.add(
+    quad('cad_11', -50, -50, -10, -42),
+    quad('cad_11', -50, -18, -10, -10),
+    quad('cad_11', -50, -42, -42, -18),
+    quad('cad_11', -18, -42, -10, -18),
+    quad('cad_12', 140, 150, 170, 158),
+  );
+  assert.equal(ROAD_MARGIN, 16);
+  assert.equal(circuitAllowsTree(root, -30, -30), false);
+  assert.equal(circuitAllowsTree(root, 156, 145), false);
+  assert.equal(circuitAllowsTree(root, 156, 120), true);
+  assert.equal(circuitAllowsTree(root, -80, -80), true);
 });
