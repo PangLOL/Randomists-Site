@@ -20,6 +20,19 @@ export const CAD_TRACK_BODY = { x: -90.8, y: -3, z: -63.7 };
 export const CAD_ASPHALT = new Set(['cad_11', 'cad_12']);
 export const CAD_GRASS = new Set(['cad_6', 'cad_7', 'cad_8', 'cad_9']);
 export const CAD_BUILDING = 'cad_5';
+export const CAD_POND = 'cad_10';
+
+// glTF baseColorFactor for the grass meshes, linear. Three stores it with
+// LinearSRGBColorSpace, so this is the albedo the preview actually lights.
+export const CAD_GRASS_LINEAR = [0.19607843137254902, 0.37254901960784315, 0.17254901960784313];
+
+function linearToSrgbByte(channel) {
+  const encoded = channel <= 0.0031308 ? 12.92 * channel : 1.055 * channel ** (1 / 2.4) - 0.055;
+  return Math.round(Math.min(1, Math.max(0, encoded)) * 255);
+}
+
+export const CAD_GRASS_SRGB = CAD_GRASS_LINEAR.map(linearToSrgbByte);
+export const CAD_GRASS_HEX = `#${CAD_GRASS_SRGB.map((byte) => byte.toString(16).padStart(2, '0')).join('')}`;
 
 export function cadToWorld(x, y, z) {
   return [CAD_OFFSET.x - x, CAD_OFFSET.y + y, CAD_OFFSET.z - z];

@@ -22,10 +22,12 @@ import {
   CAD_ASPHALT,
   CAD_BUILDING,
   CAD_GRASS,
+  CAD_GRASS_HEX,
   CAD_OFFSET,
   CAD_YAW,
   SHAJING_CAD_URL,
 } from './shajingCad.js';
+import { addOutsideTrees } from './shajingTrees.js';
 import {
   SHAJING_BAR_WIDTH_M,
   SHAJING_BARS,
@@ -150,7 +152,7 @@ function paintGround() {
   const dirt = rgb('#c6a15c');
   const dirtHigh = rgb('#966c3a');
   const contour = rgb('#7a542c');
-  const teal = rgb('#3c8a8c');
+  const grassGreen = rgb(CAD_GRASS_HEX);
   const ink = rgb('#141414');
   const seam = rgb('#2a2a2a');
 
@@ -158,7 +160,7 @@ function paintGround() {
     const z = (py / res) * MAP_SIZE - MAP_HALF;
     for (let px = 0; px < res; px += 1) {
       const x = (px / res) * MAP_SIZE - MAP_HALF;
-      let color = teal;
+      let color = grassGreen;
       const edgeDist = MAP_HALF - Math.max(Math.abs(x), Math.abs(z));
       if (edgeDist < 3) color = ink;
       else if (Math.hypot(x, z) < PLAZA_RADIUS) {
@@ -183,7 +185,7 @@ function paintGround() {
           color = mix(dirt, dirtHigh, t);
           const band = height / 2 - Math.floor(height / 2);
           if (height > 1.1 && band < 0.07) color = contour;
-        } else color = teal;
+        } else color = grassGreen;
       }
       const index = (py * res + px) * 4;
       data[index] = color[0];
@@ -748,6 +750,7 @@ function addTrack(scene, solids) {
       if (CAD_GRASS.has(node.name)) node.userData.driveSurface = 'grass';
       if (CAD_ASPHALT.has(node.name)) node.userData.driveSurface = 'asphalt';
     });
+    addOutsideTrees(root);
     group.add(root);
     group.updateWorldMatrix(true, true);
     const building = root.getObjectByName(CAD_BUILDING);

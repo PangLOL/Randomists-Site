@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { SHAJING_CAD_URL, CAD_ASPHALT } from './shajingCad.js';
+import { SHAJING_CAD_URL, CAD_ASPHALT, CAD_GRASS_HEX, CAD_GRASS_LINEAR } from './shajingCad.js';
+import { addOutsideTrees } from './shajingTrees.js';
 import { boundaryChains, buildCurbBlocks, pathBetween, snapToChain, snapToChains } from './curbBuild.js';
 
 const STORE = 'randomists.shajingCurbs.v1';
@@ -18,7 +19,7 @@ const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('scen
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#d5d8dc');
+scene.background = new THREE.Color(CAD_GRASS_HEX);
 scene.add(new THREE.AmbientLight(0xffffff, 0.85));
 const sun = new THREE.DirectionalLight(0xffffff, 1.1);
 sun.position.set(40, 80, 20);
@@ -454,6 +455,19 @@ loader.load(SHAJING_CAD_URL, (gltf) => {
     node.material.side = THREE.DoubleSide;
     if (node.name === 'cad_11') chains = boundaryChains(node.geometry);
   });
+  addOutsideTrees(root);
+  const grass = new THREE.Mesh(
+    new THREE.PlaneGeometry(4000, 4000),
+    new THREE.MeshStandardMaterial({
+      color: new THREE.Color().setRGB(...CAD_GRASS_LINEAR, THREE.LinearSRGBColorSpace),
+      roughness: 1,
+      metalness: 0,
+    }),
+  );
+  grass.rotation.x = -Math.PI / 2;
+  grass.position.y = -3.08;
+  grass.name = 'curb-grass-ground';
+  scene.add(grass);
   scene.add(root);
   fitCamera(root);
   loadStored();
