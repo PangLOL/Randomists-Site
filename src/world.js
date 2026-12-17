@@ -29,6 +29,7 @@ import {
   SHAJING_OUTER,
   SHAJING_PIT_BUILDINGS,
   SHAJING_PIT_WALL,
+  SHAJING_SEGMENTS,
   SHAJING_START,
   SHAJING_WIDTH_M,
 } from './shajingTrack.js';
@@ -716,9 +717,10 @@ function makeWindowTexture() {
 function addTrack(scene, solids) {
   const grass = addCircuitGround(scene);
   const asphalt = addAsphalt(scene);
+  const segments = addCornerSegments(scene);
   addClosureLines(scene);
   const curbs = addCircuitCurbs(scene);
-  scene.userData.trackSurfaces = [grass, asphalt, curbs].filter(Boolean);
+  scene.userData.trackSurfaces = [grass, asphalt, curbs, ...segments].filter(Boolean);
   addPitBuildings(scene, solids);
 
   const length = SHAJING_LAP_M;
@@ -787,6 +789,30 @@ function addAsphalt(scene) {
   mesh.receiveShadow = true;
   scene.add(mesh);
   return tagDriveSurface(mesh, 'asphalt');
+}
+
+function addCornerSegments(scene) {
+  const meshes = [];
+  const material = new THREE.MeshStandardMaterial({
+    color: 0x2b3036,
+    roughness: 0.86,
+    metalness: 0.04,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  for (const ring of SHAJING_SEGMENTS) {
+    if (ring.length < 3) continue;
+    const geometry = new THREE.ShapeGeometry(new THREE.Shape(localRing(ring)));
+    geometry.rotateX(Math.PI / 2);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.y = 0.081;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+    meshes.push(tagDriveSurface(mesh, 'asphalt'));
+  }
+  return meshes;
 }
 
 // Samples an open polyline in world metres, keeping the distance along it.
