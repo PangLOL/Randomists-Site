@@ -54,84 +54,52 @@ export function trackEdgesFromGrass(grassGeometries, asphaltGeometry, moreAsphal
   }
   chains.sort((a, b) => spanLength(b.points) - spanLength(a.points));
   for (const chain of infieldEdges(asphaltGeometries, chains)) chains.push(chain);
-  joinContinuations(chains);
-  return chains;
+  for (const chain of chains) chain.points = dropRetrace(chain.points);
+  return chains.filter((chain) => chain.points.length >= 4);
 }
 
-function endHeading(points, atEnd) {
-  const index = atEnd ? points.length - 1 : 0;
-  const prev = atEnd ? points.length - 2 : 1;
-  const dx = points[index].x - points[prev].x;
-  const dz = points[index].z - points[prev].z;
-  const length = Math.hypot(dx, dz) || 1;
-  return { dx: dx / length, dz: dz / length };
-}
-
-// Pit openings break one side of the road into short pieces. If two open
-// ends point at each other across a few metres, they are that same side.
-function joinContinuations(chains) {
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (let i = 0; i < chains.length && !changed; i += 1) {
-      if (chains[i].closed || chains[i].points.length < 2) continue;
-      for (let j = i + 1; j < chains.length; j += 1) {
-        if (chains[j].closed || chains[j].points.length < 2) continue;
-        const joined = continueChains(chains[i], chains[j]);
-        if (!joined) continue;
-        chains[i] = joined;
-        chains.splice(j, 1);
-        changed = true;
-        break;
+// Some edges run out along a straight and immediately back over the same
+// line before continuing around a curve. Two marks a few metres apart on
+// that curve then follow the out-and-back instead of the curve. Drop the
+// outbound half when the return lies on top of it. A real hairpin bulges
+// away from itself and is kept.
+function dropRetrace(points) {
+  if (points.length < 30) return points;
+  const near = (a, b, limit) => Math.hypot(a.x - b.x, a.z - b.z) < limit;
+  const keep = points.map(() => true);
+  for (let i = 0; i < points.length; i += 2) {
+    for (let j = 0; j < i - 24; j += 2) {
+      if (!near(points[i], points[j], 6)) continue;
+      const mid = Math.floor((j + i) / 2);
+      let close = 0;
+      let samples = 0;
+      for (let k = j; k < mid; k += 2) {
+        samples += 1;
+        for (let m = mid; m <= i; m += 2) {
+          if (near(points[k], points[m], 5)) {
+            close += 1;
+            break;
+          }
+        }
       }
+      if (!samples || close / samples < 0.55) continue;
+      let start = j;
+      while (start > 0) {
+        let shadowed = false;
+        for (let m = mid; m <= i; m += 2) {
+          if (near(points[start - 1], points[m], 6)) {
+            shadowed = true;
+            break;
+          }
+        }
+        if (!shadowed) break;
+        start -= 1;
+      }
+      for (let k = start; k < i; k += 1) keep[k] = false;
+      break;
     }
   }
-}
-
-function continueChains(a, b) {
-  const options = [
-    { aEnd: true, bEnd: false },
-    { aEnd: true, bEnd: true },
-    { aEnd: false, bEnd: false },
-    { aEnd: false, bEnd: true },
-  ];
-  let best = null;
-  for (const option of options) {
-    const ea = endHeading(a.points, option.aEnd);
-    const eb = endHeading(b.points, option.bEnd);
-    const ax = option.aEnd ? a.points[a.points.length - 1].x : a.points[0].x;
-    const az = option.aEnd ? a.points[a.points.length - 1].z : a.points[0].z;
-    const bx = option.bEnd ? b.points[b.points.length - 1].x : b.points[0].x;
-    const bz = option.bEnd ? b.points[b.points.length - 1].z : b.points[0].z;
-    const dx = bx - ax;
-    const dz = bz - az;
-    const dist = Math.hypot(dx, dz);
-    if (dist < 0.4 || dist > 14) continue;
-    const along = ea.dx * dx + ea.dz * dz;
-    const facing = -(ea.dx * eb.dx + ea.dz * eb.dz);
-    if (along < 0.4 || facing < 0.5) continue;
-    const align = facing;
-    if (!best || align > best.align) best = { ...option, dist, align };
-  }
-  if (!best) return null;
-  const ap = best.aEnd ? a.points : [...a.points].reverse();
-  const bp = best.bEnd ? [...b.points].reverse() : [...b.points];
-  const from = ap[ap.length - 1];
-  const to = bp[0];
-  const span = Math.hypot(to.x - from.x, to.z - from.z);
-  const steps = Math.max(1, Math.round(span / 0.75));
-  const bridge = [];
-  for (let step = 1; step < steps; step += 1) {
-    const t = step / steps;
-    bridge.push({
-      x: from.x + (to.x - from.x) * t,
-      y: from.y,
-      z: from.z + (to.z - from.z) * t,
-      ox: from.ox,
-      oz: from.oz,
-    });
-  }
-  return { closed: false, points: [...ap, ...bridge, ...bp] };
+  return points.filter((_, index) => keep[index]);
 }
 
 // A pit mouth is a short break in the hole test where the outline still

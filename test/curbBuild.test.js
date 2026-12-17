@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import * as THREE from 'three';
 import { boundaryChains, buildCurbBlocks, pathBetween, stepAlong, trackEdgesFromGrass } from '../src/curbBuild.js';
 import { CAD_ROAD_TIP, CAD_TRACK_BODY, cadToWorld } from '../src/shajingCad.js';
@@ -199,6 +200,94 @@ test('an inner grass island keeps a selectable edge on the grass side', () => {
     const onAsphalt = (z < 8.2 || z > 31.8 || x < 8.2 || x > 31.8) && x > -0.2 && x < 40.2 && z > -0.2 && z < 40.2;
     assert.equal(onAsphalt, false, `${x}, ${z}`);
   }
+});
+
+test('two close marks on the sweeper follow the curve, not an out-and-back', () => {
+  const data = fs.readFileSync(new URL('../public/assets/shajing/shajing-cad-no-curbs.glb', import.meta.url));
+  const jsonLen = data.readUInt32LE(12);
+  const json = JSON.parse(data.subarray(20, 20 + jsonLen).toString());
+  const bin = data.subarray(20 + jsonLen + 8);
+  const view = (idx) => {
+    const accessor = json.accessors[idx];
+    const bufferView = json.bufferViews[accessor.bufferView];
+    const start = (bufferView.byteOffset || 0) + (accessor.byteOffset || 0);
+    const width = accessor.type === 'VEC3' ? 3 : 1;
+    const slice = bin.subarray(start, start + accessor.count * width * 4);
+    const copy = new Uint8Array(slice.byteLength);
+    copy.set(slice);
+    return accessor.componentType === 5126 ? new Float32Array(copy.buffer) : new Uint32Array(copy.buffer);
+  };
+  const geom = (meshIndex) => {
+    const primitive = json.meshes[meshIndex].primitives[0];
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(view(primitive.attributes.POSITION), 3));
+    if (primitive.indices != null) geometry.setIndex(new THREE.BufferAttribute(view(primitive.indices), 1));
+    return geometry;
+  };
+  const chains = trackEdgesFromGrass([6, 7, 8, 9].map(geom), geom(11), [geom(12)]);
+  let best = null;
+  chains.forEach((chain, chainIndex) => {
+    let start = 0;
+    let end = 0;
+    let startDist = Infinity;
+    let endDist = Infinity;
+    chain.points.forEach((point, index) => {
+      const toStart = Math.hypot(point.x - 57.6, point.z - 21.9);
+      const toEnd = Math.hypot(point.x - 54.6, point.z - 10.6);
+      if (toStart < startDist) {
+        startDist = toStart;
+        start = index;
+      }
+      if (toEnd < endDist) {
+        endDist = toEnd;
+        end = index;
+      }
+    });
+    if (startDist > 2 || endDist > 2) return;
+    const path = pathBetween(chain, start, end, false);
+    let length = 0;
+    for (let i = 1; i < path.length; i += 1) {
+      length += Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z);
+    }
+    if (!best || length < best.length) best = { chainIndex, length, path };
+  });
+  assert.ok(best, 'the sweeper marks are not on one edge');
+  assert.ok(best.length < 25, `path ${best.length}`);
+  const built = buildCurbBlocks(best.path, { thickness: 1.2, span: 2, chicane: false });
+  const asphalt = geom(11);
+  const position = asphalt.attributes.position;
+  const asphaltIndex = asphalt.index;
+  let onAsphalt = 0;
+  let offAsphalt = 0;
+  for (const coords of [built.blocks.a, built.blocks.b]) {
+    for (let i = 0; i < coords.length; i += 3) {
+      let inside = false;
+      for (let t = 0; t < asphaltIndex.count; t += 3) {
+        const a = asphaltIndex.getX(t);
+        const b = asphaltIndex.getX(t + 1);
+        const c = asphaltIndex.getX(t + 2);
+        const ax = position.getX(a);
+        const az = position.getZ(a);
+        const bx = position.getX(b);
+        const bz = position.getZ(b);
+        const cx = position.getX(c);
+        const cz = position.getZ(c);
+        const area = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+        const x = coords[i];
+        const z = coords[i + 2];
+        const ab = (x - ax) * (bz - az) - (bx - ax) * (z - az);
+        const bc = (x - bx) * (cz - bz) - (cx - bx) * (z - bz);
+        const ca = (x - cx) * (az - cz) - (ax - cx) * (z - cz);
+        if (((ab >= 0 && bc >= 0 && ca >= 0) || (ab <= 0 && bc <= 0 && ca <= 0)) && area !== 0) {
+          inside = true;
+          break;
+        }
+      }
+      if (inside) onAsphalt += 1;
+      else offAsphalt += 1;
+    }
+  }
+  assert.ok(offAsphalt > onAsphalt, `grass ${offAsphalt} asphalt ${onAsphalt}`);
 });
 
 test('a chicane is the patch between the curb edge and the straight chord', () => {
