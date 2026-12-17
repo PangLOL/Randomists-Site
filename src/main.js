@@ -27,6 +27,7 @@ import {
   rightFromYaw,
   yawFromForward,
 } from './facing.js';
+import { updateDoors } from './home.js';
 import { hillHeight, placeName, surfaceY, zoneAt } from './layout.js';
 
 const rootStyle = document.documentElement.style;
@@ -584,6 +585,7 @@ function frame() {
 
   syncCarSolid();
   updateCarItem();
+  updateDoors(world.doors, dt, avatar.position.x, avatar.position.z, performance.now());
 
   let moving = false;
   motionSpeed = 0;

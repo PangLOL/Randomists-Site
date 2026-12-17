@@ -48,11 +48,16 @@ function ring(points) {
 // Room polygons follow wall centre-lines. Shared edges belong to both
 // neighbours; interiorAt() checks the smaller rooms first.
 export const ROOMS = {
+  // L-shaped. The long arm is the original narrow toilet. The short arm is
+  // the half-height cupboard under the east end of the entrance stair,
+  // against the south exterior.
   toilet: ring([
     [3828.8, 3820.8],
     [3926.6, 3820.8],
     [3926.6, 4165.6],
-    [3828.8, 4165.6],
+    [3742.2, 4165.6],
+    [3742.2, 4050],
+    [3828.8, 4050],
   ]),
   bath: ring([
     [3742.2, 4165.3],
@@ -86,12 +91,14 @@ export const ROOMS = {
   ]),
 };
 
-// Open recess on the plan's left (world south), beside the narrow toilet.
+// Covered entrance in front of the main door, plus the stair footprint.
+// The east cupboard is part of the toilet, not this patch. The south edge
+// follows the old alcove line from the door wall toward the bath.
 export const ALCOVE = ring([
   [3733.6, 3820.8],
   [3828.8, 3820.8],
-  [3828.8, 4165.6],
-  [3742.2, 4165.3],
+  [3828.8, 4050],
+  [3739.3, 4050],
 ]);
 
 export const SHELL = ring([
