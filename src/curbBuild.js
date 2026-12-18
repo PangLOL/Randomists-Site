@@ -176,36 +176,90 @@ function grassShores(grassGeometries, asphaltGeometries, blockers) {
     const value = grid[row * cols + col];
     return (value & 2) !== 0 && (value & 4) === 0;
   };
+  const besideTrack = (col, row) => {
+    for (let dr = -6; dr <= 6; dr += 1) {
+      for (let dc = -6; dc <= 6; dc += 1) {
+        if (dc * dc + dr * dr > 36) continue;
+        if (asphaltAt(col + dc, row + dr)) return true;
+      }
+    }
+    return false;
+  };
+  const emptyAt = (col, row) => {
+    if (col < 0 || row < 0 || col >= cols || row >= rows) return false;
+    return grid[row * cols + col] === 0;
+  };
   const next = new Map();
-  const link = (x0, z0, x1, z1) => next.set(`${x0},${z0}`, `${x1},${z1}`);
+  const link = (x0, z0, x1, z1) => {
+    const from = `${x0},${z0}`;
+    const to = `${x1},${z1}`;
+    if (!next.has(from)) next.set(from, []);
+    const outs = next.get(from);
+    if (!outs.includes(to)) outs.push(to);
+  };
   for (let row = 0; row < rows; row += 1) {
     for (let col = 0; col < cols; col += 1) {
       if (!visible(col, row)) continue;
-      if (!visible(col, row + 1) && asphaltAt(col, row + 1)) link(col + 1, row + 1, col, row + 1);
-      if (!visible(col, row - 1) && asphaltAt(col, row - 1)) link(col, row, col + 1, row);
-      if (!visible(col + 1, row) && asphaltAt(col + 1, row)) link(col + 1, row, col + 1, row + 1);
-      if (!visible(col - 1, row) && asphaltAt(col - 1, row)) link(col, row + 1, col, row);
+      // An empty cell in a break in the asphalt is still the grass corner.
+      // Follow it when the grass is beside the track, so the corner stays one edge.
+      const shore = (ncol, nrow) => asphaltAt(ncol, nrow) || (emptyAt(ncol, nrow) && besideTrack(col, row));
+      if (!visible(col, row + 1) && shore(col, row + 1)) link(col + 1, row + 1, col, row + 1);
+      if (!visible(col, row - 1) && shore(col, row - 1)) link(col, row, col + 1, row);
+      if (!visible(col + 1, row) && shore(col + 1, row)) link(col + 1, row, col + 1, row + 1);
+      if (!visible(col - 1, row) && shore(col - 1, row)) link(col, row + 1, col, row);
     }
   }
-  const used = new Set();
+  const usedEdges = new Set();
+  const edgeKey = (from, to) => `${from}>${to}`;
+  const runs = [];
+  for (const [start, outs] of next) {
+    for (const first of outs) {
+      if (usedEdges.has(edgeKey(start, first))) continue;
+      const keys = [start];
+      let prev = start;
+      let cursor = first;
+      usedEdges.add(edgeKey(start, first));
+      let guard = 0;
+      let closed = false;
+      while (cursor && guard < next.size + 2) {
+        if (cursor === start) {
+          closed = true;
+          break;
+        }
+        keys.push(cursor);
+        const options = (next.get(cursor) || []).filter((to) => !usedEdges.has(edgeKey(cursor, to)));
+        if (!options.length) break;
+        const [px, py] = prev.split(',').map(Number);
+        const [cx, cy] = cursor.split(',').map(Number);
+        const ix = cx - px;
+        const iy = cy - py;
+        options.sort((a, b) => {
+          const turn = (key) => {
+            const [nx, ny] = key.split(',').map(Number);
+            return -((nx - cx) * ix + (ny - cy) * iy);
+          };
+          return turn(a) - turn(b);
+        });
+        const chosen = options[0];
+        usedEdges.add(edgeKey(cursor, chosen));
+        prev = cursor;
+        cursor = chosen;
+        guard += 1;
+      }
+      if (keys.length < 6) continue;
+      runs.push({ keys, closed });
+    }
+  }
   const shores = [];
   const toPoint = (key) => {
     const [gx, gz] = key.split(',').map(Number);
     return { x: originX + gx * SHORE_CELL, y: -3, z: originZ + gz * SHORE_CELL, ox: 0, oz: 0 };
   };
-  for (const start of next.keys()) {
-    if (used.has(start)) continue;
-    const raw = [];
-    let cursor = start;
-    let guard = 0;
-    while (cursor && !used.has(cursor) && guard < next.size + 2) {
-      used.add(cursor);
-      raw.push(toPoint(cursor));
-      cursor = next.get(cursor);
-      guard += 1;
-    }
+  for (let index = 0; index < runs.length; index += 1) {
+    const run = runs[index];
+    const raw = run.keys.map(toPoint);
     if (raw.length < 6) continue;
-    const closed = cursor === start || (raw.length > 8 && Math.hypot(raw[0].x - raw[raw.length - 1].x, raw[0].z - raw[raw.length - 1].z) < SHORE_CELL * 1.5);
+    const closed = run.closed || (raw.length > 8 && Math.hypot(raw[0].x - raw[raw.length - 1].x, raw[0].z - raw[raw.length - 1].z) < SHORE_CELL * 1.5);
     let points = resampleOpen(raw, 0.75);
     applyTangentNormals(points, closed);
     shores.push({ closed, points });
@@ -276,16 +330,25 @@ function keepTrackShores(chains, field, blockers) {
       const blocked = blockers.length && insideAny(blockers, point.x, point.z);
       const covered = nearChainPoint(shores, point.x, point.z, 1.15);
       const offTrack = !field.nearTrack(point.x, point.z);
-      if (blocked || covered || offTrack) flush();
+      const apron = point.x < -118 && point.z > 16 && point.z < 30;
+      if (blocked || covered || offTrack || apron) flush();
       else run.push(point);
     }
     flush();
   }
   for (const shore of shores) {
-    const points = shore.points;
-    if (points.length >= 4 && spanLength(points) >= 4 && !apronWestOfStrip(points)) {
-      kept.push({ closed: shore.closed, points });
+    let run = [];
+    const flush = () => {
+      if (run.length >= 4 && spanLength(run) >= 4 && !apronWestOfStrip(run)) {
+        kept.push({ closed: false, points: run });
+      }
+      run = [];
+    };
+    for (const point of shore.points) {
+      if (point.x < -118 && point.z > 16 && point.z < 30) flush();
+      else run.push(point);
     }
+    flush();
   }
   return kept.filter((chain) => !apronWestOfStrip(chain.points));
 }

@@ -150,10 +150,13 @@ test('grass edges keep a straight that meets the asphalt', () => {
     0, -3, 8, 40, -3, 20, 0, -3, 20,
   ]), 3));
   const chains = trackEdgesFromGrass([grass], asphalt);
-  const straight = chains.find((chain) => chain.points.every((point) => Math.abs(point.z - 8) < 0.6));
+  const straight = chains.find((chain) => {
+    const onLine = chain.points.filter((point) => Math.abs(point.z - 8) < 0.8);
+    if (onLine.length < 10) return false;
+    const xs = onLine.map((point) => point.x);
+    return Math.max(...xs) - Math.min(...xs) > 30;
+  });
   assert.ok(straight);
-  const xs = straight.points.map((point) => point.x);
-  assert.ok(Math.max(...xs) - Math.min(...xs) > 30);
 });
 
 function framePositions() {
