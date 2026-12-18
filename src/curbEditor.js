@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { SHAJING_CAD_URL, CAD_ASPHALT, CAD_GRASS, CAD_GRASS_HEX, CAD_GRASS_LINEAR, CAD_OFFSET, CAD_YAW } from './shajingCad.js';
+import { SHAJING_CAD_URL, CAD_ASPHALT, CAD_BUILDING, CAD_GRASS, CAD_GRASS_HEX, CAD_GRASS_LINEAR, CAD_OFFSET, CAD_YAW } from './shajingCad.js';
 import { addOutsideTrees } from './shajingTrees.js';
 import { buildCurbBlocks, pathBetween, snapToChain, snapToChains, stepAlong, trackEdgesFromGrass } from './curbBuild.js';
 
@@ -609,6 +609,7 @@ loader.load(SHAJING_CAD_URL, (gltf) => {
   const grassGeoms = [];
   let asphaltGeom = null;
   const moreAsphalt = [];
+  const blockers = [];
   root.traverse((node) => {
     if (!node.isMesh) return;
     if (CAD_GRASS.has(node.name)) {
@@ -618,8 +619,9 @@ loader.load(SHAJING_CAD_URL, (gltf) => {
     node.material.side = THREE.DoubleSide;
     if (node.name === 'cad_11') asphaltGeom = node.geometry;
     if (node.name === 'cad_12') moreAsphalt.push(node.geometry);
+    if (node.name === CAD_BUILDING) blockers.push(node.geometry);
   });
-  chains = trackEdgesFromGrass(grassGeoms, asphaltGeom, moreAsphalt);
+  chains = trackEdgesFromGrass(grassGeoms, asphaltGeom, moreAsphalt, blockers);
   drawSelectableEdges();
   addOutsideTrees(root);
   const grass = new THREE.Mesh(

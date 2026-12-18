@@ -29,7 +29,7 @@ function outwardOf(ax, az, bx, bz, cx, cz) {
 // not replaced by long chords that cut across the track.
 // Curb edges taken from the grass-mesh boundary where it meets the asphalt.
 // Those edges include the straights the asphalt grid contour was skipping.
-export function trackEdgesFromGrass(grassGeometries, asphaltGeometry, moreAsphalt = []) {
+export function trackEdgesFromGrass(grassGeometries, asphaltGeometry, moreAsphalt = [], blockers = []) {
   const asphaltGeometries = [asphaltGeometry, ...moreAsphalt].filter(Boolean);
   const chains = [];
   for (const geometry of grassGeometries) {
@@ -55,7 +55,9 @@ export function trackEdgesFromGrass(grassGeometries, asphaltGeometry, moreAsphal
   chains.sort((a, b) => spanLength(b.points) - spanLength(a.points));
   for (const chain of infieldEdges(asphaltGeometries, chains)) chains.push(chain);
   for (const chain of chains) chain.points = dropRetrace(chain.points);
-  return chains.filter((chain) => chain.points.length >= 4);
+  const field = grassShores(grassGeometries, asphaltGeometries, blockers);
+  const shores = keepTrackShores(chains, field, blockers);
+  return joinOpenEnds(shores, asphaltGeometries).filter((chain) => chain.points.length >= 4);
 }
 
 // Some edges run out along a straight and immediately back over the same
@@ -100,6 +102,239 @@ function dropRetrace(points) {
     }
   }
   return points.filter((_, index) => keep[index]);
+}
+
+const SHORE_CELL = 0.5;
+
+// The outline of each visible grass patch where that patch touches the
+// asphalt. A rounded end and a corner stay on the same chain as the sides,
+// because they are the same patch boundary. Building footprints are not grass.
+function grassShores(grassGeometries, asphaltGeometries, blockers) {
+  const triangles = [];
+  const add = (geometries, kind) => {
+    for (const geometry of geometries) {
+      if (!geometry?.attributes?.position) continue;
+      const position = geometry.attributes.position;
+      const index = geometry.index;
+      const count = index ? index.count : position.count;
+      const at = (i) => (index ? index.getX(i) : i);
+      for (let t = 0; t < count; t += 3) {
+        const a = at(t);
+        const b = at(t + 1);
+        const c = at(t + 2);
+        triangles.push({
+          kind,
+          ax: position.getX(a), az: position.getZ(a),
+          bx: position.getX(b), bz: position.getZ(b),
+          cx: position.getX(c), cz: position.getZ(c),
+        });
+      }
+    }
+  };
+  add(grassGeometries, 1);
+  add(asphaltGeometries, 2);
+  add(blockers, 4);
+  if (!triangles.length) return { shores: [], nearTrack: () => true };
+  let minX = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxZ = -Infinity;
+  for (const tri of triangles) {
+    minX = Math.min(minX, tri.ax, tri.bx, tri.cx);
+    maxX = Math.max(maxX, tri.ax, tri.bx, tri.cx);
+    minZ = Math.min(minZ, tri.az, tri.bz, tri.cz);
+    maxZ = Math.max(maxZ, tri.az, tri.bz, tri.cz);
+  }
+  const originX = minX - SHORE_CELL;
+  const originZ = minZ - SHORE_CELL;
+  const cols = Math.ceil((maxX - minX) / SHORE_CELL) + 3;
+  const rows = Math.ceil((maxZ - minZ) / SHORE_CELL) + 3;
+  if (cols < 2 || rows < 2 || cols * rows > 900000) return { shores: [], nearTrack: () => true };
+  const grid = new Uint8Array(cols * rows);
+  for (const tri of triangles) {
+    const minCol = Math.max(0, Math.floor((Math.min(tri.ax, tri.bx, tri.cx) - originX) / SHORE_CELL));
+    const maxCol = Math.min(cols - 1, Math.ceil((Math.max(tri.ax, tri.bx, tri.cx) - originX) / SHORE_CELL));
+    const minRow = Math.max(0, Math.floor((Math.min(tri.az, tri.bz, tri.cz) - originZ) / SHORE_CELL));
+    const maxRow = Math.min(rows - 1, Math.ceil((Math.max(tri.az, tri.bz, tri.cz) - originZ) / SHORE_CELL));
+    for (let row = minRow; row <= maxRow; row += 1) {
+      for (let col = minCol; col <= maxCol; col += 1) {
+        const x = originX + (col + 0.5) * SHORE_CELL;
+        const z = originZ + (row + 0.5) * SHORE_CELL;
+        if (pointInTriangle(x, z, tri.ax, tri.az, tri.bx, tri.bz, tri.cx, tri.cz)) {
+          grid[row * cols + col] |= tri.kind;
+        }
+      }
+    }
+  }
+  const visible = (col, row) => {
+    if (col < 0 || row < 0 || col >= cols || row >= rows) return false;
+    const value = grid[row * cols + col];
+    return (value & 1) !== 0 && (value & 2) === 0 && (value & 4) === 0;
+  };
+  const asphaltAt = (col, row) => {
+    if (col < 0 || row < 0 || col >= cols || row >= rows) return false;
+    const value = grid[row * cols + col];
+    return (value & 2) !== 0 && (value & 4) === 0;
+  };
+  const next = new Map();
+  const link = (x0, z0, x1, z1) => next.set(`${x0},${z0}`, `${x1},${z1}`);
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      if (!visible(col, row)) continue;
+      if (!visible(col, row + 1) && asphaltAt(col, row + 1)) link(col + 1, row + 1, col, row + 1);
+      if (!visible(col, row - 1) && asphaltAt(col, row - 1)) link(col, row, col + 1, row);
+      if (!visible(col + 1, row) && asphaltAt(col + 1, row)) link(col + 1, row, col + 1, row + 1);
+      if (!visible(col - 1, row) && asphaltAt(col - 1, row)) link(col, row + 1, col, row);
+    }
+  }
+  const used = new Set();
+  const shores = [];
+  const toPoint = (key) => {
+    const [gx, gz] = key.split(',').map(Number);
+    return { x: originX + gx * SHORE_CELL, y: -3, z: originZ + gz * SHORE_CELL, ox: 0, oz: 0 };
+  };
+  for (const start of next.keys()) {
+    if (used.has(start)) continue;
+    const raw = [];
+    let cursor = start;
+    let guard = 0;
+    while (cursor && !used.has(cursor) && guard < next.size + 2) {
+      used.add(cursor);
+      raw.push(toPoint(cursor));
+      cursor = next.get(cursor);
+      guard += 1;
+    }
+    if (raw.length < 6) continue;
+    const closed = cursor === start || (raw.length > 8 && Math.hypot(raw[0].x - raw[raw.length - 1].x, raw[0].z - raw[raw.length - 1].z) < SHORE_CELL * 1.5);
+    let points = resampleOpen(raw, 0.75);
+    applyTangentNormals(points, closed);
+    shores.push({ closed, points });
+  }
+  faceChainsOutward(shores, (x, z) => {
+    const col = Math.floor((x - originX) / SHORE_CELL);
+    const row = Math.floor((z - originZ) / SHORE_CELL);
+    return asphaltAt(col, row);
+  });
+  for (const chain of shores) {
+    for (const point of chain.points) {
+      point.x += point.ox * 0.35;
+      point.z += point.oz * 0.35;
+    }
+  }
+  return {
+    shores: shores.filter((chain) => spanLength(chain.points) >= 4),
+    nearTrack(x, z) {
+      const col = Math.floor((x - originX) / SHORE_CELL);
+      const row = Math.floor((z - originZ) / SHORE_CELL);
+      for (let dr = -5; dr <= 5; dr += 1) {
+        for (let dc = -5; dc <= 5; dc += 1) {
+          if (dc * dc + dr * dr > 25) continue;
+          if (asphaltAt(col + dc, row + dr)) return true;
+        }
+      }
+      return false;
+    },
+  };
+}
+
+function nearChainPoint(chains, x, z, limit) {
+  const limit2 = limit * limit;
+  for (const chain of chains) {
+    for (const point of chain.points) {
+      const dx = point.x - x;
+      const dz = point.z - z;
+      if (dx * dx + dz * dz <= limit2) return true;
+    }
+  }
+  return false;
+}
+
+function insideAny(geometries, x, z) {
+  return geometries.some((geometry) => geometry && pointInGeometry(
+    geometry.attributes.position,
+    geometry.index,
+    x,
+    z,
+  ));
+}
+
+// Building outlines and lines that wander off across open grass are not
+// track edges. A grass shore replaces the stretch it covers, so a corner
+// and a patch end stay on one chain instead of stopping short.
+function keepTrackShores(chains, field, blockers) {
+  const shores = field.shores;
+  const kept = [];
+  for (const chain of chains) {
+    let run = [];
+    const flush = () => {
+      if (spanLength(run) >= 4 && run.length >= 4) {
+        kept.push({ closed: false, points: run.map((point) => ({ ...point })) });
+      }
+      run = [];
+    };
+    for (const point of chain.points) {
+      const blocked = blockers.length && insideAny(blockers, point.x, point.z);
+      const covered = nearChainPoint(shores, point.x, point.z, 1.15);
+      const offTrack = !field.nearTrack(point.x, point.z);
+      if (blocked || covered || offTrack) flush();
+      else run.push(point);
+    }
+    flush();
+  }
+  for (const shore of shores) {
+    const points = shore.points;
+    if (points.length >= 4 && spanLength(points) >= 4 && !apronWestOfStrip(points)) {
+      kept.push({ closed: shore.closed, points });
+    }
+  }
+  return kept.filter((chain) => !apronWestOfStrip(chain.points));
+}
+
+// The short edge just west of the pit strip's rounded end borders the apron
+// beside the buildings, not the track. Scrubbing must not be able to leave
+// the strip and run out along it.
+function apronWestOfStrip(points) {
+  return points.length > 0 && points.every((point) => point.x < -118 && point.z > 16 && point.z < 30);
+}
+
+function joinOpenEnds(chains, asphaltGeometries) {
+  const merged = chains.map((chain) => ({ closed: chain.closed, points: chain.points.slice() }));
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = 0; i < merged.length; i += 1) {
+      const chain = merged[i];
+      if (!chain || chain.closed || chain.points.length < 2) continue;
+      for (const end of ['start', 'end']) {
+        const point = end === 'start' ? chain.points[0] : chain.points[chain.points.length - 1];
+        let best = null;
+        for (let j = 0; j < merged.length; j += 1) {
+          const other = merged[j];
+          if (!other || i === j || other.closed || other.points.length < 2) continue;
+          for (const side of ['start', 'end']) {
+            const next = side === 'start' ? other.points[0] : other.points[other.points.length - 1];
+            const dist = Math.hypot(point.x - next.x, point.z - next.z);
+            if (dist < 0.5 || dist > 11) continue;
+            const midX = (point.x + next.x) * 0.5;
+            const midZ = (point.z + next.z) * 0.5;
+            if (insideAny(asphaltGeometries, midX, midZ)) continue;
+            if (!best || dist < best.dist) best = { j, side, dist };
+          }
+        }
+        if (!best) continue;
+        let head = chain.points;
+        let tail = merged[best.j].points;
+        if (end === 'start') head = head.slice().reverse();
+        if (best.side === 'end') tail = tail.slice().reverse();
+        merged[i] = { closed: false, points: head.concat(tail) };
+        merged[best.j] = null;
+        changed = true;
+        break;
+      }
+      if (changed) break;
+    }
+  }
+  return merged.filter(Boolean);
 }
 
 // A pit-mouth contour can leave the grass, cross the asphalt corner, and
