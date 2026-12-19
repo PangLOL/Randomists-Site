@@ -97,11 +97,11 @@ export function createInput() {
   let joyId = null;
   const wheel = document.getElementById('steer-wheel');
   let wheelOn = false;
-  let wheelMax = (150 * Math.PI) / 180;
+  let wheelMax = Math.PI / 2;
   let wheelAngle = 0;
   let wheelId = null;
   let wheelPointer = 0;
-  const KART_ARC = (150 * Math.PI) / 180;
+  const KART_ARC = Math.PI / 2;
 
   function setJoy(event) {
     const rect = dpad.getBoundingClientRect();
@@ -175,7 +175,7 @@ export function createInput() {
       while (delta > Math.PI) delta -= Math.PI * 2;
       while (delta < -Math.PI) delta += Math.PI * 2;
       wheelPointer = now;
-      // Kart lock stops at 7 and 5 o'clock. A garage car can turn 1.5 times.
+      // Kart lock stops at 9 and 3 o'clock. A garage car can turn 1.5 times.
       wheelAngle = Math.max(-wheelMax, Math.min(wheelMax, wheelAngle + delta));
       paintWheel();
       event.preventDefault();
