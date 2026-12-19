@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { SHAJING_CAD_URL, CAD_ASPHALT, CAD_BUILDING, CAD_GRASS, CAD_GRASS_HEX, CAD_GRASS_LINEAR, CAD_OFFSET, CAD_YAW } from './shajingCad.js';
+import { SHAJING_CAD_URL, SHAJING_CURBS_URL, CAD_ASPHALT, CAD_BUILDING, CAD_GRASS, CAD_GRASS_HEX, CAD_GRASS_LINEAR, CAD_OFFSET, CAD_YAW } from './shajingCad.js';
 import { addOutsideTrees } from './shajingTrees.js';
 import { buildCurbBlocks, pathBetween, snapToChain, snapToChains, stepAlong, trackEdgesFromGrass } from './curbBuild.js';
 
-const STORE = 'randomists.shajingCurbs.v1';
+// Old editor saves stay in the previous key and are never loaded. Only curbs
+// added after the installed set became the locked reference are kept here.
+const STORE = 'randomists.shajingCurbs.added.v1';
 
 const statusEl = document.getElementById('curb-status');
 const listEl = document.getElementById('curb-list');
@@ -35,10 +37,13 @@ placed.position.set(CAD_OFFSET.x, CAD_OFFSET.y, CAD_OFFSET.z);
 scene.add(placed);
 const curbGroup = new THREE.Group();
 curbGroup.name = 'curbs';
+const referenceGroup = new THREE.Group();
+referenceGroup.name = 'installed-curbs';
 const handleGroup = new THREE.Group();
 const edgeGroup = new THREE.Group();
 edgeGroup.name = 'selectable-edges';
-placed.add(curbGroup, handleGroup, edgeGroup);
+placed.add(referenceGroup, curbGroup, handleGroup, edgeGroup);
+let installedCount = 0;
 
 let chains = [];
 let runs = [];
@@ -537,7 +542,7 @@ document.getElementById('curb-download').addEventListener('click', () => {
       link.download = 'shajing-curbs.glb';
       link.click();
       URL.revokeObjectURL(url);
-      setStatus(`Downloaded shajing-curbs.glb (${(blob.size / 1024).toFixed(1)} KB). Curbs and the chicane patch only.`);
+      setStatus(`Downloaded shajing-curbs.glb (${(blob.size / 1024).toFixed(1)} KB). Only the curbs added in this editor.`);
     },
     (error) => setStatus(`Could not build the GLB. ${error?.message || ''}`),
     { binary: true },
@@ -648,9 +653,28 @@ loader.load(SHAJING_CAD_URL, (gltf) => {
   loadStored();
   writeControls(selectedRun());
   rebuild();
-  setStatus(runs.length
-    ? `${runs.length} saved curb${runs.length === 1 ? '' : 's'}. Add places a new start and end.`
-    : 'No curbs yet. Add, then tap the track edge for a start and an end.');
+  loader.load(SHAJING_CURBS_URL, (curbGltf) => {
+    const installed = curbGltf.scene;
+    installed.name = 'installed-curbs-glb';
+    // The installed file is already in the CAD coordinate space, the same
+    // space the editor builds new curbs in. Parenting it with the CAD keeps
+    // the reference curbs on the track.
+    installed.position.y = 0;
+    installed.traverse((node) => {
+      if (!node.isMesh) return;
+      node.castShadow = false;
+      node.receiveShadow = true;
+      if (node.material) node.material.side = THREE.DoubleSide;
+      node.raycast = () => {};
+      installedCount += 1;
+    });
+    referenceGroup.add(installed);
+    setStatus(runs.length
+      ? `Installed curbs are shown as a reference. ${runs.length} added curb${runs.length === 1 ? '' : 's'} will be in the download.`
+      : 'Installed curbs are shown as a reference. Add places a new curb, and Download GLB writes only the curbs you add.');
+  }, undefined, () => {
+    setStatus('The installed curbs did not load.');
+  });
   tick();
 }, undefined, () => {
   setStatus('The CAD model did not load.');
@@ -659,6 +683,8 @@ loader.load(SHAJING_CAD_URL, (gltf) => {
 window.__curbEditor = {
   get runs() { return runs; },
   get chains() { return chains; },
+  get installedCount() { return installedCount; },
+  get reference() { return referenceGroup; },
   get edgesOn() { return edgeGroup.visible; },
   project(x, z) {
     const vector = new THREE.Vector3(CAD_OFFSET.x - x, CAD_OFFSET.y - 3, CAD_OFFSET.z - z).project(camera);
