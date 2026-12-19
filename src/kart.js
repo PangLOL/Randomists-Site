@@ -35,7 +35,7 @@ export const CAR_HANDLING = {
 };
 
 // Steering wheel, facing the seated driver. Hands grip the rim at this radius.
-export const KART_STEER_WHEEL = { y: 0.82, z: -0.2, grip: 0.1 };
+export const KART_STEER_WHEEL = { y: 0.56, z: -0.2, grip: 0.1 };
 
 // Staggered start on the pit asphalt, in front of the pit buildings.
 // Along-track x stays where the grass grid was. Nose points toward world -X,
@@ -81,7 +81,20 @@ export function createKart(color) {
   add(new THREE.BoxGeometry(0.05, 0.32, 0.05), frame, 0.16, 0.62, 0.5);
   add(new THREE.BoxGeometry(0.05, 0.32, 0.05), frame, -0.16, 0.62, 0.5);
   add(new THREE.BoxGeometry(0.42, 0.04, 0.05), frame, 0, 0.78, 0.5);
-  add(new THREE.CylinderGeometry(0.012, 0.012, 0.36, 8), frame, 0, 0.8, -0.04).rotation.x = Math.PI / 2;
+  // 45° from horizontal. Lower end sits on the floor just behind the front bumper.
+  // Nose is local −Z, so the column runs back and up to the wheel, ahead of the driver.
+  const columnBottom = new THREE.Vector3(0, 0.28, -0.48);
+  const columnTop = new THREE.Vector3(0, KART_STEER_WHEEL.y, KART_STEER_WHEEL.z);
+  const columnDir = columnTop.clone().sub(columnBottom);
+  const column = add(
+    new THREE.CylinderGeometry(0.012, 0.012, columnDir.length(), 8),
+    frame,
+    0,
+    (columnTop.y + columnBottom.y) / 2,
+    (columnTop.z + columnBottom.z) / 2,
+  );
+  column.name = 'steer-column';
+  column.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), columnDir.normalize());
   const wheel = new THREE.TorusGeometry(0.11, 0.018, 8, 16);
   const steer = new THREE.Mesh(wheel, rim);
   steer.name = 'steer-wheel';
