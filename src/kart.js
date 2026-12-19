@@ -76,8 +76,11 @@ export function createKart(color) {
   add(new THREE.BoxGeometry(0.08, 0.08, 1.45), frame, -0.34, 0.22, 0.02);
   add(new THREE.BoxGeometry(0.7, 0.1, 0.42), paint, 0, 0.3, -0.72);
   add(new THREE.BoxGeometry(0.78, 0.16, 0.55), paint, 0, 0.32, 0.42);
-  add(new THREE.BoxGeometry(0.36, 0.22, 0.34), seatMat, 0, 0.42, 0.28);
-  add(new THREE.BoxGeometry(0.34, 0.28, 0.08), seatMat, 0, 0.5, 0.46);
+  const cushion = add(new THREE.BoxGeometry(0.36, 0.22, 0.34), seatMat, 0, 0.42, 0.28);
+  const back = add(new THREE.BoxGeometry(0.34, 0.28, 0.08), seatMat, 0, 0.5, 0.46);
+  cushion.name = 'kart-seat';
+  back.name = 'kart-seat-back';
+  group.userData.seat = { cushion, back, cushionZ: 0.28, backZ: 0.46 };
   add(new THREE.BoxGeometry(0.05, 0.32, 0.05), frame, 0.16, 0.62, 0.5);
   add(new THREE.BoxGeometry(0.05, 0.32, 0.05), frame, -0.16, 0.62, 0.5);
   add(new THREE.BoxGeometry(0.42, 0.04, 0.05), frame, 0, 0.78, 0.5);
@@ -99,7 +102,8 @@ export function createKart(color) {
   const steer = new THREE.Mesh(wheel, rim);
   steer.name = 'steer-wheel';
   steer.position.set(0, KART_STEER_WHEEL.y, KART_STEER_WHEEL.z);
-  // Torus lies in XY, facing the seated driver.
+  // Torus lies in XY. Tilt the top 45° toward the nose, local −Z.
+  steer.rotation.x = -Math.PI / 4;
   steer.castShadow = true;
   group.add(steer);
   group.userData.steerWheel = steer;

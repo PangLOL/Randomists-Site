@@ -227,7 +227,7 @@ const _armQuat = new THREE.Quaternion();
 function setArmReach(arm, reach) {
   const base = arm.userData.reach || 0.54;
   const mesh = arm.children[0];
-  const scale = Math.max(1, reach / base);
+  const scale = Math.max(0.35, reach / base);
   mesh.scale.y = scale;
   mesh.position.y = (-base * scale) / 2;
   arm.userData.driveReach = base * scale;

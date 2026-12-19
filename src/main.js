@@ -528,32 +528,48 @@ function seatKartDriver(steer) {
     (avatarConfig.sliders.height / 1.75) * fit,
     avatarConfig.sliders.girth * fit,
   );
+  // One torso thickness, front to back, at the seated scale.
+  const torso = avatar.userData.torso;
+  if (!torso.geometry.boundingBox) torso.geometry.computeBoundingBox();
+  const torsoBox = torso.geometry.boundingBox;
+  const shift = (torsoBox.max.z - torsoBox.min.z) * avatar.scale.z;
+  const seat = kart.userData.seat;
+  if (seat) {
+    seat.cushion.position.z = seat.cushionZ - shift;
+    seat.back.position.z = seat.backZ - shift;
+  }
   // Sit in the seat, behind the wheel. Nose is local −Z.
-  kartGripLocal.set(0, 0.12, 0.22);
+  kartGripLocal.set(0, 0.12, 0.22 - shift);
   kart.localToWorld(kartGrip.copy(kartGripLocal));
   avatar.position.copy(kartGrip);
   avatar.rotation.set(carRig.rotation.x, state.driveYaw, carRig.rotation.z);
   avatar.updateWorldMatrix(true, false);
 
   const turn = Math.max(-1, Math.min(1, steer)) * 0.9;
-  // Face the driver (local +Z) so the rim reads from the rear camera.
+  // Wheel stays tilted 45° toward the nose. Steer spins it in its own plane.
   // Positive steer turns the top of the wheel toward the driver's right.
-  if (wheel) wheel.rotation.set(0, 0, -turn);
+  if (wheel) {
+    wheel.rotation.order = 'XYZ';
+    wheel.rotation.set(-Math.PI / 4, 0, -turn);
+  }
 
   const grips = { left: new THREE.Vector3(), right: new THREE.Vector3() };
-  for (const [side, sign] of [['left', -1], ['right', 1]]) {
-    // Driver's left is local −X. Steer rotates the grips with the wheel.
-    const reach = KART_STEER_WHEEL.grip;
-    const spin = -turn;
-    kartGripLocal.set(
-      sign * reach * Math.cos(spin),
-      KART_STEER_WHEEL.y + sign * reach * Math.sin(spin),
-      KART_STEER_WHEEL.z,
-    );
-    kart.localToWorld(kartGrip.copy(kartGripLocal));
-    avatar.worldToLocal(grips[side].copy(kartGrip));
+  if (wheel) {
+    wheel.updateWorldMatrix(true, false);
+    for (const [side, sign] of [['left', -1], ['right', 1]]) {
+      // Driver's left is local −X. The grip rides the tilted rim.
+      wheel.localToWorld(grips[side].set(sign * KART_STEER_WHEEL.grip, 0, 0));
+      avatar.worldToLocal(grips[side]);
+    }
   }
   poseKartDriver(avatar, steer, grips);
+}
+
+function restoreKartSeat(kart) {
+  const seat = kart?.userData?.seat;
+  if (!seat) return;
+  seat.cushion.position.z = seat.cushionZ;
+  seat.back.position.z = seat.backZ;
 }
 
 function driveVehicle(mesh, kind) {
@@ -594,7 +610,8 @@ function exitCar() {
   clearKartDriverPose(avatar);
   restoreAvatarScale();
   const parkedWheel = carRig.userData.activeMesh?.userData?.steerWheel;
-  if (parkedWheel) parkedWheel.rotation.set(0, 0, 0);
+  restoreKartSeat(carRig.userData.activeMesh);
+  if (parkedWheel) parkedWheel.rotation.set(-Math.PI / 4, 0, 0);
   const faceX = carRig.position.x - solved.x;
   const faceZ = carRig.position.z - solved.z;
   avatar.rotation.y = yawFromForward(faceX, faceZ);
