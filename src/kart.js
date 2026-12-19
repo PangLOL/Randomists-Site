@@ -61,6 +61,9 @@ const MODEL_SCALE = TARGET_LENGTH / MODEL_LENGTH;
 
 const WHEEL_EMPTIES = ['Empty043_22', 'Empty042_25', 'Empty041_29', 'Empty040_33'];
 const BODY_MATERIAL = 'Body.001';
+const FRAME_BLACK = '#111111';
+const TIRE_GREY = '#3a3a3a';
+const RIM_YELLOW = '#f0c400';
 
 const KART_SPEC = {
   id: 'kart',
@@ -161,6 +164,43 @@ function gripRadius(wheel) {
   return Math.max(0.08, size.x * 0.42);
 }
 
+function partKind(node) {
+  for (let current = node; current; current = current.parent) {
+    const name = current.name || '';
+    if (/^rim/i.test(name)) return 'rim';
+    if (/^tyre/i.test(name)) return 'tyre';
+    if (/frame/i.test(name)) return 'frame';
+    if (/body_sheet/i.test(name)) return 'body';
+  }
+  return '';
+}
+
+function shadeKart(node, color) {
+  const source = node.material;
+  if (!source) return;
+  const material = source.clone();
+  const kind = partKind(node);
+  if (kind === 'body' || material.name === BODY_MATERIAL) {
+    material.color.set(color);
+    // The file paint is a dark metal. Drop the metal so the kart colour reads.
+    material.metalness = 0.12;
+    material.roughness = 0.46;
+  } else if (kind === 'frame') {
+    material.color.set(FRAME_BLACK);
+    material.metalness = 0.35;
+    material.roughness = 0.55;
+  } else if (kind === 'tyre') {
+    material.color.set(TIRE_GREY);
+    material.metalness = 0;
+    material.roughness = 0.86;
+  } else if (kind === 'rim') {
+    material.color.set(RIM_YELLOW);
+    material.metalness = 0.28;
+    material.roughness = 0.38;
+  }
+  node.material = material;
+}
+
 function mountKart(group, color) {
   const model = template.clone(true);
   const wheels = [];
@@ -171,11 +211,7 @@ function mountKart(group, color) {
     if (!node.isMesh) return;
     node.castShadow = true;
     node.receiveShadow = true;
-    const source = node.material;
-    if (!source) return;
-    const material = source.clone();
-    if (material.name === BODY_MATERIAL) material.color.set(color);
-    node.material = material;
+    shadeKart(node, color);
   });
   group.add(model);
   group.userData.wheels = wheels;
