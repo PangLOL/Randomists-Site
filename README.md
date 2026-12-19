@@ -48,3 +48,5 @@ The static output goes to `dist/`. This project does not deploy anything on its 
 ## Credits
 
 Prelude model based on “Honda Prelude SiR BB4” by DoNNy ST*R (3D Warehouse). Honda marks belong to their owners.
+
+Go-kart model: “Go-Kart” by ROY (https://sketchfab.com/roy.gearloft.in), licensed CC-BY-4.0. Source: https://sketchfab.com/3d-models/go-kart-4462e8d8d0784c1f91f06c18408b1deb. The runtime mesh is a Meshopt-compressed copy of that file.

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { BUILD_BY_ID } from '../src/car.js';
 import { CAR_HANDLING, KART_HANDLING, KART_PADDOCK } from '../src/kart.js';
 
@@ -29,4 +30,12 @@ test('three karts sit in a staggered grid on the pit asphalt, noses toward -X', 
     assert.ok(spot.z + 0.58 < 177.1, spot.z);
     assert.ok(spot.z - 0.58 > 172.66, spot.z);
   }
+});
+
+test('the runtime go-kart mesh is the compressed ROY model', () => {
+  const source = fs.statSync(new URL('../source/go-kart.glb', import.meta.url));
+  const runtime = fs.statSync(new URL('../public/assets/karts/go-kart.glb', import.meta.url));
+  assert.equal(source.size, 2556312);
+  assert.ok(runtime.size < source.size / 2);
+  assert.ok(runtime.size > 100000);
 });
