@@ -35,11 +35,12 @@ export const CAR_HANDLING = {
 };
 
 // Steering wheel, facing the seated driver. Hands grip the rim at this radius.
-export const KART_STEER_WHEEL = { y: 0.56, z: -0.2, grip: 0.1 };
+export const KART_STEER_WHEEL = { y: 0.63, z: -0.13, grip: 0.1 };
 
-// Seated torso depth 0.44 m times the seated scale 0.56. The seat stays
-// this far forward on every kart, parked or driven. Nose is local −Z.
-export const KART_SEAT_SHIFT = 0.2464;
+// Half of one seated torso thickness: 0.44 m times seated scale 0.56, then halved.
+// The seat stays this far forward of its original place on every kart,
+// parked or driven. Nose is local −Z.
+export const KART_SEAT_SHIFT = 0.1232;
 
 // Staggered start on the pit asphalt, in front of the pit buildings.
 // Along-track x stays where the grass grid was. Nose points toward world -X,
@@ -88,8 +89,9 @@ export function createKart(color) {
   add(new THREE.BoxGeometry(0.05, 0.32, 0.05), frame, 0.16, 0.62, 0.5);
   add(new THREE.BoxGeometry(0.05, 0.32, 0.05), frame, -0.16, 0.62, 0.5);
   add(new THREE.BoxGeometry(0.42, 0.04, 0.05), frame, 0, 0.78, 0.5);
-  // 45° from horizontal. Lower end sits on the floor just behind the front bumper.
-  // Nose is local −Z, so the column runs back and up to the wheel, ahead of the driver.
+  // 45° from horizontal, 1.25 times the previous length. Lower end stays on the
+  // floor just behind the front bumper. Nose is local −Z, so the longer column
+  // carries the wheel up and back along the same line, ahead of the driver.
   const columnBottom = new THREE.Vector3(0, 0.28, -0.48);
   const columnTop = new THREE.Vector3(0, KART_STEER_WHEEL.y, KART_STEER_WHEEL.z);
   const columnDir = columnTop.clone().sub(columnBottom);
