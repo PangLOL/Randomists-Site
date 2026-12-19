@@ -97,10 +97,12 @@ export function createInput() {
   let joyId = null;
   const wheel = document.getElementById('steer-wheel');
   let wheelOn = false;
-  let wheelMax = Math.PI / 2;
+  let wheelMax = (150 * Math.PI) / 180;
   let wheelAngle = 0;
   let wheelId = null;
   let wheelPointer = 0;
+  let wheelAccumulates = false;
+  const KART_ARC = (150 * Math.PI) / 180;
 
   function setJoy(event) {
     const rect = dpad.getBoundingClientRect();
@@ -142,11 +144,23 @@ export function createInput() {
 
   function wheelPointerAngle(event) {
     const rect = wheel.getBoundingClientRect();
-    return Math.atan2(event.clientY - (rect.top + rect.height / 2), event.clientX - (rect.left + rect.width / 2));
+    const dx = event.clientX - (rect.left + rect.width / 2);
+    const dy = event.clientY - (rect.top + rect.height / 2);
+    // 0 at 12 o'clock, positive clockwise toward 5 o'clock.
+    return Math.atan2(dx, -dy);
   }
 
   function paintWheel() {
-    if (wheel) wheel.style.transform = `rotate(${wheelAngle}rad)`;
+    if (!wheel) return;
+    const spoke = wheel.querySelector('.gb-wheel-spoke');
+    if (spoke) spoke.style.transform = `rotate(${wheelAngle}rad)`;
+  }
+
+  function kartAngleFromPointer(event) {
+    const angle = wheelPointerAngle(event);
+    if (angle > KART_ARC) return KART_ARC;
+    if (angle < -KART_ARC) return -KART_ARC;
+    return angle;
   }
 
   if (wheel) {
@@ -154,18 +168,24 @@ export function createInput() {
       if (!wheelOn) return;
       wheelId = event.pointerId;
       wheelPointer = wheelPointerAngle(event);
+      if (!wheelAccumulates) wheelAngle = kartAngleFromPointer(event);
       wheel.setPointerCapture(event.pointerId);
+      paintWheel();
       event.preventDefault();
     });
     wheel.addEventListener('pointermove', (event) => {
       if (event.pointerId !== wheelId) return;
       const now = wheelPointerAngle(event);
-      let delta = now - wheelPointer;
-      while (delta > Math.PI) delta -= Math.PI * 2;
-      while (delta < -Math.PI) delta += Math.PI * 2;
-      wheelPointer = now;
-      // Screen angle grows clockwise. A right turn is a clockwise drag.
-      wheelAngle = Math.max(-wheelMax, Math.min(wheelMax, wheelAngle + delta));
+      if (wheelAccumulates) {
+        let delta = now - wheelPointer;
+        while (delta > Math.PI) delta -= Math.PI * 2;
+        while (delta < -Math.PI) delta += Math.PI * 2;
+        wheelPointer = now;
+        // Garage lock is 1.5 turns. The finger may travel past the visible arc.
+        wheelAngle = Math.max(-wheelMax, Math.min(wheelMax, wheelAngle + delta));
+      } else {
+        wheelAngle = kartAngleFromPointer(event);
+      }
       paintWheel();
       event.preventDefault();
     });
@@ -298,9 +318,10 @@ export function createInput() {
       return zoom;
     },
     setSuppressLook,
-    setDriveWheel(on, maxAngle = Math.PI / 2) {
+    setDriveWheel(on, vehicle = 'kart') {
       wheelOn = Boolean(on);
-      wheelMax = maxAngle;
+      wheelAccumulates = vehicle === 'car';
+      wheelMax = wheelAccumulates ? Math.PI * 3 : KART_ARC;
       wheelAngle = 0;
       wheelId = null;
       paintWheel();
