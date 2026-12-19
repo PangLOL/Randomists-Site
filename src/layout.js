@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CAMERA_CAP, DOOR_HALF_Z, FLOOR_Y, GARDEN_Y, GLASS_X, inAlcove, inGarden, roomAt } from './homePlan.js';
+import { SHAJING_CENTER, SHAJING_LAP_M } from './shajingTrack.js';
 
 // Square top-down map. North (−Z) is the street grid, southwest is the
 // elevated off-road, southeast is the flat circuit, and the home building
@@ -99,76 +100,79 @@ export function placeName(x, z) {
   return 'Time-attack';
 }
 
-// A closed Suzuka-style loop: start straight, a long first turn, esses,
-// one hairpin, and a sweeper back to the line. Scaled so the polyline is
-// about 1.5 km. It is not a Nordschleife (one lap, not a long chain of
-// forest corners) and it is flat — hillHeight() is zero on the circuit.
-const TRACK_LOCAL = [
-  [0, 0],
-  [30, 0.5],
-  [60, 2],
-  [88, 10],
-  [108, 28],
-  [116, 52],
-  [112, 78],
-  [100, 100],
-  [82, 116],
-  [60, 126],
-  [40, 130],
-  [22, 124],
-  [10, 110],
-  [6, 92],
-  [16, 78],
-  [4, 64],
-  [18, 50],
-  [6, 36],
-  [20, 24],
-  [10, 12],
-  [2, 4],
-];
+// Shenzhen Shajing (深圳极速赛车场), traced from GL's approved drawing.
+// Local +x is east and local +z is south, so the pits sit under the long
+// straight. Parked in the southeast, clear of the plaza, the house, and the
+// map edge. Flat: hillHeight() is zero on the circuit.
+export const TRACK_ORIGIN_X = 100;
+export const TRACK_ORIGIN_Z = 72;
 
-function polylineLength(points) {
-  let length = 0;
-  for (let i = 0; i < points.length; i += 1) {
-    const a = points[i];
-    const b = points[(i + 1) % points.length];
-    length += Math.hypot(b[0] - a[0], b[1] - a[1]);
-  }
-  return length;
+export function trackLocalToWorld(x, z) {
+  return [x + TRACK_ORIGIN_X, z + TRACK_ORIGIN_Z];
 }
-
-const LOCAL_LENGTH = polylineLength(TRACK_LOCAL);
-const TRACK_SCALE = 1500 / LOCAL_LENGTH;
-
-function localBounds() {
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minZ = Infinity;
-  let maxZ = -Infinity;
-  for (const [x, z] of TRACK_LOCAL) {
-    minX = Math.min(minX, x);
-    maxX = Math.max(maxX, x);
-    minZ = Math.min(minZ, z);
-    maxZ = Math.max(maxZ, z);
-  }
-  return { minX, maxX, minZ, maxZ };
-}
-
-const LOCAL_BOUNDS = localBounds();
-// Park the scaled loop in the southeast, clear of the plaza and the map edge.
-const TRACK_OFFSET_X = 56 - LOCAL_BOUNDS.minX * TRACK_SCALE;
-const TRACK_OFFSET_Z = 86 - LOCAL_BOUNDS.minZ * TRACK_SCALE;
 
 export function trackWorldPoints() {
-  return TRACK_LOCAL.map(([x, z]) => [
-    x * TRACK_SCALE + TRACK_OFFSET_X,
-    z * TRACK_SCALE + TRACK_OFFSET_Z,
-  ]);
+  return SHAJING_CENTER.map(([x, z]) => trackLocalToWorld(x, z));
+}
+
+// The traced centerline still carries pixel steps. A few closed-loop
+// averages take those kinks out, then the points are spaced evenly so the
+// ribbon samples a continuous curve. The lap shape stays the traced one.
+function smoothClosed(points, passes, amount) {
+  let current = points.map(([x, z]) => [x, z]);
+  for (let pass = 0; pass < passes; pass += 1) {
+    const count = current.length;
+    current = current.map((point, index) => {
+      const prev = current[(index - 1 + count) % count];
+      const next = current[(index + 1) % count];
+      return [
+        point[0] * (1 - amount) + ((prev[0] + next[0]) * 0.5) * amount,
+        point[1] * (1 - amount) + ((prev[1] + next[1]) * 0.5) * amount,
+      ];
+    });
+  }
+  return current;
+}
+
+function resampleClosed(points, spacing) {
+  const loop = points.concat([points[0]]);
+  const spans = [];
+  let length = 0;
+  for (let i = 0; i < loop.length - 1; i += 1) {
+    const span = Math.hypot(loop[i + 1][0] - loop[i][0], loop[i + 1][1] - loop[i][1]);
+    spans.push(span);
+    length += span;
+  }
+  const count = Math.max(12, Math.round(length / spacing));
+  const step = length / count;
+  const out = [];
+  let walked = 0;
+  let index = 0;
+  for (let i = 0; i < count; i += 1) {
+    const target = i * step;
+    while (index < spans.length - 1 && walked + spans[index] < target) {
+      walked += spans[index];
+      index += 1;
+    }
+    const span = spans[index] || 1;
+    const t = Math.min(1, Math.max(0, (target - walked) / span));
+    const a = loop[index];
+    const b = loop[index + 1];
+    out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+  }
+  return out;
+}
+
+export function smoothTrackPoints(points) {
+  return resampleClosed(smoothClosed(points, 6, 0.42), 1.6);
 }
 
 export function createTrackCurve() {
-  const points = trackWorldPoints().map(([x, z]) => new THREE.Vector3(x, 0, z));
-  return new THREE.CatmullRomCurve3(points, true, 'centripetal', 0.35);
+  const points = smoothTrackPoints(SHAJING_CENTER).map(([x, z]) => {
+    const [wx, wz] = trackLocalToWorld(x, z);
+    return new THREE.Vector3(wx, 0, wz);
+  });
+  return new THREE.CatmullRomCurve3(points, true, 'centripetal', 0.5);
 }
 
-export const TRACK_TARGET_LENGTH = 1500;
+export const TRACK_TARGET_LENGTH = SHAJING_LAP_M;

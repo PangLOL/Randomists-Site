@@ -29,7 +29,7 @@ Walk up to the bench (or the dining table in the house) and open **Pre-battle**.
 
 The three build plinths are along the south side of the garage. The east door opens onto a garden. Across the garden, the living-room wall is a glass sliding door. The house behind it follows the floor plan: living room, narrow toilet, kitchen, bath, and bedroom. Rest on the sofa or the bed.
 
-Outside, the square map matches the layout reference: garage and home in the center, city streets to the north (video), elevated hills to the southwest (gadgets), and a flat Suzuka-style circuit of about 1.5 km to the southeast (games). It is not a Nürburgring layout. Dark walls bound the square.
+Outside, the square map matches the layout reference: garage and home in the center, city streets to the north (video), elevated hills to the southwest (gadgets), and the Shenzhen Shajing kart circuit to the southeast (games). That circuit is a flat counterclockwise loop of about 1.0 km, ten metres wide, with the start on the pit straight. Dark walls bound the square.
 
 ## Where to change colors and logos
 

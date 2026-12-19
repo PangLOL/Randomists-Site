@@ -1062,3 +1062,132 @@ body[data-mode='inspect'] .presence-toggle {
     max-height: min(46vh, 420px);
   }
 }
+
+body[data-page='curbs'] {
+  background: #d5d8dc;
+}
+
+body[data-page='curbs'] #scene {
+  touch-action: none;
+}
+
+.curb-bar,
+.curb-panel {
+  position: fixed;
+  z-index: 5;
+  background: rgba(255, 255, 255, 0.94);
+  color: #111;
+  font-family: var(--font-ui);
+}
+
+.curb-bar {
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+  border-bottom: 1px solid #111;
+}
+
+.curb-bar strong {
+  margin-right: auto;
+}
+
+.curb-bar a,
+.curb-bar button,
+.curb-panel button,
+.curb-list button {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 2px solid #111;
+  border-radius: 10px;
+  background: #fff;
+  color: #111;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.curb-bar button[aria-pressed='true'],
+.curb-choice button[aria-pressed='true'],
+.curb-list button[aria-pressed='true'] {
+  background: #111;
+  color: #fff;
+}
+
+.curb-panel {
+  left: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  width: min(420px, calc(100vw - 24px));
+  max-height: min(48vh, 460px);
+  overflow: auto;
+  padding: 12px;
+  border: 2px solid #111;
+  border-radius: 16px;
+}
+
+.curb-panel p,
+.curb-slide,
+.curb-check,
+.curb-choice,
+.curb-colours {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.curb-slide input,
+.curb-colours input {
+  width: 100%;
+  min-height: 36px;
+}
+
+.curb-colours {
+  display: flex;
+  gap: 12px;
+}
+
+.curb-colours label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+
+.curb-choice {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+#scrub-left,
+#scrub-right,
+#edit-start,
+#edit-end {
+  flex: 1;
+  touch-action: none;
+}
+
+.curb-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.curb-list button {
+  width: 100%;
+  text-align: left;
+}
+
+@media (max-width: 720px) {
+  .curb-bar strong {
+    width: 100%;
+    margin: 0;
+  }
+}

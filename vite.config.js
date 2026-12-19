@@ -9,12 +9,14 @@ const rootDir = path.dirname(fileURLToPath(import.meta.url));
 // furnish.html. Cloudflare Pages already serves furnish.html at /furnish,
 // so a _redirects rewrite back to the .html file would loop.
 function furnishRoute() {
+  const pages = { '/furnish': '/furnish.html', '/curbs': '/curbs.html' };
   return {
     name: 'furnish-route',
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
         const url = req.url?.split('?')[0];
-        if (url === '/furnish' || url === '/furnish/') req.url = '/furnish.html';
+        const page = pages[url] || pages[url?.replace(/\/$/, '')];
+        if (page) req.url = page;
         next();
       });
     },
@@ -80,6 +82,7 @@ export default defineConfig({
       input: {
         main: path.resolve(rootDir, 'index.html'),
         furnish: path.resolve(rootDir, 'furnish.html'),
+        curbs: path.resolve(rootDir, 'curbs.html'),
       },
     },
   },
