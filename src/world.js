@@ -23,6 +23,7 @@ import {
   CAD_BUILDING,
   CAD_GRASS,
   CAD_GRASS_HEX,
+  CAD_GRASS_LINEAR,
   CAD_OFFSET,
   CAD_YAW,
   SHAJING_CAD_URL,
@@ -158,25 +159,62 @@ function grassNoise(x, z, period = 0) {
   return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
 }
 
-// Soft clumps, not a repeating stripe grid. World metres keep the surround
-// and the circuit patches on the same scale.
-function fluffyGrass(base, x, z, period = 0) {
-  // Rotate the sample so the clumps do not line up with a square grid.
-  const rx = x * 0.86 + z * 0.51;
-  const rz = z * 0.86 - x * 0.51;
-  const broad = grassNoise(rx * 0.16, rz * 0.16, period);
-  const clump = grassNoise(rx * 0.48 + 8.2, rz * 0.48 - 3.4, period);
-  const tuft = grassNoise(rx * 1.15 - 2.1, rz * 1.15 + 5.6, period);
-  const shade = (broad - 0.5) * 26 + (clump - 0.5) * 16 + (tuft - 0.5) * 7;
+// One tile covers this many metres. The same tile is sampled on the grass
+// patches and on the surrounding green, so the two surfaces match.
+const GRASS_TILE_M = 12;
+
+function wrapCell(n, cells) {
+  return ((n % cells) + cells) % cells;
+}
+
+// Soft tufts jittered inside each cell. The cell grid itself is not visible,
+// and the tile edges meet because the cell ids wrap.
+function grassTuftShade(x, z) {
+  const cells = 20;
+  const cell = GRASS_TILE_M / cells;
+  const gx = x / cell;
+  const gz = z / cell;
+  const ix = Math.floor(gx);
+  const iz = Math.floor(gz);
+  let pile = 0;
+  for (let dz = -1; dz <= 1; dz += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) {
+      const cx = ix + dx;
+      const cz = iz + dz;
+      const hx = wrapCell(cx, cells);
+      const hz = wrapCell(cz, cells);
+      for (let n = 0; n < 2; n += 1) {
+        const ox = grassHash(hx + n * 17, hz - n * 9);
+        const oz = grassHash(hx - n * 5, hz + n * 13);
+        const px = cx + 0.16 + ox * 0.68;
+        const pz = cz + 0.16 + oz * 0.68;
+        const radius = 0.42 + grassHash(hx + n * 3, hz + 4) * 0.26;
+        const stretch = 0.74 + grassHash(hx - 2, hz + n * 8) * 0.46;
+        const dxp = (gx - px) / radius;
+        const dzp = (gz - pz) / (radius * stretch);
+        const d = Math.hypot(dxp, dzp);
+        if (d >= 1) continue;
+        const fall = (1 - d) * (1 - d) * (1 + d);
+        const tone = 0.18 + grassHash(hx + 11, hz + n * 6) * 0.72;
+        pile = Math.max(pile, fall * tone);
+      }
+    }
+  }
+  const broad = grassNoise(x * 0.08, z * 0.08) - 0.5;
+  return (pile - 0.28) * 0.9 + broad * 0.18;
+}
+
+function grassTuftColor(base, x, z) {
+  const shade = grassTuftShade(x, z) * 42;
   return [
-    Math.max(0, Math.min(255, Math.round(base[0] + shade * 0.55))),
+    Math.max(0, Math.min(255, Math.round(base[0] + shade * 0.62))),
     Math.max(0, Math.min(255, Math.round(base[1] + shade))),
-    Math.max(0, Math.min(255, Math.round(base[2] + shade * 0.45))),
+    Math.max(0, Math.min(255, Math.round(base[2] + shade * 0.48))),
   ];
 }
 
 function makeFluffyGrassTexture() {
-  const size = 256;
+  const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -185,17 +223,7 @@ function makeFluffyGrassTexture() {
   const base = rgb(CAD_GRASS_HEX);
   for (let y = 0; y < size; y += 1) {
     for (let x = 0; x < size; x += 1) {
-      const u = x / size;
-      const v = y / size;
-      const broad = grassNoise(u * 3, v * 3, 3);
-      const clump = grassNoise(u * 7 + 2, v * 7 + 3, 7);
-      const tuft = grassNoise(u * 13 + 4, v * 13 + 1, 13);
-      const shade = (broad - 0.5) * 26 + (clump - 0.5) * 16 + (tuft - 0.5) * 7;
-      const color = [
-        Math.max(0, Math.min(255, Math.round(base[0] + shade * 0.55))),
-        Math.max(0, Math.min(255, Math.round(base[1] + shade))),
-        Math.max(0, Math.min(255, Math.round(base[2] + shade * 0.45))),
-      ];
+      const color = grassTuftColor(base, (x / size) * GRASS_TILE_M, (y / size) * GRASS_TILE_M);
       const i = (y * size + x) * 4;
       image.data[i] = color[0];
       image.data[i + 1] = color[1];
@@ -215,6 +243,26 @@ function makeFluffyGrassTexture() {
   return texture;
 }
 
+function attachGrassTufts(material, texture) {
+  const previous = material.onBeforeCompile;
+  const grass = CAD_GRASS_LINEAR.map((channel) => channel.toFixed(5)).join(', ');
+  material.onBeforeCompile = (shader) => {
+    previous(shader);
+    shader.uniforms.grassTuft = { value: texture };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D grassTuft;')
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+{
+  float grassMask = 1.0 - smoothstep(0.035, 0.11, distance(diffuseColor.rgb, vec3(${grass})));
+  vec3 tuft = texture2D(grassTuft, vMarkWorld.xz / ${GRASS_TILE_M.toFixed(1)}).rgb;
+  diffuseColor.rgb = mix(diffuseColor.rgb, tuft, grassMask);
+}`,
+      );
+  };
+}
+
 function applyFluffyGrass(mesh, texture) {
   mesh.geometry = mesh.geometry.clone();
   const pos = mesh.geometry.attributes.position;
@@ -223,8 +271,8 @@ function applyFluffyGrass(mesh, texture) {
   mesh.updateWorldMatrix(true, false);
   for (let i = 0; i < pos.count; i += 1) {
     world.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
-    uv[i * 2] = world.x / 5.2;
-    uv[i * 2 + 1] = world.z / 5.2;
+    uv[i * 2] = world.x / GRASS_TILE_M;
+    uv[i * 2 + 1] = world.z / GRASS_TILE_M;
   }
   mesh.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   mesh.material = new THREE.MeshStandardMaterial({
@@ -436,7 +484,7 @@ function paintGround() {
           color = mix(dirt, dirtHigh, t);
           const band = height / 2 - Math.floor(height / 2);
           if (height > 1.1 && band < 0.07) color = contour;
-        } else color = fluffyGrass(grassGreen, x, z);
+        } else color = grassGreen;
       }
       const index = (py * res + px) * 4;
       data[index] = color[0];
@@ -591,6 +639,9 @@ export function createWorld(scene, anisotropy = 8) {
   groundGeo.computeVertexNormals();
   const groundMat = new THREE.MeshStandardMaterial({ map: groundMap, roughness: 0.92, metalness: 0.02 });
   attachCityMarks(groundMat);
+  const grassMap = makeFluffyGrassTexture();
+  scene.userData.grassMap = grassMap;
+  attachGrassTufts(groundMat, grassMap);
   const ground = new THREE.Mesh(groundGeo, groundMat);
   ground.receiveShadow = true;
   scene.add(ground);
@@ -1023,12 +1074,11 @@ function addTrack(scene, solids) {
     group.updateWorldMatrix(true, true);
     const asphalt = root.getObjectByName('cad_11');
     const trackY = asphalt ? new THREE.Box3().setFromObject(asphalt).max.y : 0.061;
-    const grassMap = makeFluffyGrassTexture();
     for (const name of CAD_GRASS) {
       const mesh = root.getObjectByName(name);
       if (!mesh) continue;
       lowerGrassToTrack(mesh, trackY);
-      applyFluffyGrass(mesh, grassMap);
+      applyFluffyGrass(mesh, scene.userData.grassMap);
       // The lower sheets sat under the raised grass. After the grass drops
       // to the track, those sheets share the same plane and shimmer.
       if (name === 'cad_7' || name === 'cad_8') mesh.visible = false;
