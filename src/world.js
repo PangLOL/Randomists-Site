@@ -138,6 +138,256 @@ function mix(a, b, t) {
   ];
 }
 
+function grassHash(ix, iz) {
+  const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453;
+  return n - Math.floor(n);
+}
+
+function grassNoise(x, z, period = 0) {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sz = fz * fz * (3 - 2 * fz);
+  const wrap = (n) => (period > 0 ? ((n % period) + period) % period : n);
+  const a = grassHash(wrap(ix), wrap(iz));
+  const b = grassHash(wrap(ix + 1), wrap(iz));
+  const c = grassHash(wrap(ix), wrap(iz + 1));
+  const d = grassHash(wrap(ix + 1), wrap(iz + 1));
+  return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
+}
+
+// Soft clumps, not a repeating stripe grid. World metres keep the surround
+// and the circuit patches on the same scale.
+function fluffyGrass(base, x, z, period = 0) {
+  // Rotate the sample so the clumps do not line up with a square grid.
+  const rx = x * 0.86 + z * 0.51;
+  const rz = z * 0.86 - x * 0.51;
+  const broad = grassNoise(rx * 0.16, rz * 0.16, period);
+  const clump = grassNoise(rx * 0.48 + 8.2, rz * 0.48 - 3.4, period);
+  const tuft = grassNoise(rx * 1.15 - 2.1, rz * 1.15 + 5.6, period);
+  const shade = (broad - 0.5) * 26 + (clump - 0.5) * 16 + (tuft - 0.5) * 7;
+  return [
+    Math.max(0, Math.min(255, Math.round(base[0] + shade * 0.55))),
+    Math.max(0, Math.min(255, Math.round(base[1] + shade))),
+    Math.max(0, Math.min(255, Math.round(base[2] + shade * 0.45))),
+  ];
+}
+
+function makeFluffyGrassTexture() {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const image = ctx.createImageData(size, size);
+  const base = rgb(CAD_GRASS_HEX);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const u = x / size;
+      const v = y / size;
+      const broad = grassNoise(u * 3, v * 3, 3);
+      const clump = grassNoise(u * 7 + 2, v * 7 + 3, 7);
+      const tuft = grassNoise(u * 13 + 4, v * 13 + 1, 13);
+      const shade = (broad - 0.5) * 26 + (clump - 0.5) * 16 + (tuft - 0.5) * 7;
+      const color = [
+        Math.max(0, Math.min(255, Math.round(base[0] + shade * 0.55))),
+        Math.max(0, Math.min(255, Math.round(base[1] + shade))),
+        Math.max(0, Math.min(255, Math.round(base[2] + shade * 0.45))),
+      ];
+      const i = (y * size + x) * 4;
+      image.data[i] = color[0];
+      image.data[i + 1] = color[1];
+      image.data[i + 2] = color[2];
+      image.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function applyFluffyGrass(mesh, texture) {
+  mesh.geometry = mesh.geometry.clone();
+  const pos = mesh.geometry.attributes.position;
+  const uv = new Float32Array(pos.count * 2);
+  const world = new THREE.Vector3();
+  mesh.updateWorldMatrix(true, false);
+  for (let i = 0; i < pos.count; i += 1) {
+    world.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    uv[i * 2] = world.x / 5.2;
+    uv[i * 2 + 1] = world.z / 5.2;
+  }
+  mesh.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  mesh.material = new THREE.MeshStandardMaterial({
+    map: texture,
+    color: '#ffffff',
+    roughness: 0.96,
+    metalness: 0,
+    side: THREE.DoubleSide,
+  });
+}
+
+function lowerGrassToTrack(mesh, trackY) {
+  mesh.geometry = mesh.geometry.clone();
+  mesh.updateWorldMatrix(true, false);
+  const pos = mesh.geometry.attributes.position;
+  const world = new THREE.Vector3();
+  const inverse = mesh.matrixWorld.clone().invert();
+  let moved = false;
+  for (let i = 0; i < pos.count; i += 1) {
+    world.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    if (world.y <= trackY + 0.004) continue;
+    world.y = trackY;
+    world.applyMatrix4(inverse);
+    pos.setXYZ(i, world.x, world.y, world.z);
+    moved = true;
+  }
+  if (!moved) return;
+  pos.needsUpdate = true;
+  mesh.geometry.computeVertexNormals();
+  mesh.geometry.computeBoundingBox();
+  mesh.geometry.computeBoundingSphere();
+}
+
+function addBuildingFootprints(building, solids) {
+  building.updateWorldMatrix(true, true);
+  const geom = building.geometry;
+  const pos = geom.attributes.position;
+  const index = geom.index;
+  const triCount = index ? index.count / 3 : pos.count / 3;
+  const parent = Array.from({ length: triCount }, (_, i) => i);
+  const find = (a) => {
+    while (parent[a] !== a) {
+      parent[a] = parent[parent[a]];
+      a = parent[a];
+    }
+    return a;
+  };
+  const union = (a, b) => {
+    a = find(a);
+    b = find(b);
+    if (a !== b) parent[b] = a;
+  };
+  const world = new THREE.Vector3();
+  const keyOf = (vertex) => {
+    world.fromBufferAttribute(pos, vertex).applyMatrix4(building.matrixWorld);
+    return `${world.x.toFixed(2)},${world.y.toFixed(2)},${world.z.toFixed(2)}`;
+  };
+  const seen = new Map();
+  const tris = [];
+  for (let t = 0; t < triCount; t += 1) {
+    const ids = [0, 1, 2].map((k) => (index ? index.getX(t * 3 + k) : t * 3 + k));
+    const points = ids.map((id) => {
+      world.fromBufferAttribute(pos, id).applyMatrix4(building.matrixWorld);
+      return world.clone();
+    });
+    tris.push(points);
+    for (const id of ids) {
+      const key = keyOf(id);
+      if (seen.has(key)) union(t, seen.get(key));
+      else seen.set(key, t);
+    }
+  }
+  const groups = new Map();
+  for (let t = 0; t < triCount; t += 1) {
+    const root = find(t);
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root).push(tris[t]);
+  }
+  const cell = 1;
+  for (const group of groups.values()) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    let top = -Infinity;
+    for (const tri of group) {
+      for (const p of tri) {
+        minX = Math.min(minX, p.x);
+        maxX = Math.max(maxX, p.x);
+        minZ = Math.min(minZ, p.z);
+        maxZ = Math.max(maxZ, p.z);
+        top = Math.max(top, p.y);
+      }
+    }
+    const cols = Math.max(1, Math.ceil((maxX - minX) / cell));
+    const rows = Math.max(1, Math.ceil((maxZ - minZ) / cell));
+    const occupied = Array.from({ length: rows }, () => Array(cols).fill(false));
+    const inside = (x, z, tri) => {
+      const [a, b, c] = tri;
+      const v0x = c.x - a.x;
+      const v0z = c.z - a.z;
+      const v1x = b.x - a.x;
+      const v1z = b.z - a.z;
+      const v2x = x - a.x;
+      const v2z = z - a.z;
+      const dot00 = v0x * v0x + v0z * v0z;
+      const dot01 = v0x * v1x + v0z * v1z;
+      const dot02 = v0x * v2x + v0z * v2z;
+      const dot11 = v1x * v1x + v1z * v1z;
+      const dot12 = v1x * v2x + v1z * v2z;
+      const denom = dot00 * dot11 - dot01 * dot01;
+      if (Math.abs(denom) < 1e-8) return false;
+      const u = (dot11 * dot02 - dot01 * dot12) / denom;
+      const v = (dot00 * dot12 - dot01 * dot02) / denom;
+      return u >= -0.02 && v >= -0.02 && u + v <= 1.02;
+    };
+    for (const tri of group) {
+      const tMinX = Math.min(tri[0].x, tri[1].x, tri[2].x);
+      const tMaxX = Math.max(tri[0].x, tri[1].x, tri[2].x);
+      const tMinZ = Math.min(tri[0].z, tri[1].z, tri[2].z);
+      const tMaxZ = Math.max(tri[0].z, tri[1].z, tri[2].z);
+      const c0 = Math.max(0, Math.floor((tMinX - minX) / cell));
+      const c1 = Math.min(cols - 1, Math.floor((tMaxX - minX) / cell));
+      const r0 = Math.max(0, Math.floor((tMinZ - minZ) / cell));
+      const r1 = Math.min(rows - 1, Math.floor((tMaxZ - minZ) / cell));
+      for (let r = r0; r <= r1; r += 1) {
+        for (let c = c0; c <= c1; c += 1) {
+          const x = minX + (c + 0.5) * cell;
+          const z = minZ + (r + 0.5) * cell;
+          if (inside(x, z, tri) || (tMaxX - tMinX < cell && tMaxZ - tMinZ < cell)) occupied[r][c] = true;
+        }
+      }
+    }
+    const used = Array.from({ length: rows }, () => Array(cols).fill(false));
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        if (!occupied[r][c] || used[r][c]) continue;
+        let c1 = c;
+        while (c1 + 1 < cols && occupied[r][c1 + 1] && !used[r][c1 + 1]) c1 += 1;
+        let r1 = r;
+        let grow = true;
+        while (grow && r1 + 1 < rows) {
+          for (let cc = c; cc <= c1; cc += 1) {
+            if (!occupied[r1 + 1][cc] || used[r1 + 1][cc]) grow = false;
+          }
+          if (grow) r1 += 1;
+        }
+        for (let rr = r; rr <= r1; rr += 1) {
+          for (let cc = c; cc <= c1; cc += 1) used[rr][cc] = true;
+        }
+        solids.push({
+          minX: minX + c * cell,
+          maxX: Math.min(maxX, minX + (c1 + 1) * cell),
+          minZ: minZ + r * cell,
+          maxZ: Math.min(maxZ, minZ + (r1 + 1) * cell),
+          tall: true,
+          top,
+        });
+      }
+    }
+  }
+}
+
 function paintGround() {
   const res = 1536;
   const canvas = document.createElement('canvas');
@@ -186,7 +436,7 @@ function paintGround() {
           color = mix(dirt, dirtHigh, t);
           const band = height / 2 - Math.floor(height / 2);
           if (height > 1.1 && band < 0.07) color = contour;
-        } else color = grassGreen;
+        } else color = fluffyGrass(grassGreen, x, z);
       }
       const index = (py * res + px) * 4;
       data[index] = color[0];
@@ -745,9 +995,9 @@ function addTrack(scene, solids) {
   loader.load(SHAJING_CURBS_URL, (gltf) => {
     const root = gltf.scene;
     root.name = 'curbs-only';
-    // The editor export sits just above the asphalt. The visible grass meshes
-    // are higher, so the installed strips are lifted onto that grass.
-    root.position.y = 0.24;
+    // Grass now sits at the track height, so the curb export stays on that
+    // surface instead of being lifted onto the old raised grass.
+    root.position.y = 0;
     root.traverse((node) => {
       if (!node.isMesh) return;
       node.castShadow = true;
@@ -771,18 +1021,20 @@ function addTrack(scene, solids) {
     addOutsideTrees(root);
     group.add(root);
     group.updateWorldMatrix(true, true);
-    const building = root.getObjectByName(CAD_BUILDING);
-    if (building) {
-      const box = new THREE.Box3().setFromObject(building);
-      solids.push({
-        minX: box.min.x,
-        maxX: box.max.x,
-        minZ: box.min.z,
-        maxZ: box.max.z,
-        tall: true,
-        top: box.max.y,
-      });
+    const asphalt = root.getObjectByName('cad_11');
+    const trackY = asphalt ? new THREE.Box3().setFromObject(asphalt).max.y : 0.061;
+    const grassMap = makeFluffyGrassTexture();
+    for (const name of CAD_GRASS) {
+      const mesh = root.getObjectByName(name);
+      if (!mesh) continue;
+      lowerGrassToTrack(mesh, trackY);
+      applyFluffyGrass(mesh, grassMap);
+      // The lower sheets sat under the raised grass. After the grass drops
+      // to the track, those sheets share the same plane and shimmer.
+      if (name === 'cad_7' || name === 'cad_8') mesh.visible = false;
     }
+    const building = root.getObjectByName(CAD_BUILDING);
+    if (building) addBuildingFootprints(building, solids);
     root.traverse((node) => {
       if (node.isMesh && node.userData.driveSurface) surfaces.push(node);
     });
