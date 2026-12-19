@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BRAND } from './brand.js';
 import { BUILD_BY_ID, BUILDS, createCoupe, spinWheels } from './car.js';
-import { CAR_HANDLING, KART_HANDLING, KART_STEER_WHEEL } from './kart.js';
+import { CAR_HANDLING, KART_HANDLING, KART_SEAT_SHIFT, KART_STEER_WHEEL } from './kart.js';
 import { loadStreetPrelude, STREET_NOSE_YAW } from './prelude.js';
 import { applyAvatarConfig, clearKartDriverPose, createAvatar, outdoorFocus, poseKartDriver, updateAvatar } from './avatar.js';
 import { collisionRadius, normalizeConfig } from '../shared/avatarConfig.js';
@@ -528,18 +528,8 @@ function seatKartDriver(steer) {
     (avatarConfig.sliders.height / 1.75) * fit,
     avatarConfig.sliders.girth * fit,
   );
-  // One torso thickness, front to back, at the seated scale.
-  const torso = avatar.userData.torso;
-  if (!torso.geometry.boundingBox) torso.geometry.computeBoundingBox();
-  const torsoBox = torso.geometry.boundingBox;
-  const shift = (torsoBox.max.z - torsoBox.min.z) * avatar.scale.z;
-  const seat = kart.userData.seat;
-  if (seat) {
-    seat.cushion.position.z = seat.cushionZ - shift;
-    seat.back.position.z = seat.backZ - shift;
-  }
-  // Sit in the seat, behind the wheel. Nose is local −Z.
-  kartGripLocal.set(0, 0.12, 0.22 - shift);
+  // Sit in the seat, which stays one torso thickness forward. Nose is local −Z.
+  kartGripLocal.set(0, 0.12, 0.22 - KART_SEAT_SHIFT);
   kart.localToWorld(kartGrip.copy(kartGripLocal));
   avatar.position.copy(kartGrip);
   avatar.rotation.set(carRig.rotation.x, state.driveYaw, carRig.rotation.z);
@@ -563,13 +553,6 @@ function seatKartDriver(steer) {
     }
   }
   poseKartDriver(avatar, steer, grips);
-}
-
-function restoreKartSeat(kart) {
-  const seat = kart?.userData?.seat;
-  if (!seat) return;
-  seat.cushion.position.z = seat.cushionZ;
-  seat.back.position.z = seat.backZ;
 }
 
 function driveVehicle(mesh, kind) {
@@ -610,7 +593,6 @@ function exitCar() {
   clearKartDriverPose(avatar);
   restoreAvatarScale();
   const parkedWheel = carRig.userData.activeMesh?.userData?.steerWheel;
-  restoreKartSeat(carRig.userData.activeMesh);
   if (parkedWheel) parkedWheel.rotation.set(-Math.PI / 4, 0, 0);
   const faceX = carRig.position.x - solved.x;
   const faceZ = carRig.position.z - solved.z;

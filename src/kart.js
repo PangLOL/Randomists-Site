@@ -37,6 +37,10 @@ export const CAR_HANDLING = {
 // Steering wheel, facing the seated driver. Hands grip the rim at this radius.
 export const KART_STEER_WHEEL = { y: 0.56, z: -0.2, grip: 0.1 };
 
+// Seated torso depth 0.44 m times the seated scale 0.56. The seat stays
+// this far forward on every kart, parked or driven. Nose is local −Z.
+export const KART_SEAT_SHIFT = 0.2464;
+
 // Staggered start on the pit asphalt, in front of the pit buildings.
 // Along-track x stays where the grass grid was. Nose points toward world -X,
 // so the lap leaves the grid counterclockwise. Slot 4 stays empty.
@@ -76,11 +80,11 @@ export function createKart(color) {
   add(new THREE.BoxGeometry(0.08, 0.08, 1.45), frame, -0.34, 0.22, 0.02);
   add(new THREE.BoxGeometry(0.7, 0.1, 0.42), paint, 0, 0.3, -0.72);
   add(new THREE.BoxGeometry(0.78, 0.16, 0.55), paint, 0, 0.32, 0.42);
-  const cushion = add(new THREE.BoxGeometry(0.36, 0.22, 0.34), seatMat, 0, 0.42, 0.28);
-  const back = add(new THREE.BoxGeometry(0.34, 0.28, 0.08), seatMat, 0, 0.5, 0.46);
+  const cushion = add(new THREE.BoxGeometry(0.36, 0.22, 0.34), seatMat, 0, 0.42, 0.28 - KART_SEAT_SHIFT);
+  const back = add(new THREE.BoxGeometry(0.34, 0.28, 0.08), seatMat, 0, 0.5, 0.46 - KART_SEAT_SHIFT);
   cushion.name = 'kart-seat';
   back.name = 'kart-seat-back';
-  group.userData.seat = { cushion, back, cushionZ: 0.28, backZ: 0.46 };
+  group.userData.seat = { cushion, back };
   add(new THREE.BoxGeometry(0.05, 0.32, 0.05), frame, 0.16, 0.62, 0.5);
   add(new THREE.BoxGeometry(0.05, 0.32, 0.05), frame, -0.16, 0.62, 0.5);
   add(new THREE.BoxGeometry(0.42, 0.04, 0.05), frame, 0, 0.78, 0.5);
