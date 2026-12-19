@@ -152,7 +152,12 @@ export function createInput() {
   function paintWheel() {
     if (!wheel) return;
     const rotor = wheel.querySelector('.gb-wheel-rotor');
-    if (rotor) rotor.style.transform = `rotate(${wheelAngle}rad)`;
+    if (!rotor) return;
+    const scale = wheel.clientWidth / 132;
+    rotor.style.transformOrigin = scale === 1 ? '' : 'top left';
+    rotor.style.transform = scale === 1
+      ? `rotate(${wheelAngle}rad)`
+      : `scale(${scale}) rotate(${wheelAngle}rad)`;
   }
 
   if (wheel) {

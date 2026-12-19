@@ -1098,9 +1098,15 @@ body[data-mode='inspect'] .presence-toggle {
 }
 
 @media (max-height: 700px) {
-  .gb-dpad {
+  .gb-dpad,
+  .gb-wheel {
     width: 108px;
     height: 108px;
+  }
+
+  .gb-wheel-rotor {
+    width: 132px;
+    height: 132px;
   }
 
   .gb-dpad-x {
