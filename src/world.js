@@ -30,6 +30,7 @@ import {
   SHAJING_CURBS_URL,
 } from './shajingCad.js';
 import { addOutsideTrees } from './shajingTrees.js';
+import { replaceTireBarriers } from './tireBarriers.js';
 import {
   SHAJING_BAR_WIDTH_M,
   SHAJING_BARS,
@@ -1124,6 +1125,7 @@ function addTrack(scene, solids) {
     }
     const building = root.getObjectByName(CAD_BUILDING);
     if (building) addBuildingFootprints(building, solids);
+    replaceTireBarriers(root, scene);
     root.traverse((node) => {
       if (node.isMesh && node.userData.driveSurface) surfaces.push(node);
     });

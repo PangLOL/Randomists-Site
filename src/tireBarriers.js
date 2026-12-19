@@ -1,0 +1,238 @@
+import * as THREE from 'three';
+
+// The CAD barriers are single tires lying flat. Each one is about 0.70 m
+// across and 0.30 m tall, spaced about 0.80 m along the run.
+const TIRE_NAMES = ['cad_0', 'cad_1', 'cad_2', 'cad_3', 'cad_4'];
+const TIRE_DIAMETER = 0.7;
+const TIRE_HEIGHT = 0.3;
+const TIRE_HOLE = 0.2;
+const RUN_GAP = 1.05;
+// Photo paint: a muted barrier red and a cool off-white.
+const TIRE_RED = '#b85a56';
+const TIRE_WHITE = '#e8eeed';
+
+function tireGeometry() {
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, TIRE_DIAMETER / 2, 0, Math.PI * 2, false);
+  const hole = new THREE.Path();
+  hole.absarc(0, 0, TIRE_HOLE, 0, Math.PI * 2, true);
+  shape.holes.push(hole);
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: TIRE_HEIGHT,
+    bevelEnabled: false,
+    curveSegments: 14,
+  });
+  geometry.rotateX(-Math.PI / 2);
+  geometry.translate(0, TIRE_HEIGHT / 2, 0);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function cadTireCenters(mesh) {
+  mesh.updateWorldMatrix(true, false);
+  const pos = mesh.geometry.attributes.position;
+  const index = mesh.geometry.index;
+  const world = new THREE.Vector3();
+  const keys = new Map();
+  const remap = new Int32Array(pos.count);
+  const points = [];
+  for (let i = 0; i < pos.count; i += 1) {
+    world.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    const key = `${world.x.toFixed(3)},${world.y.toFixed(3)},${world.z.toFixed(3)}`;
+    let id = keys.get(key);
+    if (id === undefined) {
+      id = points.length;
+      keys.set(key, id);
+      points.push(world.clone());
+    }
+    remap[i] = id;
+  }
+  const parent = points.map((_, i) => i);
+  const find = (a) => {
+    while (parent[a] !== a) {
+      parent[a] = parent[parent[a]];
+      a = parent[a];
+    }
+    return a;
+  };
+  const union = (a, b) => {
+    a = find(a);
+    b = find(b);
+    if (a !== b) parent[b] = a;
+  };
+  const triCount = index ? index.count / 3 : pos.count / 3;
+  for (let t = 0; t < triCount; t += 1) {
+    const a = remap[index ? index.getX(t * 3) : t * 3];
+    const b = remap[index ? index.getX(t * 3 + 1) : t * 3 + 1];
+    const c = remap[index ? index.getX(t * 3 + 2) : t * 3 + 2];
+    union(a, b);
+    union(b, c);
+  }
+  const groups = new Map();
+  for (let i = 0; i < points.length; i += 1) {
+    const root = find(i);
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root).push(points[i]);
+  }
+  const centers = [];
+  for (const group of groups.values()) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const p of group) {
+      minX = Math.min(minX, p.x);
+      maxX = Math.max(maxX, p.x);
+      minZ = Math.min(minZ, p.z);
+      maxZ = Math.max(maxZ, p.z);
+      minY = Math.min(minY, p.y);
+      maxY = Math.max(maxY, p.y);
+    }
+    if (maxX - minX < 0.55 || maxZ - minZ < 0.55) continue;
+    centers.push({
+      x: (minX + maxX) / 2,
+      z: (minZ + maxZ) / 2,
+      y: (minY + maxY) / 2,
+    });
+  }
+  return centers;
+}
+
+function mergeCenters(centers) {
+  const used = new Uint8Array(centers.length);
+  const merged = [];
+  for (let i = 0; i < centers.length; i += 1) {
+    if (used[i]) continue;
+    let x = 0;
+    let z = 0;
+    let y = 0;
+    let n = 0;
+    for (let j = i; j < centers.length; j += 1) {
+      if (used[j]) continue;
+      if (Math.hypot(centers[j].x - centers[i].x, centers[j].z - centers[i].z) > 0.28) continue;
+      used[j] = 1;
+      x += centers[j].x;
+      z += centers[j].z;
+      y += centers[j].y;
+      n += 1;
+    }
+    merged.push({ x: x / n, z: z / n, y: y / n });
+  }
+  return merged;
+}
+
+function orderRuns(centers) {
+  const neighbors = centers.map(() => []);
+  for (let i = 0; i < centers.length; i += 1) {
+    for (let j = i + 1; j < centers.length; j += 1) {
+      const d = Math.hypot(centers[j].x - centers[i].x, centers[j].z - centers[i].z);
+      if (d < RUN_GAP) {
+        neighbors[i].push(j);
+        neighbors[j].push(i);
+      }
+    }
+  }
+  const seen = new Uint8Array(centers.length);
+  const runs = [];
+  const walk = (start, prev) => {
+    const run = [];
+    let current = start;
+    let from = prev;
+    while (current !== -1 && !seen[current]) {
+      seen[current] = 1;
+      run.push(current);
+      let next = -1;
+      for (const candidate of neighbors[current]) {
+        if (candidate !== from && !seen[candidate]) {
+          next = candidate;
+          break;
+        }
+      }
+      from = current;
+      current = next;
+    }
+    return run;
+  };
+  for (let i = 0; i < centers.length; i += 1) {
+    if (seen[i] || neighbors[i].length > 1) continue;
+    runs.push(walk(i, -1));
+  }
+  for (let i = 0; i < centers.length; i += 1) {
+    if (seen[i]) continue;
+    runs.push(walk(i, -1));
+  }
+  return runs.filter((run) => run.length > 0);
+}
+
+function runTangent(centers, run, index) {
+  const here = centers[run[index]];
+  const prev = centers[run[Math.max(0, index - 1)]];
+  const next = centers[run[Math.min(run.length - 1, index + 1)]];
+  let dx = next.x - prev.x;
+  let dz = next.z - prev.z;
+  if (Math.hypot(dx, dz) < 1e-4) {
+    dx = 1;
+    dz = 0;
+  }
+  const len = Math.hypot(dx, dz);
+  return { x: dx / len, z: dz / len, y: here.y };
+}
+
+export function replaceTireBarriers(root, scene) {
+  const raw = [];
+  for (const name of TIRE_NAMES) {
+    const mesh = root.getObjectByName(name);
+    if (!mesh) continue;
+    // cad_0 is the outer ring of every tire. The other meshes are inner
+    // parts of those same tires, and using them as well plants extra stacks.
+    if (name === 'cad_0') raw.push(...cadTireCenters(mesh));
+    mesh.visible = false;
+  }
+  const centers = mergeCenters(raw);
+  // Some CAD rings only kept the top or the bottom face, so their centres
+  // sat at different heights. Every original tire shares one base.
+  const baseY = centers.map((tire) => tire.y).sort((a, b) => a - b)[Math.floor(centers.length / 2)] || 0.411;
+  for (const tire of centers) tire.y = baseY;
+  const runs = orderRuns(centers);
+  const placements = [];
+  for (const run of runs) {
+    for (let i = 0; i < run.length; i += 1) {
+      const tire = centers[run[i]];
+      const tangent = runTangent(centers, run, i);
+      const red = Math.floor(i / 5) % 2 === 0;
+      for (let layer = 0; layer < 3; layer += 1) {
+        const shift = layer === 1 ? TIRE_DIAMETER / 2 : 0;
+        placements.push({
+          x: tire.x + tangent.x * shift,
+          y: tire.y + layer * TIRE_HEIGHT,
+          z: tire.z + tangent.z * shift,
+          red,
+        });
+      }
+    }
+  }
+  const material = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    roughness: 0.84,
+    metalness: 0,
+  });
+  const mesh = new THREE.InstancedMesh(tireGeometry(), material, placements.length);
+  mesh.name = 'tire-barriers';
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  const matrix = new THREE.Matrix4();
+  const color = new THREE.Color();
+  placements.forEach((tire, i) => {
+    matrix.makeTranslation(tire.x, tire.y, tire.z);
+    mesh.setMatrixAt(i, matrix);
+    color.set(tire.red ? TIRE_RED : TIRE_WHITE);
+    mesh.setColorAt(i, color);
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.computeBoundingSphere();
+  scene.add(mesh);
+  return { tires: centers.length, stacks: placements.length, runs: runs.length };
+}
