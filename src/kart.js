@@ -64,6 +64,7 @@ const BODY_MATERIAL = 'Body.001';
 const FRAME_BLACK = '#111111';
 const TIRE_GREY = '#3a3a3a';
 const RIM_YELLOW = '#f0c400';
+const WHEEL_GREY = '#3c4046';
 
 const KART_SPEC = {
   id: 'kart',
@@ -175,6 +176,13 @@ function partKind(node) {
   return '';
 }
 
+function underSteerWheel(node) {
+  for (let current = node; current; current = current.parent) {
+    if (current.name === 'steering_wheel_16') return true;
+  }
+  return false;
+}
+
 function shadeKart(node, color) {
   const source = node.material;
   if (!source) return;
@@ -201,6 +209,65 @@ function shadeKart(node, color) {
   node.material = material;
 }
 
+function paintSteerWheel(wheel, color) {
+  if (!wheel) return;
+  wheel.updateMatrixWorld(true);
+  const rim = wheel.getObjectByName('Object_37');
+  for (const child of [...wheel.children]) {
+    if (!child.isMesh || child === rim) continue;
+    const material = child.material.clone();
+    material.color.set(WHEEL_GREY);
+    material.metalness = 0.12;
+    material.roughness = 0.58;
+    child.material = material;
+    child.castShadow = true;
+  }
+  if (!rim) return;
+  rim.updateMatrixWorld(true);
+  const source = rim.geometry;
+  const index = source.index;
+  const buckets = { left: [], right: [], top: [], bottom: [] };
+  const point = new THREE.Vector3();
+  const centre = new THREE.Vector3();
+  const triCount = index ? index.count / 3 : source.attributes.position.count / 3;
+  for (let tri = 0; tri < triCount; tri++) {
+    const ids = index
+      ? [index.getX(tri * 3), index.getX(tri * 3 + 1), index.getX(tri * 3 + 2)]
+      : [tri * 3, tri * 3 + 1, tri * 3 + 2];
+    centre.set(0, 0, 0);
+    for (const id of ids) {
+      point.fromBufferAttribute(source.attributes.position, id);
+      rim.localToWorld(point);
+      wheel.worldToLocal(point);
+      centre.add(point);
+    }
+    centre.multiplyScalar(1 / 3);
+    const sector = Math.abs(centre.x) >= Math.abs(centre.y)
+      ? (centre.x < 0 ? 'left' : 'right')
+      : (centre.y < 0 ? 'bottom' : 'top');
+    buckets[sector].push(ids[0], ids[1], ids[2]);
+  }
+  for (const [sector, ids] of Object.entries(buckets)) {
+    if (!ids.length) continue;
+    const geometry = source.clone();
+    geometry.setIndex(ids);
+    const material = rim.material.clone();
+    const grip = sector === 'left' || sector === 'right';
+    material.color.set(grip ? color : WHEEL_GREY);
+    material.metalness = 0.08;
+    material.roughness = 0.62;
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = `steer-rim-${sector}`;
+    mesh.position.copy(rim.position);
+    mesh.quaternion.copy(rim.quaternion);
+    mesh.scale.copy(rim.scale);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    rim.parent.add(mesh);
+  }
+  rim.parent.remove(rim);
+}
+
 function mountKart(group, color) {
   const model = template.clone(true);
   const wheels = [];
@@ -211,8 +278,9 @@ function mountKart(group, color) {
     if (!node.isMesh) return;
     node.castShadow = true;
     node.receiveShadow = true;
-    shadeKart(node, color);
+    if (!underSteerWheel(node)) shadeKart(node, color);
   });
+  paintSteerWheel(steerWheel, color);
   group.add(model);
   group.userData.wheels = wheels;
   group.userData.steerWheel = steerWheel;
