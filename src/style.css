@@ -395,41 +395,43 @@ body[data-mode="place"] .hint-dock {
   filter: drop-shadow(0 6px 10px rgba(17, 17, 17, 0.25));
 }
 
-.gb-wheel-arc,
+.gb-wheel-rotor,
+.gb-wheel-rim,
 .gb-wheel-spoke,
 .gb-wheel-hub {
   position: absolute;
   pointer-events: none;
 }
 
-.gb-wheel-arc {
+.gb-wheel-rotor {
   inset: 0;
-  width: 132px;
-  height: 132px;
-  overflow: visible;
 }
 
-.gb-wheel-arc path {
-  fill: none;
-  stroke: #2c3140;
-  stroke-width: 12;
-  stroke-linecap: round;
-}
-
-.gb-wheel-arc .gb-wheel-tick {
-  stroke: #f4f7ff;
-  stroke-width: 3;
+.gb-wheel-rim {
+  inset: 6px;
+  border: 12px solid #2c3140;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: inset 0 0 0 3px #d5dbe8;
 }
 
 .gb-wheel-spoke {
-  top: 18px;
   left: 50%;
+  top: 50%;
   width: 8px;
-  height: 48px;
-  margin-left: -4px;
+  height: 46px;
+  margin: -46px 0 0 -4px;
   border-radius: 6px;
   background: #3a4154;
-  transform-origin: 50% 48px;
+  transform-origin: 50% 46px;
+}
+
+.gb-wheel-spoke-b {
+  transform: rotate(120deg);
+}
+
+.gb-wheel-spoke-c {
+  transform: rotate(240deg);
 }
 
 .gb-wheel-hub {
