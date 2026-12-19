@@ -12,18 +12,38 @@ const TIRE_RED = '#b85a56';
 const TIRE_WHITE = '#e8eeed';
 
 function tireGeometry() {
-  const shape = new THREE.Shape();
-  shape.absarc(0, 0, TIRE_DIAMETER / 2, 0, Math.PI * 2, false);
-  const hole = new THREE.Path();
-  hole.absarc(0, 0, TIRE_HOLE, 0, Math.PI * 2, true);
-  shape.holes.push(hole);
-  const geometry = new THREE.ExtrudeGeometry(shape, {
-    depth: TIRE_HEIGHT,
-    bevelEnabled: false,
-    curveSegments: 8,
-  });
-  geometry.rotateX(-Math.PI / 2);
-  geometry.translate(0, TIRE_HEIGHT / 2, 0);
+  // Eight-sided ring: enough to read as a tire, with about half the
+  // triangles of the previous extruded tire.
+  const segments = 8;
+  const outer = TIRE_DIAMETER / 2;
+  const inner = TIRE_HOLE;
+  const positions = [];
+  const indices = [];
+  for (let i = 0; i < segments; i += 1) {
+    const angle = (i / segments) * Math.PI * 2;
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    positions.push(
+      c * outer, 0, s * outer,
+      c * outer, TIRE_HEIGHT, s * outer,
+      c * inner, TIRE_HEIGHT, s * inner,
+      c * inner, 0, s * inner,
+    );
+  }
+  const quad = (a, b, c, d) => {
+    indices.push(a, b, c, a, c, d);
+  };
+  for (let i = 0; i < segments; i += 1) {
+    const a = i * 4;
+    const b = ((i + 1) % segments) * 4;
+    quad(a, b, b + 1, a + 1);
+    quad(a + 1, b + 1, b + 2, a + 2);
+    quad(a + 2, b + 2, b + 3, a + 3);
+    quad(a + 3, b + 3, b, a);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
 }
