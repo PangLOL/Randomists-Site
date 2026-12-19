@@ -7,7 +7,7 @@ import { BRAND } from './brand.js';
 import { BUILD_BY_ID, BUILDS, createCoupe, spinWheels } from './car.js';
 import { CAR_HANDLING, KART_HANDLING } from './kart.js';
 import { loadStreetPrelude, STREET_NOSE_YAW } from './prelude.js';
-import { applyAvatarConfig, createAvatar, outdoorFocus, updateAvatar } from './avatar.js';
+import { applyAvatarConfig, clearKartDriverPose, createAvatar, outdoorFocus, poseKartDriver, updateAvatar } from './avatar.js';
 import { collisionRadius, normalizeConfig } from '../shared/avatarConfig.js';
 import { normalizeRoomCode } from '../shared/protocol.js';
 import { loadAvatarStore, saveAvatarStore } from './avatarStore.js';
@@ -136,6 +136,7 @@ const state = {
   lateral: 0,
   yawRate: 0,
   travel: 0,
+  kartSteer: 0,
   rest: null,
 };
 
@@ -508,6 +509,19 @@ function mountMesh(mesh) {
   state.driveYaw = yaw;
 }
 
+function seatKartDriver(steer) {
+  const forward = forwardFromYaw(state.driveYaw);
+  // Seat sits just behind the kart centre. Nose is local −Z, so the seat
+  // is a short step opposite the forward vector.
+  avatar.position.set(
+    carRig.position.x - forward.x * 0.16,
+    carRig.position.y + 0.02,
+    carRig.position.z - forward.z * 0.16,
+  );
+  avatar.rotation.set(carRig.rotation.x, state.driveYaw, carRig.rotation.z);
+  poseKartDriver(avatar, steer);
+}
+
 function driveVehicle(mesh, kind) {
   mountMesh(mesh);
   state.vehicle = kind;
@@ -515,7 +529,11 @@ function driveVehicle(mesh, kind) {
   state.speed = 0;
   state.lateral = 0;
   state.yawRate = 0;
-  avatar.visible = false;
+  // The coupe stays driverless. A kart shows the player in the seat.
+  avatar.visible = kind === 'kart';
+  state.kartSteer = 0;
+  if (kind === 'kart') seatKartDriver(0);
+  else clearKartDriverPose(avatar);
   ui.setMode('drive');
   ui.setPrompt(null);
   ui.hideHint();
@@ -535,6 +553,8 @@ function exitCar() {
   );
   avatar.position.set(solved.x, surfaceY(solved.x, solved.z), solved.z);
   avatar.visible = true;
+  state.kartSteer = 0;
+  clearKartDriverPose(avatar);
   const faceX = carRig.position.x - solved.x;
   const faceZ = carRig.position.z - solved.z;
   avatar.rotation.y = yawFromForward(faceX, faceZ);
@@ -837,6 +857,11 @@ function frame() {
     carRig.rotation.y = state.driveYaw;
     carRig.rotation.x = Math.atan2(frontH - rearH, wheelBase * 2);
     carRig.rotation.z = Math.atan2(rightH - leftH, halfTrack * 2);
+    if (karting) {
+      // Follow the steer axis, and ease back to centre when it is released.
+      state.kartSteer = damp(state.kartSteer, axis.x, 12, dt);
+      seatKartDriver(state.kartSteer);
+    }
     state.travel += state.speed * dt;
     spinWheels(karting ? carRig.userData.activeMesh : cars[state.visualId], state.travel);
     moving = Math.abs(state.speed) > 0.4;

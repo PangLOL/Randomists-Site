@@ -34,13 +34,13 @@ export const CAR_HANDLING = {
   halfTrack: 0.76,
 };
 
-// Staggered start on the grass between the pit straight and the pit lane,
-// in front of the pit buildings. Nose points toward world -X, so the lap
-// leaves the grid counterclockwise. Slot 4 stays empty.
+// Staggered start on the pit asphalt, in front of the pit buildings.
+// Along-track x stays where the grass grid was. Nose points toward world -X,
+// so the lap leaves the grid counterclockwise. Slot 4 stays empty.
 const PIT_BAYS = [
-  { id: 'kart-red', name: 'Red', color: '#e23b2f', x: 204.3, z: 179.5 },
-  { id: 'kart-yellow', name: 'Yellow', color: '#f0c14a', x: 207.5, z: 177.7 },
-  { id: 'kart-blue', name: 'Blue', color: '#2f6fe0', x: 210.7, z: 179.5 },
+  { id: 'kart-red', name: 'Red', color: '#e23b2f', x: 204.3, z: 176.1 },
+  { id: 'kart-yellow', name: 'Yellow', color: '#f0c14a', x: 207.5, z: 174.3 },
+  { id: 'kart-blue', name: 'Blue', color: '#2f6fe0', x: 210.7, z: 176.1 },
 ];
 
 export const KART_PADDOCK = PIT_BAYS.map((bay) => ({

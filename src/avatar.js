@@ -177,7 +177,7 @@ export function createAvatar(config) {
   const headR = 0.16 * HEIGHT_SCALE;
   // 1.06 * scale + head radius is the old crown. Pin it to 1.75 m.
   const headY = AVATAR_HEIGHT - headR;
-  part(new THREE.CylinderGeometry(0.2, 0.22, 0.48 * HEIGHT_SCALE, 12), suit, 0, hip + 0.18 * HEIGHT_SCALE, 0);
+  const torso = part(new THREE.CylinderGeometry(0.2, 0.22, 0.48 * HEIGHT_SCALE, 12), suit, 0, hip + 0.18 * HEIGHT_SCALE, 0);
   part(new THREE.BoxGeometry(0.36, 0.08 * HEIGHT_SCALE, 0.24), gold, 0, hip + 0.02 * HEIGHT_SCALE, 0);
   const head = part(new THREE.SphereGeometry(headR, 16, 12), paper, 0, headY, 0);
   const visor = part(
@@ -209,6 +209,7 @@ export function createAvatar(config) {
   const rightArm = limb(0.3, hip + 0.36 * HEIGHT_SCALE, 0.38 * HEIGHT_SCALE, 0.1);
 
   root.userData.limbs = { leftLeg, rightLeg, leftArm, rightArm };
+  root.userData.torso = torso;
   root.userData.phase = 0;
   root.userData.suitMaterial = suit;
   root.userData.headMesh = head;
@@ -216,6 +217,29 @@ export function createAvatar(config) {
   root.userData.hatPivot = hatPivot;
   applyAvatarConfig(root, config);
   return root;
+}
+
+// Seated kart pose. steer is -1..1, positive to the driver's right.
+// Arms reach the wheel, and the shoulders and hands yaw with the steer.
+export function poseKartDriver(avatar, steer) {
+  const { leftLeg, rightLeg, leftArm, rightArm } = avatar.userData.limbs;
+  const turn = Math.max(-1, Math.min(1, steer)) * 0.72;
+  leftLeg.rotation.set(-1.15, 0, 0);
+  rightLeg.rotation.set(-1.15, 0, 0);
+  leftArm.rotation.set(-1.12, turn, 0.22);
+  rightArm.rotation.set(-1.12, turn, -0.22);
+  avatar.userData.torsoTurn = turn;
+  if (avatar.userData.torso) avatar.userData.torso.rotation.y = turn * 0.45;
+}
+
+export function clearKartDriverPose(avatar) {
+  const { leftLeg, rightLeg, leftArm, rightArm } = avatar.userData.limbs;
+  leftLeg.rotation.set(0, 0, 0);
+  rightLeg.rotation.set(0, 0, 0);
+  leftArm.rotation.set(0, 0, 0);
+  rightArm.rotation.set(0, 0, 0);
+  avatar.userData.torsoTurn = 0;
+  if (avatar.userData.torso) avatar.userData.torso.rotation.y = 0;
 }
 
 export function updateAvatar(avatar, dt, speed, sitting) {
