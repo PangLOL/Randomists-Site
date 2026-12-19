@@ -26,6 +26,7 @@ import {
   CAD_OFFSET,
   CAD_YAW,
   SHAJING_CAD_URL,
+  SHAJING_CURBS_URL,
 } from './shajingCad.js';
 import { addOutsideTrees } from './shajingTrees.js';
 import {
@@ -727,8 +728,8 @@ function makeWindowTexture() {
 }
 
 function addTrack(scene, solids) {
-  // Curbs are not generated. GL places them on /curbs. This is the CAD
-  // model with the access-road tip turned toward the garage.
+  // GL's placed curbs are installed on the CAD model. The access-road tip
+  // stays turned toward the garage.
   const km = (SHAJING_LAP_M / 1000).toFixed(2);
   scene.userData.trackLength = SHAJING_LAP_M;
   scene.userData.trackKm = km;
@@ -740,6 +741,23 @@ function addTrack(scene, solids) {
   group.position.set(CAD_OFFSET.x, CAD_OFFSET.y, CAD_OFFSET.z);
   scene.add(group);
   const loader = new GLTFLoader();
+  const surfaces = scene.userData.trackSurfaces;
+  loader.load(SHAJING_CURBS_URL, (gltf) => {
+    const root = gltf.scene;
+    root.name = 'curbs-only';
+    // The editor export sits just above the asphalt. The visible grass meshes
+    // are higher, so the installed strips are lifted onto that grass.
+    root.position.y = 0.24;
+    root.traverse((node) => {
+      if (!node.isMesh) return;
+      node.castShadow = true;
+      node.receiveShadow = true;
+      if (node.material) node.material.side = THREE.DoubleSide;
+      node.userData.driveSurface = 'curb';
+      surfaces.push(node);
+    });
+    group.add(root);
+  });
   loader.load(SHAJING_CAD_URL, (gltf) => {
     const root = gltf.scene;
     root.traverse((node) => {
@@ -765,11 +783,9 @@ function addTrack(scene, solids) {
         top: box.max.y,
       });
     }
-    const surfaces = [];
     root.traverse((node) => {
       if (node.isMesh && node.userData.driveSurface) surfaces.push(node);
     });
-    scene.userData.trackSurfaces = surfaces;
   });
 }
 

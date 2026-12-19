@@ -2,6 +2,8 @@
 // Y is up. The asphalt surface sits near y = -3. The access-road tip is the
 // far +X/+Z end, past the pit buildings.
 export const SHAJING_CAD_URL = '/assets/shajing/shajing-cad-no-curbs.glb';
+// GL's placed curbs, with the pieces that sat on the asphalt moved onto the grass.
+export const SHAJING_CURBS_URL = '/assets/shajing/shajing-curbs.glb';
 
 // The garage vehicle door faces north, onto the street. The garden door
 // faces east. Neither opening aims at the southeast circuit, so "garage
