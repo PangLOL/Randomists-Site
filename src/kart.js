@@ -34,6 +34,9 @@ export const CAR_HANDLING = {
   halfTrack: 0.76,
 };
 
+// Steering wheel, facing the seated driver. Hands grip the rim at this radius.
+export const KART_STEER_WHEEL = { y: 0.82, z: -0.2, grip: 0.1 };
+
 // Staggered start on the pit asphalt, in front of the pit buildings.
 // Along-track x stays where the grass grid was. Nose points toward world -X,
 // so the lap leaves the grid counterclockwise. Slot 4 stays empty.
@@ -78,13 +81,15 @@ export function createKart(color) {
   add(new THREE.BoxGeometry(0.05, 0.32, 0.05), frame, 0.16, 0.62, 0.5);
   add(new THREE.BoxGeometry(0.05, 0.32, 0.05), frame, -0.16, 0.62, 0.5);
   add(new THREE.BoxGeometry(0.42, 0.04, 0.05), frame, 0, 0.78, 0.5);
-  add(new THREE.CylinderGeometry(0.012, 0.012, 0.34, 8), frame, 0, 0.48, -0.05).rotation.x = Math.PI / 2;
+  add(new THREE.CylinderGeometry(0.012, 0.012, 0.36, 8), frame, 0, 0.8, -0.04).rotation.x = Math.PI / 2;
   const wheel = new THREE.TorusGeometry(0.11, 0.018, 8, 16);
   const steer = new THREE.Mesh(wheel, rim);
-  steer.position.set(0, 0.5, -0.2);
-  steer.rotation.y = Math.PI / 2;
+  steer.name = 'steer-wheel';
+  steer.position.set(0, KART_STEER_WHEEL.y, KART_STEER_WHEEL.z);
+  // Torus lies in XY, facing the seated driver.
   steer.castShadow = true;
   group.add(steer);
+  group.userData.steerWheel = steer;
 
   const wheels = [];
   const tireGeo = new THREE.CylinderGeometry(0.17, 0.17, 0.14, 16);

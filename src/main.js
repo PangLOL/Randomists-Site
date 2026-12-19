@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BRAND } from './brand.js';
 import { BUILD_BY_ID, BUILDS, createCoupe, spinWheels } from './car.js';
-import { CAR_HANDLING, KART_HANDLING } from './kart.js';
+import { CAR_HANDLING, KART_HANDLING, KART_STEER_WHEEL } from './kart.js';
 import { loadStreetPrelude, STREET_NOSE_YAW } from './prelude.js';
 import { applyAvatarConfig, clearKartDriverPose, createAvatar, outdoorFocus, poseKartDriver, updateAvatar } from './avatar.js';
 import { collisionRadius, normalizeConfig } from '../shared/avatarConfig.js';
@@ -509,17 +509,51 @@ function mountMesh(mesh) {
   state.driveYaw = yaw;
 }
 
+const kartGrip = new THREE.Vector3();
+const kartGripLocal = new THREE.Vector3();
+// The standing rig is taller than the kart, so the seated driver is fitted
+// to the cockpit. Walking scale comes back from the saved look.
+const KART_DRIVER_FIT = 0.56;
+
+function restoreAvatarScale() {
+  applyAvatarConfig(avatar, avatarConfig);
+}
+
 function seatKartDriver(steer) {
-  const forward = forwardFromYaw(state.driveYaw);
-  // Seat sits just behind the kart centre. Nose is local −Z, so the seat
-  // is a short step opposite the forward vector.
-  avatar.position.set(
-    carRig.position.x - forward.x * 0.16,
-    carRig.position.y + 0.02,
-    carRig.position.z - forward.z * 0.16,
+  const kart = carRig.userData.activeMesh;
+  const wheel = kart?.userData.steerWheel;
+  const fit = KART_DRIVER_FIT;
+  avatar.scale.set(
+    avatarConfig.sliders.girth * fit,
+    (avatarConfig.sliders.height / 1.75) * fit,
+    avatarConfig.sliders.girth * fit,
   );
+  // Sit in the seat, behind the wheel. Nose is local −Z.
+  kartGripLocal.set(0, 0.12, 0.22);
+  kart.localToWorld(kartGrip.copy(kartGripLocal));
+  avatar.position.copy(kartGrip);
   avatar.rotation.set(carRig.rotation.x, state.driveYaw, carRig.rotation.z);
-  poseKartDriver(avatar, steer);
+  avatar.updateWorldMatrix(true, false);
+
+  const turn = Math.max(-1, Math.min(1, steer)) * 0.9;
+  // Face the driver (local +Z) so the rim reads from the rear camera.
+  // Positive steer turns the top of the wheel toward the driver's right.
+  if (wheel) wheel.rotation.set(0, 0, -turn);
+
+  const grips = { left: new THREE.Vector3(), right: new THREE.Vector3() };
+  for (const [side, sign] of [['left', -1], ['right', 1]]) {
+    // Driver's left is local −X. Steer rotates the grips with the wheel.
+    const reach = KART_STEER_WHEEL.grip;
+    const spin = -turn;
+    kartGripLocal.set(
+      sign * reach * Math.cos(spin),
+      KART_STEER_WHEEL.y + sign * reach * Math.sin(spin),
+      KART_STEER_WHEEL.z,
+    );
+    kart.localToWorld(kartGrip.copy(kartGripLocal));
+    avatar.worldToLocal(grips[side].copy(kartGrip));
+  }
+  poseKartDriver(avatar, steer, grips);
 }
 
 function driveVehicle(mesh, kind) {
@@ -533,7 +567,10 @@ function driveVehicle(mesh, kind) {
   avatar.visible = kind === 'kart';
   state.kartSteer = 0;
   if (kind === 'kart') seatKartDriver(0);
-  else clearKartDriverPose(avatar);
+  else {
+    clearKartDriverPose(avatar);
+    restoreAvatarScale();
+  }
   ui.setMode('drive');
   ui.setPrompt(null);
   ui.hideHint();
@@ -555,6 +592,9 @@ function exitCar() {
   avatar.visible = true;
   state.kartSteer = 0;
   clearKartDriverPose(avatar);
+  restoreAvatarScale();
+  const parkedWheel = carRig.userData.activeMesh?.userData?.steerWheel;
+  if (parkedWheel) parkedWheel.rotation.set(0, 0, 0);
   const faceX = carRig.position.x - solved.x;
   const faceZ = carRig.position.z - solved.z;
   avatar.rotation.y = yawFromForward(faceX, faceZ);
