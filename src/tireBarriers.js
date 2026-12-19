@@ -185,9 +185,10 @@ export function replaceTireBarriers(root, scene) {
   for (const name of TIRE_NAMES) {
     const mesh = root.getObjectByName(name);
     if (!mesh) continue;
-    // cad_0 is the outer ring of every tire. The other meshes are inner
-    // parts of those same tires, and using them as well plants extra stacks.
-    if (name === 'cad_0') raw.push(...cadTireCenters(mesh));
+    // cad_0 is the outer ring and cad_1 is the tire body. Some rings in
+    // cad_0 are incomplete, so cad_1 fills those tires. cad_2 to cad_4 are
+    // inner parts of the same tires, and using them plants extra stacks.
+    if (name === 'cad_0' || name === 'cad_1') raw.push(...cadTireCenters(mesh));
     mesh.visible = false;
   }
   const centers = mergeCenters(raw);
