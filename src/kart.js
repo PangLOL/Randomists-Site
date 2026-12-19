@@ -34,18 +34,19 @@ export const CAR_HANDLING = {
   halfTrack: 0.76,
 };
 
-// On the CAD pit apron, track-side of the buildings, after the model is
-// turned so the access road points toward the garage. Nose points east.
+// Staggered start on the grass between the pit straight and the pit lane,
+// in front of the pit buildings. Nose points toward world -X, so the lap
+// leaves the grid counterclockwise. Slot 4 stays empty.
 const PIT_BAYS = [
-  { id: 'kart-red', name: 'Red', color: '#e23b2f', x: 141.0, z: 171.5 },
-  { id: 'kart-yellow', name: 'Yellow', color: '#f0c14a', x: 205.4, z: 177.0 },
-  { id: 'kart-blue', name: 'Blue', color: '#2f6fe0', x: 255.9, z: 172.6 },
+  { id: 'kart-red', name: 'Red', color: '#e23b2f', x: 204.3, z: 179.5 },
+  { id: 'kart-yellow', name: 'Yellow', color: '#f0c14a', x: 207.5, z: 177.7 },
+  { id: 'kart-blue', name: 'Blue', color: '#2f6fe0', x: 210.7, z: 179.5 },
 ];
 
 export const KART_PADDOCK = PIT_BAYS.map((bay) => ({
   ...bay,
   y: 0.06,
-  yaw: -Math.PI / 2,
+  yaw: Math.PI / 2,
 }));
 
 export function createKart(color) {

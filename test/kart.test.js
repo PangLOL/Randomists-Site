@@ -14,13 +14,17 @@ test('the go-kart is quicker to turn and slower on top speed than the coupe', ()
   assert.ok(KART_HANDLING.wheelBase < CAR_HANDLING.wheelBase);
 });
 
-test('three karts sit in the pit lane in front of the garages', () => {
+test('three karts sit in a staggered grid on the pit grass, noses toward -X', () => {
   assert.equal(KART_PADDOCK.length, 3);
+  const [red, yellow, blue] = KART_PADDOCK;
+  assert.deepEqual(KART_PADDOCK.map((spot) => spot.id), ['kart-red', 'kart-yellow', 'kart-blue']);
+  assert.ok(red.x < yellow.x && yellow.x < blue.x);
+  assert.equal(red.z, blue.z);
+  assert.ok(red.z > yellow.z);
   for (const spot of KART_PADDOCK) {
-    assert.ok(spot.x > 130 && spot.x < 270, spot.x);
-    assert.ok(spot.z > 165 && spot.z < 185, spot.z);
-    assert.equal(spot.yaw, -Math.PI / 2);
+    assert.equal(spot.yaw, Math.PI / 2);
+    assert.ok(spot.z - 0.56 > 177.13, spot.z);
+    assert.ok(spot.z + 0.56 < 182.66, spot.z);
+    assert.ok(spot.z - 0.56 > 172.66, spot.z);
   }
-  const ids = KART_PADDOCK.map((spot) => spot.id);
-  assert.deepEqual(ids, ['kart-red', 'kart-yellow', 'kart-blue']);
 });
