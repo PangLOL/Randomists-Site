@@ -20,7 +20,7 @@ function tireGeometry() {
   const geometry = new THREE.ExtrudeGeometry(shape, {
     depth: TIRE_HEIGHT,
     bevelEnabled: false,
-    curveSegments: 14,
+    curveSegments: 8,
   });
   geometry.rotateX(-Math.PI / 2);
   geometry.translate(0, TIRE_HEIGHT / 2, 0);
@@ -214,26 +214,70 @@ export function replaceTireBarriers(root, scene) {
       }
     }
   }
-  const material = new THREE.MeshStandardMaterial({
-    color: '#ffffff',
+  const redMaterial = new THREE.MeshStandardMaterial({
+    color: TIRE_RED,
     roughness: 0.84,
     metalness: 0,
   });
-  const mesh = new THREE.InstancedMesh(tireGeometry(), material, placements.length);
-  mesh.name = 'tire-barriers';
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  const matrix = new THREE.Matrix4();
-  const color = new THREE.Color();
-  placements.forEach((tire, i) => {
-    matrix.makeTranslation(tire.x, tire.y, tire.z);
-    mesh.setMatrixAt(i, matrix);
-    color.set(tire.red ? TIRE_RED : TIRE_WHITE);
-    mesh.setColorAt(i, color);
+  const whiteMaterial = new THREE.MeshStandardMaterial({
+    color: TIRE_WHITE,
+    roughness: 0.84,
+    metalness: 0,
   });
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  mesh.computeBoundingSphere();
-  scene.add(mesh);
-  return { tires: centers.length, stacks: placements.length, runs: runs.length };
+  const source = tireGeometry();
+  const barriers = new THREE.Group();
+  barriers.name = 'tire-barriers';
+  let cursor = 0;
+  for (const run of runs) {
+    for (let start = 0; start < run.length; start += 5) {
+      const count = Math.min(5, run.length - start);
+      const group = placements.slice(cursor, cursor + count * 3);
+      cursor += count * 3;
+      const pieces = group.map((tire) => {
+        const piece = source.clone();
+        piece.translate(tire.x, tire.y, tire.z);
+        return piece;
+      });
+      const merged = mergeTirePieces(pieces);
+      for (const piece of pieces) piece.dispose();
+      const mesh = new THREE.Mesh(merged, group[0].red ? redMaterial : whiteMaterial);
+      mesh.name = 'tire-barrier';
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      barriers.add(mesh);
+    }
+  }
+  source.dispose();
+  scene.add(barriers);
+  return { tires: centers.length, stacks: placements.length, runs: runs.length, groups: barriers.children.length };
+}
+
+function mergeTirePieces(pieces) {
+  let vertexCount = 0;
+  let indexCount = 0;
+  for (const piece of pieces) {
+    vertexCount += piece.attributes.position.count;
+    indexCount += piece.index ? piece.index.count : piece.attributes.position.count;
+  }
+  const positions = new Float32Array(vertexCount * 3);
+  const normals = new Float32Array(vertexCount * 3);
+  const indices = vertexCount > 65535 ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
+  let vertexOffset = 0;
+  let indexOffset = 0;
+  for (const piece of pieces) {
+    positions.set(piece.attributes.position.array, vertexOffset * 3);
+    normals.set(piece.attributes.normal.array, vertexOffset * 3);
+    const count = piece.index ? piece.index.count : piece.attributes.position.count;
+    for (let i = 0; i < count; i += 1) {
+      indices[indexOffset + i] = (piece.index ? piece.index.getX(i) : i) + vertexOffset;
+    }
+    vertexOffset += piece.attributes.position.count;
+    indexOffset += count;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+  geometry.computeBoundingSphere();
+  return geometry;
 }

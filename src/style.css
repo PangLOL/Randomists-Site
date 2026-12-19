@@ -386,6 +386,58 @@ body[data-mode="place"] .hint-dock {
   transform: translateX(-50%);
 }
 
+.gb-wheel {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  pointer-events: auto;
+  touch-action: none;
+  filter: drop-shadow(0 6px 10px rgba(17, 17, 17, 0.25));
+}
+
+.gb-wheel-rim,
+.gb-wheel-spoke,
+.gb-wheel-hub {
+  position: absolute;
+  pointer-events: none;
+}
+
+.gb-wheel-rim {
+  inset: 6px;
+  border: 14px solid #2c3140;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: inset 0 0 0 3px #d5dbe8;
+}
+
+.gb-wheel-spoke {
+  top: 50%;
+  left: 18px;
+  width: 96px;
+  height: 10px;
+  margin-top: -5px;
+  border-radius: 6px;
+  background: #3a4154;
+}
+
+.gb-wheel-hub {
+  top: 50%;
+  left: 50%;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  border-radius: 50%;
+  background: #1c1f28;
+}
+
+body[data-mode="drive"] .gb-dpad {
+  display: none;
+}
+
+body[data-mode="drive"] .gb-wheel {
+  display: block;
+}
+
 .gb-dpad-nub {
   position: absolute;
   top: 50%;

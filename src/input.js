@@ -95,6 +95,12 @@ export function createInput() {
   const dpad = document.getElementById('dpad');
   const nub = dpad.querySelector('.gb-dpad-nub');
   let joyId = null;
+  const wheel = document.getElementById('steer-wheel');
+  let wheelOn = false;
+  let wheelMax = Math.PI / 2;
+  let wheelAngle = 0;
+  let wheelId = null;
+  let wheelPointer = 0;
 
   function setJoy(event) {
     const rect = dpad.getBoundingClientRect();
@@ -133,6 +139,43 @@ export function createInput() {
   });
   dpad.addEventListener('pointerup', endJoy);
   dpad.addEventListener('pointercancel', endJoy);
+
+  function wheelPointerAngle(event) {
+    const rect = wheel.getBoundingClientRect();
+    return Math.atan2(event.clientY - (rect.top + rect.height / 2), event.clientX - (rect.left + rect.width / 2));
+  }
+
+  function paintWheel() {
+    if (wheel) wheel.style.transform = `rotate(${wheelAngle}rad)`;
+  }
+
+  if (wheel) {
+    wheel.addEventListener('pointerdown', (event) => {
+      if (!wheelOn) return;
+      wheelId = event.pointerId;
+      wheelPointer = wheelPointerAngle(event);
+      wheel.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    });
+    wheel.addEventListener('pointermove', (event) => {
+      if (event.pointerId !== wheelId) return;
+      const now = wheelPointerAngle(event);
+      let delta = now - wheelPointer;
+      while (delta > Math.PI) delta -= Math.PI * 2;
+      while (delta < -Math.PI) delta += Math.PI * 2;
+      wheelPointer = now;
+      // Screen angle grows clockwise. A right turn is a clockwise drag.
+      wheelAngle = Math.max(-wheelMax, Math.min(wheelMax, wheelAngle + delta));
+      paintWheel();
+      event.preventDefault();
+    });
+    const endWheel = (event) => {
+      if (event.pointerId !== wheelId) return;
+      wheelId = null;
+    };
+    wheel.addEventListener('pointerup', endWheel);
+    wheel.addEventListener('pointercancel', endWheel);
+  }
 
   function bindHold(element, key) {
     const down = (event) => {
@@ -189,7 +232,7 @@ export function createInput() {
       rememberPointer(event);
       if (canvasPointers.size >= 2) {
         const span = pinchSpan();
-        if (pinchDistance > 0) zoomDelta += (span - pinchDistance) * 0.085;
+        if (pinchDistance > 0) zoomDelta += (pinchDistance - span) * 0.085;
         pinchDistance = span;
         event.preventDefault();
         return;
@@ -219,7 +262,12 @@ export function createInput() {
       return lookId !== null;
     },
     axes() {
-      let x = joy.x;
+      if (wheelOn && wheelId == null) {
+        wheelAngle *= 0.82;
+        if (Math.abs(wheelAngle) < 0.01) wheelAngle = 0;
+        paintWheel();
+      }
+      let x = wheelOn ? wheelAngle / wheelMax : joy.x;
       let y = joy.y;
       if (keys.has('KeyA') || keys.has('ArrowLeft')) x -= 1;
       if (keys.has('KeyD') || keys.has('ArrowRight')) x += 1;
@@ -250,5 +298,14 @@ export function createInput() {
       return zoom;
     },
     setSuppressLook,
+    setDriveWheel(on, maxAngle = Math.PI / 2) {
+      wheelOn = Boolean(on);
+      wheelMax = maxAngle;
+      wheelAngle = 0;
+      wheelId = null;
+      paintWheel();
+      if (wheel) wheel.hidden = !wheelOn;
+      if (dpad) dpad.hidden = wheelOn;
+    },
   };
 }

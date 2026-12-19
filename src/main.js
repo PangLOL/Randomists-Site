@@ -67,7 +67,9 @@ scene.fog = new THREE.Fog(new THREE.Color(BRAND.skyHorizon), 55, 700);
 const FOOT_FOV = 50;
 const DRIVE_FOV = 64;
 const DRIVE_FOV_SPEED = 8;
-const DRIVE_PITCH = 0.56;
+const DRIVE_PITCH = 0.30;
+const FOOT_ZOOM_MIN = 2.3;
+const DRIVE_ZOOM_MIN = 3.8;
 const DRIVE_DIST = 5.5;
 
 const camera = new THREE.PerspectiveCamera(FOOT_FOV, window.innerWidth / window.innerHeight, 0.1, 1400);
@@ -154,6 +156,7 @@ const cam = {
   lookYaw: 0,
   lookPitch: 0,
   lookUntil: 0,
+  firstPerson: false,
 };
 
 const input = createInput();
@@ -555,6 +558,60 @@ function seatKartDriver(steer) {
   poseKartDriver(avatar, steer, grips);
 }
 
+function setDriverHeadVisible(visible) {
+  if (avatar.userData.headMesh) avatar.userData.headMesh.visible = visible;
+}
+
+const _eye = new THREE.Vector3();
+const _look = new THREE.Vector3();
+
+function placeFirstPersonCamera() {
+  const driving = state.mode === 'drive';
+  const karting = driving && state.vehicle === 'kart';
+  setDriverHeadVisible(false);
+  if (!driving) {
+    const head = avatar.userData.headMesh;
+    if (head) head.getWorldPosition(_eye);
+    else _eye.set(avatar.position.x, avatar.position.y + (avatar.userData.standingHeight || 1.75) * 0.92, avatar.position.z);
+    const ahead = forwardFromYaw(cam.yaw + cam.lookYaw);
+    camera.position.copy(_eye);
+    _look.set(_eye.x + ahead.x * 8, _eye.y + cam.lookPitch * -2, _eye.z + ahead.z * 8);
+    camera.lookAt(_look);
+    _lookTarget.copy(_look);
+  } else if (karting) {
+    const head = avatar.userData.headMesh;
+    if (head) head.getWorldPosition(_eye);
+    else _eye.set(carRig.position.x, carRig.position.y + 0.72, carRig.position.z);
+    const ahead = forwardFromYaw(state.driveYaw + cam.lookYaw);
+    camera.position.copy(_eye);
+    _look.set(_eye.x + ahead.x * 10, _eye.y - 0.05 + cam.lookPitch * -2, _eye.z + ahead.z * 10);
+    camera.lookAt(_look);
+    _lookTarget.copy(_look);
+  } else {
+    const spec = cars[state.visualId].userData.spec;
+    const ahead = forwardFromYaw(state.driveYaw + cam.lookYaw);
+    // Bonnet view: just behind the nose, above the hood, looking down the road.
+    camera.position.set(
+      carRig.position.x + ahead.x * spec.halfL * 0.42,
+      carRig.position.y + 1.02,
+      carRig.position.z + ahead.z * spec.halfL * 0.42,
+    );
+    _look.set(
+      camera.position.x + ahead.x * 12,
+      camera.position.y - 0.15 + cam.lookPitch * -2,
+      camera.position.z + ahead.z * 12,
+    );
+    camera.lookAt(_look);
+    _lookTarget.copy(_look);
+  }
+  const targetFov = driving ? DRIVE_FOV : FOOT_FOV;
+  if (Math.abs(camera.fov - targetFov) > 0.02) {
+    camera.fov = targetFov;
+    camera.updateProjectionMatrix();
+  }
+  cam.fov = targetFov;
+}
+
 function driveVehicle(mesh, kind) {
   mountMesh(mesh);
   state.vehicle = kind;
@@ -570,6 +627,8 @@ function driveVehicle(mesh, kind) {
     clearKartDriverPose(avatar);
     restoreAvatarScale();
   }
+  cam.firstPerson = false;
+  input.setDriveWheel(true, kind === 'kart' ? Math.PI / 2 : Math.PI * 3);
   ui.setMode('drive');
   ui.setPrompt(null);
   ui.hideHint();
@@ -589,6 +648,9 @@ function exitCar() {
   );
   avatar.position.set(solved.x, surfaceY(solved.x, solved.z), solved.z);
   avatar.visible = true;
+  setDriverHeadVisible(true);
+  cam.firstPerson = false;
+  input.setDriveWheel(false);
   state.kartSteer = 0;
   clearKartDriverPose(avatar);
   restoreAvatarScale();
@@ -751,10 +813,15 @@ function frame() {
   const zoom = input.consumeZoom();
   if (state.mode === 'place') placement.applyZoom(zoom);
   else if (!uiLocked && zoom) {
-    if (state.mode === 'drive') {
-      cam.driveDist = Math.max(3.8, Math.min(40, cam.driveDist + zoom));
+    if (cam.firstPerson) {
+      if (zoom > 0) cam.firstPerson = false;
+    } else if (state.mode === 'drive') {
+      if (zoom < 0 && cam.driveDist <= DRIVE_ZOOM_MIN + 1e-3) cam.firstPerson = true;
+      else cam.driveDist = Math.max(DRIVE_ZOOM_MIN, Math.min(40, cam.driveDist + zoom));
+    } else if (zoom < 0 && cam.dist <= FOOT_ZOOM_MIN + 1e-3) {
+      cam.firstPerson = true;
     } else {
-      cam.dist = Math.max(2.3, Math.min(34, cam.dist + zoom));
+      cam.dist = Math.max(FOOT_ZOOM_MIN, Math.min(34, cam.dist + zoom));
     }
   }
 
@@ -926,7 +993,10 @@ function frame() {
 
   if (state.mode === 'place') {
     placement.writeCamera(camera);
+  } else if (cam.firstPerson && (state.mode === 'foot' || state.mode === 'drive')) {
+    placeFirstPersonCamera();
   } else {
+  setDriverHeadVisible(true);
   const driving = state.mode === 'drive';
   const pace = Math.min(1, Math.abs(state.speed) / 32);
   if (driving) cam.driveDist = Math.max(3.8, Math.min(40, cam.driveDist));
@@ -1031,6 +1101,9 @@ if (import.meta.env.DEV) {
       state.mode = 'foot';
       state.rest = null;
       avatar.visible = true;
+      cam.firstPerson = false;
+      input.setDriveWheel(false);
+      setDriverHeadVisible(true);
       const solved = resolveCircle(x, z, avatarRadius(), world.solids);
       avatar.position.set(solved.x, surfaceY(solved.x, solved.z), solved.z);
       ui.closeMenu();
@@ -1080,6 +1153,9 @@ if (import.meta.env.DEV) {
     },
     get driveDist() {
       return cam.driveDist;
+    },
+    get firstPerson() {
+      return cam.firstPerson;
     },
     get fov() {
       return camera.fov;
