@@ -1083,6 +1083,11 @@ function addTrack(scene, solids) {
   scene.add(group);
   const loader = new GLTFLoader();
   const surfaces = scene.userData.trackSurfaces;
+  let curbsRoot = null;
+  let trackReady = false;
+  const seatWhenReady = () => {
+    if (curbsRoot && trackReady) seatCurbsOnGround(curbsRoot, scene);
+  };
   loader.load(SHAJING_CURBS_URL, (gltf) => {
     const root = gltf.scene;
     root.name = 'curbs-only';
@@ -1098,6 +1103,8 @@ function addTrack(scene, solids) {
       surfaces.push(node);
     });
     group.add(root);
+    curbsRoot = root;
+    seatWhenReady();
   });
   loader.load(SHAJING_CAD_URL, (gltf) => {
     const root = gltf.scene;
@@ -1124,12 +1131,78 @@ function addTrack(scene, solids) {
       // to the track, those sheets share the same plane and shimmer.
       if (name === 'cad_7' || name === 'cad_8') mesh.visible = false;
     }
+    trackReady = true;
+    seatWhenReady();
     const building = root.getObjectByName(CAD_BUILDING);
     if (building) addBuildingFootprints(building, solids);
     replaceTireBarriers(root, scene);
     root.traverse((node) => {
       if (node.isMesh && node.userData.driveSurface) surfaces.push(node);
     });
+  });
+}
+
+const _curbRay = new THREE.Raycaster();
+const _curbDown = new THREE.Vector3(0, -1, 0);
+const _curbOrigin = new THREE.Vector3();
+const _curbWorld = new THREE.Vector3();
+
+// The curb export sits about 4 cm above the track grass, and the chicane
+// strips sit about 2 cm above it. Drop each mesh straight down onto the
+// ground under it. Sideways placement, shape, and colour stay put.
+function seatCurbsOnGround(root, scene) {
+  scene.updateMatrixWorld(true);
+  const groundMeshes = [];
+  scene.traverse((object) => {
+    if (!object.isMesh || !object.visible) return;
+    if (object.userData.driveSurface === 'curb') return;
+    groundMeshes.push(object);
+  });
+  root.traverse((node) => {
+    if (!node.isMesh) return;
+    node.updateWorldMatrix(true, false);
+    const pos = node.geometry.attributes.position;
+    let minY = Infinity;
+    const samples = [];
+    const step = Math.max(1, Math.floor(pos.count / 8));
+    for (let i = 0; i < pos.count; i += 1) {
+      _curbWorld.fromBufferAttribute(pos, i).applyMatrix4(node.matrixWorld);
+      if (_curbWorld.y < minY) minY = _curbWorld.y;
+      if (i % step === 0) samples.push(_curbWorld.x, _curbWorld.z);
+    }
+    let ground = null;
+    for (let i = 0; i < samples.length; i += 2) {
+      _curbOrigin.set(samples[i], 4, samples[i + 1]);
+      _curbRay.set(_curbOrigin, _curbDown);
+      _curbRay.far = 8;
+      const hits = _curbRay.intersectObjects(groundMeshes, false);
+      for (const hit of hits) {
+        const surface = hit.object.userData.driveSurface;
+        const onTrack = surface === 'grass' || surface === 'asphalt';
+        if (!onTrack) continue;
+        if (ground == null || hit.point.y > ground) ground = hit.point.y;
+      }
+    }
+    if (ground == null) {
+      for (let i = 0; i < samples.length; i += 2) {
+        _curbOrigin.set(samples[i], 4, samples[i + 1]);
+        _curbRay.set(_curbOrigin, _curbDown);
+        const hits = _curbRay.intersectObjects(groundMeshes, false);
+        const hit = hits.find((item) => item.point.y <= 0.08);
+        if (hit && (ground == null || hit.point.y > ground)) ground = hit.point.y;
+      }
+    }
+    if (ground == null) return;
+    // Flat curb strips have no thickness. Resting them on the exact grass
+    // plane makes the stripes z-fight and break apart. Two millimetres keeps
+    // the strip on the ground and clear of that plane.
+    const gap = minY - (ground + 0.002);
+    if (gap <= 0.008) return;
+    node.getWorldPosition(_curbWorld);
+    _curbWorld.y -= gap;
+    node.parent.worldToLocal(_curbWorld);
+    node.position.copy(_curbWorld);
+    node.updateWorldMatrix(true, false);
   });
 }
 
