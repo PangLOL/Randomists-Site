@@ -892,12 +892,16 @@ function frame() {
       state.speed *= Math.max(0, 1 - coast * dt);
     }
     const grip = karting ? KART_HANDLING.grip : build.stats.grip / 100;
-    const steerScale = 0.35 + 0.65 * Math.min(1, Math.abs(state.speed) / 6);
+    // A stopped vehicle does not yaw. Turn rate rises with speed, and
+    // reaches the previous full rate once the vehicle is moving at 6 m/s.
+    const steerScale = Math.min(1, Math.abs(state.speed) / 6);
     const steer = karting ? KART_HANDLING.steer : CAR_HANDLING.steerBase + grip;
     // +yaw swings the nose toward −X (a left turn when facing −Z). Right on
     // the pad is +axis.x, so the car subtracts that from yaw. Sign of speed
     // keeps the same swap while reversing.
-    state.driveYaw -= axis.x * steer * steerScale * dt * Math.sign(state.speed || 1);
+    if (Math.abs(state.speed) > 0.05) {
+      state.driveYaw -= axis.x * steer * steerScale * dt * Math.sign(state.speed);
+    }
     const slide = Math.abs(axis.x) * (1 - grip) * Math.min(1, Math.abs(state.speed) / 14);
     state.speed *= 1 - slide * dt * 1.5;
     const forward = forwardFromYaw(state.driveYaw);
