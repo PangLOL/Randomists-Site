@@ -186,6 +186,39 @@ function orderRuns(centers) {
   return runs.filter((run) => run.length > 0);
 }
 
+const _ray = new THREE.Raycaster();
+const _down = new THREE.Vector3(0, -1, 0);
+const _origin = new THREE.Vector3();
+
+// The CAD tire centres sit halfway up the original tire, and that original
+// tire already stood above the track. The replacement stack uses its own
+// bottom as the origin, so planting that origin on the CAD centre left the
+// bottom row in the air. Drop each stack onto the ground under it.
+function groundMeshes(scene) {
+  const meshes = [];
+  scene.traverse((object) => {
+    if (object.isMesh && object.visible && object.name !== 'tire-barrier') meshes.push(object);
+  });
+  return meshes;
+}
+
+function groundHeight(meshes, x, z) {
+  _origin.set(x, 4, z);
+  _ray.set(_origin, _down);
+  _ray.far = 8;
+  const hits = _ray.intersectObjects(meshes, false);
+  let ground = null;
+  for (const hit of hits) {
+    const object = hit.object;
+    const surface = object.userData.driveSurface;
+    const onTrack = surface === 'grass' || surface === 'asphalt' || surface === 'curb';
+    const onWorld = hit.point.y <= 0.08;
+    if (!onTrack && !onWorld) continue;
+    if (ground == null || hit.point.y > ground) ground = hit.point.y;
+  }
+  return ground ?? 0;
+}
+
 function runTangent(centers, run, index) {
   const here = centers[run[index]];
   const prev = centers[run[Math.max(0, index - 1)]];
@@ -212,10 +245,9 @@ export function replaceTireBarriers(root, scene) {
     mesh.visible = false;
   }
   const centers = mergeCenters(raw);
-  // Some CAD rings only kept the top or the bottom face, so their centres
-  // sat at different heights. Every original tire shares one base.
-  const baseY = centers.map((tire) => tire.y).sort((a, b) => a - b)[Math.floor(centers.length / 2)] || 0.411;
-  for (const tire of centers) tire.y = baseY;
+  scene.updateMatrixWorld(true);
+  const meshes = groundMeshes(scene);
+  for (const tire of centers) tire.y = groundHeight(meshes, tire.x, tire.z);
   const runs = orderRuns(centers);
   const placements = [];
   for (const run of runs) {
