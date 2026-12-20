@@ -116,9 +116,12 @@ function prepareTemplate(scene) {
 
   const wheel = root.getObjectByName('steering_wheel_16');
   const column = root.getObjectByName('steering_column_15');
-  // The column is parented under the wheel in the file. Keep it still
-  // while the rim, spokes, and hub turn.
-  if (wheel && column) wheel.parent.add(column);
+  // The column is parented under the wheel in the file. The wheel's tiny
+  // scale is what cancels the column mesh's Sketchfab scale. attach keeps
+  // that world size when the column is moved off the wheel, so the column
+  // stays still while the rim turns. add() would drop the wheel scale and
+  // stretch the column into a black sheet across the circuit.
+  if (wheel && column) wheel.parent.attach(column);
 
   const wheels = [];
   for (const name of WHEEL_EMPTIES) {

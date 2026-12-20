@@ -32,6 +32,12 @@ test('three karts sit in a staggered grid on the pit asphalt, noses toward -X', 
   }
 });
 
+test('the steering column keeps the wheel scale that cancels its mesh scale', () => {
+  const source = fs.readFileSync(new URL('../src/kart.js', import.meta.url), 'utf8');
+  assert.match(source, /wheel\.parent\.attach\(column\)/);
+  assert.doesNotMatch(source, /wheel\.parent\.add\(column\)/);
+});
+
 test('the runtime go-kart mesh is the compressed ROY model', () => {
   const source = fs.statSync(new URL('../source/go-kart.glb', import.meta.url));
   const runtime = fs.statSync(new URL('../public/assets/karts/go-kart.glb', import.meta.url));
