@@ -542,11 +542,11 @@ function seatKartDriver(steer) {
   avatar.updateWorldMatrix(true, false);
 
   const turn = Math.max(-1, Math.min(1, steer)) * (Math.PI / 2);
-  // Steer spins the rim in its own plane. Positive steer turns the top
-  // of the wheel toward the driver's right. The column stays put.
+  // Steer spins the rim in its own plane. Positive steer is a right turn,
+  // and the top of the wheel follows that way. The column stays put.
   if (wheel && kart.userData.steerRest) {
     wheel.quaternion.copy(kart.userData.steerRest);
-    wheel.rotateZ(-turn);
+    wheel.rotateZ(turn);
   }
 
   const grips = { left: new THREE.Vector3(), right: new THREE.Vector3() };
