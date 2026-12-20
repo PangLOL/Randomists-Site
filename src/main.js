@@ -632,7 +632,7 @@ function driveVehicle(mesh, kind) {
     restoreAvatarScale();
   }
   cam.firstPerson = false;
-  input.setDriveWheel(true, kind === 'kart' ? 'kart' : 'car');
+  input.setDriveWheel(true);
   ui.setMode('drive');
   ui.setPrompt(null);
   ui.hideHint();

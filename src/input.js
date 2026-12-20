@@ -95,13 +95,11 @@ export function createInput() {
   const dpad = document.getElementById('dpad');
   const nub = dpad.querySelector('.gb-dpad-nub');
   let joyId = null;
-  const wheel = document.getElementById('steer-wheel');
-  let wheelOn = false;
-  let wheelMax = Math.PI / 2;
-  let wheelAngle = 0;
-  let wheelId = null;
-  let wheelPointer = 0;
-  const KART_ARC = Math.PI / 2;
+  const slider = document.getElementById('steer-slider');
+  const sliderThumb = slider?.querySelector('.gb-slider-thumb');
+  let sliderOn = false;
+  let sliderId = null;
+  let sliderX = 0;
 
   function setJoy(event) {
     const rect = dpad.getBoundingClientRect();
@@ -141,51 +139,41 @@ export function createInput() {
   dpad.addEventListener('pointerup', endJoy);
   dpad.addEventListener('pointercancel', endJoy);
 
-  function wheelPointerAngle(event) {
-    const rect = wheel.getBoundingClientRect();
-    const dx = event.clientX - (rect.left + rect.width / 2);
-    const dy = event.clientY - (rect.top + rect.height / 2);
-    // 0 at 12 o'clock, positive clockwise toward 5 o'clock.
-    return Math.atan2(dx, -dy);
+  function paintSlider() {
+    if (!sliderThumb || !slider) return;
+    const travel = Math.max(0, slider.clientWidth / 2 - sliderThumb.clientWidth / 2 - 4);
+    sliderThumb.style.transform = `translate(calc(-50% + ${sliderX * travel}px), -50%)`;
   }
 
-  function paintWheel() {
-    if (!wheel) return;
-    const rotor = wheel.querySelector('.gb-wheel-rotor');
-    if (!rotor) return;
-    const scale = wheel.clientWidth / 132;
-    rotor.style.transformOrigin = scale === 1 ? '' : 'top left';
-    rotor.style.transform = scale === 1
-      ? `rotate(${wheelAngle}rad)`
-      : `scale(${scale}) rotate(${wheelAngle}rad)`;
+  function setSlider(event) {
+    const rect = slider.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    sliderX = Math.max(-1, Math.min(1, x));
+    paintSlider();
   }
 
-  if (wheel) {
-    wheel.addEventListener('pointerdown', (event) => {
-      if (!wheelOn) return;
-      wheelId = event.pointerId;
-      wheelPointer = wheelPointerAngle(event);
-      wheel.setPointerCapture(event.pointerId);
+  function endSlider(event) {
+    if (event.pointerId !== sliderId) return;
+    sliderId = null;
+    sliderX = 0;
+    paintSlider();
+  }
+
+  if (slider) {
+    slider.addEventListener('pointerdown', (event) => {
+      if (!sliderOn) return;
+      sliderId = event.pointerId;
+      slider.setPointerCapture(event.pointerId);
+      setSlider(event);
       event.preventDefault();
     });
-    wheel.addEventListener('pointermove', (event) => {
-      if (event.pointerId !== wheelId) return;
-      const now = wheelPointerAngle(event);
-      let delta = now - wheelPointer;
-      while (delta > Math.PI) delta -= Math.PI * 2;
-      while (delta < -Math.PI) delta += Math.PI * 2;
-      wheelPointer = now;
-      // Kart lock stops at 9 and 3 o'clock. A garage car can turn 1.5 times.
-      wheelAngle = Math.max(-wheelMax, Math.min(wheelMax, wheelAngle + delta));
-      paintWheel();
+    slider.addEventListener('pointermove', (event) => {
+      if (event.pointerId !== sliderId) return;
+      setSlider(event);
       event.preventDefault();
     });
-    const endWheel = (event) => {
-      if (event.pointerId !== wheelId) return;
-      wheelId = null;
-    };
-    wheel.addEventListener('pointerup', endWheel);
-    wheel.addEventListener('pointercancel', endWheel);
+    slider.addEventListener('pointerup', endSlider);
+    slider.addEventListener('pointercancel', endSlider);
   }
 
   function bindHold(element, key) {
@@ -273,12 +261,7 @@ export function createInput() {
       return lookId !== null;
     },
     axes() {
-      if (wheelOn && wheelId == null) {
-        wheelAngle *= 0.82;
-        if (Math.abs(wheelAngle) < 0.01) wheelAngle = 0;
-        paintWheel();
-      }
-      let x = wheelOn ? wheelAngle / wheelMax : joy.x;
+      let x = sliderOn ? sliderX : joy.x;
       let y = joy.y;
       if (keys.has('KeyA') || keys.has('ArrowLeft')) x -= 1;
       if (keys.has('KeyD') || keys.has('ArrowRight')) x += 1;
@@ -309,14 +292,13 @@ export function createInput() {
       return zoom;
     },
     setSuppressLook,
-    setDriveWheel(on, vehicle = 'kart') {
-      wheelOn = Boolean(on);
-      wheelMax = vehicle === 'car' ? Math.PI * 3 : KART_ARC;
-      wheelAngle = 0;
-      wheelId = null;
-      paintWheel();
-      if (wheel) wheel.hidden = !wheelOn;
-      if (dpad) dpad.hidden = wheelOn;
+    setDriveWheel(on) {
+      sliderOn = Boolean(on);
+      sliderId = null;
+      sliderX = 0;
+      paintSlider();
+      if (slider) slider.hidden = !sliderOn;
+      if (dpad) dpad.hidden = sliderOn;
     },
   };
 }
