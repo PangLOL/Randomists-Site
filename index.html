@@ -58,15 +58,20 @@
         Touch controls. The pad moves the avatar (or steers and feeds
         throttle in the car). A uses whatever you walked up to, and also
         accelerates while driving. B sprints on foot and brakes in the car.
-        The pad and WASD only move. Click-drag the view on a computer, or a second
-        finger on a phone, to look. Scroll or pinch zooms the camera, not the page.
-        Map in the upper left stays clickable.
+        The pad and WASD only move. While driving, a horizontal slider takes the
+        pad's place and steers like a joystick. Click-drag the view on a computer,
+        or a second finger on a phone, to look. Scroll or pinch zooms the camera,
+        not the page. Map in the upper left stays clickable.
       -->
       <div class="gb-controls">
         <div id="dpad" class="gb-dpad" aria-label="Move">
           <span class="gb-dpad-arm gb-dpad-x"></span>
           <span class="gb-dpad-arm gb-dpad-y"></span>
           <span class="gb-dpad-nub"></span>
+        </div>
+        <div id="steer-slider" class="gb-slider" aria-label="Steer" hidden>
+          <span class="gb-slider-track"></span>
+          <span class="gb-slider-thumb"></span>
         </div>
         <div class="gb-ab">
           <button id="btn-b" type="button" class="gb-btn gb-btn-b" aria-label="Sprint">B</button>

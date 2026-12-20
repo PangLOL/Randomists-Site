@@ -12,10 +12,42 @@ import {
   PLAZA_RADIUS,
   ceilingY,
   cityEdgeZ,
-  createTrackCurve,
   hillHeight,
+  trackLocalToWorld,
   zoneAt,
 } from './layout.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { KART_PADDOCK, createKart } from './kart.js';
+import {
+  CAD_ASPHALT,
+  CAD_BUILDING,
+  CAD_GRASS,
+  CAD_GRASS_HEX,
+  CAD_GRASS_LINEAR,
+  CAD_OFFSET,
+  CAD_YAW,
+  SHAJING_CAD_URL,
+  SHAJING_CURBS_URL,
+} from './shajingCad.js';
+import { addOutsideTrees } from './shajingTrees.js';
+import { replaceTireBarriers } from './tireBarriers.js';
+import {
+  SHAJING_BAR_WIDTH_M,
+  SHAJING_BARS,
+  SHAJING_CURB_STRIPE_M,
+  SHAJING_CURB_WIDTH_M,
+  SHAJING_CORNER_CURBS,
+  SHAJING_CURBS,
+  SHAJING_GRASS,
+  SHAJING_HOLES,
+  SHAJING_LAP_M,
+  SHAJING_OUTER,
+  SHAJING_PIT_BUILDINGS,
+  SHAJING_PIT_WALL,
+  SHAJING_SEGMENTS,
+  SHAJING_START,
+  SHAJING_WIDTH_M,
+} from './shajingTrack.js';
 
 const PITCH = 48;
 const ROAD = 7;
@@ -108,6 +140,341 @@ function mix(a, b, t) {
   ];
 }
 
+function grassHash(ix, iz) {
+  let n = Math.imul(ix | 0, 374761393) + Math.imul(iz | 0, 668265263);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+function grassNoise(x, z, period = 0) {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sz = fz * fz * (3 - 2 * fz);
+  const wrap = (n) => (period > 0 ? ((n % period) + period) % period : n);
+  const a = grassHash(wrap(ix), wrap(iz));
+  const b = grassHash(wrap(ix + 1), wrap(iz));
+  const c = grassHash(wrap(ix), wrap(iz + 1));
+  const d = grassHash(wrap(ix + 1), wrap(iz + 1));
+  return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
+}
+
+// One tile covers this many metres. The same tile is sampled on the grass
+// patches and on the surrounding green, so the two surfaces match.
+const GRASS_TILE_M = 16;
+
+// Warped noise builds irregular clumps with a finer pile inside them.
+// Nothing is stamped on a cell grid, so the surface has no rows or dots.
+function grassTuftShade(x, z) {
+  const u = x / GRASS_TILE_M;
+  const v = z / GRASS_TILE_M;
+  const wx = u
+    + (grassNoise(u * 5, v * 5, 5) - 0.5) * 0.06
+    + (grassNoise(u * 11 + 0.4, v * 11 - 0.2, 11) - 0.5) * 0.025;
+  const wz = v
+    + (grassNoise(u * 5 + 1.7, v * 5 - 0.8, 5) - 0.5) * 0.06
+    + (grassNoise(u * 11 - 0.6, v * 11 + 1.1, 11) - 0.5) * 0.025;
+  const mass = grassNoise(wx * 52, wz * 52, 52) * 0.48 + grassNoise(wx * 78 + 1.2, wz * 78 - 0.6, 78) * 0.52;
+  const pile = grassNoise(wx * 116, wz * 116, 116) * 0.5 + grassNoise(wx * 168 + 0.5, wz * 168 + 1.4, 168) * 0.5;
+  const field = mass * 0.46 + pile * 0.54;
+  const t = Math.max(0, Math.min(1, (field - 0.44) / 0.22));
+  const clump = t * t * (3 - 2 * t);
+  return (clump - 0.4) * 0.62 + (pile - 0.5) * 0.34;
+}
+
+function grassTuftColor(base, x, z) {
+  const shade = grassTuftShade(x, z) * 24;
+  return [
+    Math.max(0, Math.min(255, Math.round(base[0] + shade * 0.62))),
+    Math.max(0, Math.min(255, Math.round(base[1] + shade))),
+    Math.max(0, Math.min(255, Math.round(base[2] + shade * 0.48))),
+  ];
+}
+
+function makeFluffyGrassTexture() {
+  const size = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const image = ctx.createImageData(size, size);
+  const base = rgb(CAD_GRASS_HEX);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const color = grassTuftColor(base, (x / size) * GRASS_TILE_M, (y / size) * GRASS_TILE_M);
+      const i = (y * size + x) * 4;
+      image.data[i] = color[0];
+      image.data[i + 1] = color[1];
+      image.data[i + 2] = color[2];
+      image.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+function attachGrassTufts(material, texture) {
+  const previous = material.onBeforeCompile;
+  const grass = CAD_GRASS_LINEAR.map((channel) => channel.toFixed(5)).join(', ');
+  material.onBeforeCompile = (shader) => {
+    previous(shader);
+    shader.uniforms.grassTuft = { value: texture };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D grassTuft;')
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+{
+  float grassMask = 1.0 - smoothstep(0.035, 0.11, distance(diffuseColor.rgb, vec3(${grass})));
+  vec2 grassUv = vMarkWorld.xz / ${GRASS_TILE_M.toFixed(1)};
+  vec3 tuft = texture2D(grassTuft, grassUv).rgb;
+  vec3 grassView = cameraPosition - vMarkWorld;
+  float grassElev = abs(grassView.y) / max(length(grassView), 1e-4);
+  float grassKeep = smoothstep(0.16, 0.58, grassElev);
+  tuft = mix(vec3(${grass}), tuft, 0.10 + 0.90 * grassKeep);
+  diffuseColor.rgb = mix(diffuseColor.rgb, tuft, grassMask);
+}`,
+      );
+  };
+}
+
+function applyFluffyGrass(mesh, texture) {
+  mesh.geometry = mesh.geometry.clone();
+  const pos = mesh.geometry.attributes.position;
+  const uv = new Float32Array(pos.count * 2);
+  const world = new THREE.Vector3();
+  mesh.updateWorldMatrix(true, false);
+  for (let i = 0; i < pos.count; i += 1) {
+    world.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    uv[i * 2] = world.x / GRASS_TILE_M;
+    uv[i * 2 + 1] = world.z / GRASS_TILE_M;
+  }
+  mesh.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  const material = new THREE.MeshStandardMaterial({
+    map: texture,
+    color: '#ffffff',
+    roughness: 0.96,
+    metalness: 0,
+    side: THREE.DoubleSide,
+  });
+  const grass = CAD_GRASS_LINEAR.map((channel) => channel.toFixed(5)).join(', ');
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGrassWorld;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvGrassWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGrassWorld;')
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+{
+  vec3 grassView = cameraPosition - vGrassWorld;
+  float grassElev = abs(grassView.y) / max(length(grassView), 1e-4);
+  float grassKeep = smoothstep(0.16, 0.58, grassElev);
+  diffuseColor.rgb = mix(vec3(${grass}), diffuseColor.rgb, 0.10 + 0.90 * grassKeep);
+}`,
+      );
+  };
+  material.customProgramCacheKey = () => 'fluffy-grass';
+  mesh.material = material;
+}
+
+function lowerGrassToTrack(mesh, trackY) {
+  mesh.geometry = mesh.geometry.clone();
+  mesh.updateWorldMatrix(true, false);
+  const pos = mesh.geometry.attributes.position;
+  const world = new THREE.Vector3();
+  const inverse = mesh.matrixWorld.clone().invert();
+  let moved = false;
+  for (let i = 0; i < pos.count; i += 1) {
+    world.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    if (world.y <= trackY + 0.004) continue;
+    world.y = trackY;
+    world.applyMatrix4(inverse);
+    pos.setXYZ(i, world.x, world.y, world.z);
+    moved = true;
+  }
+  if (!moved) return;
+  pos.needsUpdate = true;
+  mesh.geometry.computeVertexNormals();
+  mesh.geometry.computeBoundingBox();
+  mesh.geometry.computeBoundingSphere();
+}
+
+// cad_6 is a thin slab. Its side walls shade darker than the top and read as a
+// dotted seam where the patch meets the surrounding green. Keep the top face
+// only, at the track height, so the join stays continuous.
+function keepGrassCap(mesh) {
+  mesh.updateWorldMatrix(true, false);
+  const source = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+  const pos = source.attributes.position;
+  const world = new THREE.Vector3();
+  let top = -Infinity;
+  for (let i = 0; i < pos.count; i += 1) {
+    world.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    if (world.y > top) top = world.y;
+  }
+  const kept = [];
+  for (let i = 0; i < pos.count; i += 3) {
+    let cap = true;
+    for (let k = 0; k < 3; k += 1) {
+      world.fromBufferAttribute(pos, i + k).applyMatrix4(mesh.matrixWorld);
+      if (world.y < top - 0.0004) cap = false;
+    }
+    if (!cap) continue;
+    for (let k = 0; k < 3; k += 1) {
+      kept.push(pos.getX(i + k), pos.getY(i + k), pos.getZ(i + k));
+    }
+  }
+  if (kept.length === pos.count * 3 && !mesh.geometry.index) return;
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(kept, 3));
+  geom.computeVertexNormals();
+  geom.computeBoundingBox();
+  geom.computeBoundingSphere();
+  mesh.geometry = geom;
+}
+
+function addBuildingFootprints(building, solids) {
+  building.updateWorldMatrix(true, true);
+  const geom = building.geometry;
+  const pos = geom.attributes.position;
+  const index = geom.index;
+  const triCount = index ? index.count / 3 : pos.count / 3;
+  const parent = Array.from({ length: triCount }, (_, i) => i);
+  const find = (a) => {
+    while (parent[a] !== a) {
+      parent[a] = parent[parent[a]];
+      a = parent[a];
+    }
+    return a;
+  };
+  const union = (a, b) => {
+    a = find(a);
+    b = find(b);
+    if (a !== b) parent[b] = a;
+  };
+  const world = new THREE.Vector3();
+  const keyOf = (vertex) => {
+    world.fromBufferAttribute(pos, vertex).applyMatrix4(building.matrixWorld);
+    return `${world.x.toFixed(2)},${world.y.toFixed(2)},${world.z.toFixed(2)}`;
+  };
+  const seen = new Map();
+  const tris = [];
+  for (let t = 0; t < triCount; t += 1) {
+    const ids = [0, 1, 2].map((k) => (index ? index.getX(t * 3 + k) : t * 3 + k));
+    const points = ids.map((id) => {
+      world.fromBufferAttribute(pos, id).applyMatrix4(building.matrixWorld);
+      return world.clone();
+    });
+    tris.push(points);
+    for (const id of ids) {
+      const key = keyOf(id);
+      if (seen.has(key)) union(t, seen.get(key));
+      else seen.set(key, t);
+    }
+  }
+  const groups = new Map();
+  for (let t = 0; t < triCount; t += 1) {
+    const root = find(t);
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root).push(tris[t]);
+  }
+  const cell = 1;
+  for (const group of groups.values()) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    let top = -Infinity;
+    for (const tri of group) {
+      for (const p of tri) {
+        minX = Math.min(minX, p.x);
+        maxX = Math.max(maxX, p.x);
+        minZ = Math.min(minZ, p.z);
+        maxZ = Math.max(maxZ, p.z);
+        top = Math.max(top, p.y);
+      }
+    }
+    const cols = Math.max(1, Math.ceil((maxX - minX) / cell));
+    const rows = Math.max(1, Math.ceil((maxZ - minZ) / cell));
+    const occupied = Array.from({ length: rows }, () => Array(cols).fill(false));
+    const inside = (x, z, tri) => {
+      const [a, b, c] = tri;
+      const v0x = c.x - a.x;
+      const v0z = c.z - a.z;
+      const v1x = b.x - a.x;
+      const v1z = b.z - a.z;
+      const v2x = x - a.x;
+      const v2z = z - a.z;
+      const dot00 = v0x * v0x + v0z * v0z;
+      const dot01 = v0x * v1x + v0z * v1z;
+      const dot02 = v0x * v2x + v0z * v2z;
+      const dot11 = v1x * v1x + v1z * v1z;
+      const dot12 = v1x * v2x + v1z * v2z;
+      const denom = dot00 * dot11 - dot01 * dot01;
+      if (Math.abs(denom) < 1e-8) return false;
+      const u = (dot11 * dot02 - dot01 * dot12) / denom;
+      const v = (dot00 * dot12 - dot01 * dot02) / denom;
+      return u >= -0.02 && v >= -0.02 && u + v <= 1.02;
+    };
+    for (const tri of group) {
+      const tMinX = Math.min(tri[0].x, tri[1].x, tri[2].x);
+      const tMaxX = Math.max(tri[0].x, tri[1].x, tri[2].x);
+      const tMinZ = Math.min(tri[0].z, tri[1].z, tri[2].z);
+      const tMaxZ = Math.max(tri[0].z, tri[1].z, tri[2].z);
+      const c0 = Math.max(0, Math.floor((tMinX - minX) / cell));
+      const c1 = Math.min(cols - 1, Math.floor((tMaxX - minX) / cell));
+      const r0 = Math.max(0, Math.floor((tMinZ - minZ) / cell));
+      const r1 = Math.min(rows - 1, Math.floor((tMaxZ - minZ) / cell));
+      for (let r = r0; r <= r1; r += 1) {
+        for (let c = c0; c <= c1; c += 1) {
+          const x = minX + (c + 0.5) * cell;
+          const z = minZ + (r + 0.5) * cell;
+          if (inside(x, z, tri) || (tMaxX - tMinX < cell && tMaxZ - tMinZ < cell)) occupied[r][c] = true;
+        }
+      }
+    }
+    const used = Array.from({ length: rows }, () => Array(cols).fill(false));
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        if (!occupied[r][c] || used[r][c]) continue;
+        let c1 = c;
+        while (c1 + 1 < cols && occupied[r][c1 + 1] && !used[r][c1 + 1]) c1 += 1;
+        let r1 = r;
+        let grow = true;
+        while (grow && r1 + 1 < rows) {
+          for (let cc = c; cc <= c1; cc += 1) {
+            if (!occupied[r1 + 1][cc] || used[r1 + 1][cc]) grow = false;
+          }
+          if (grow) r1 += 1;
+        }
+        for (let rr = r; rr <= r1; rr += 1) {
+          for (let cc = c; cc <= c1; cc += 1) used[rr][cc] = true;
+        }
+        solids.push({
+          minX: minX + c * cell,
+          maxX: Math.min(maxX, minX + (c1 + 1) * cell),
+          minZ: minZ + r * cell,
+          maxZ: Math.min(maxZ, minZ + (r1 + 1) * cell),
+          tall: true,
+          top,
+        });
+      }
+    }
+  }
+}
+
 function paintGround() {
   const res = 1536;
   const canvas = document.createElement('canvas');
@@ -123,7 +490,7 @@ function paintGround() {
   const dirt = rgb('#c6a15c');
   const dirtHigh = rgb('#966c3a');
   const contour = rgb('#7a542c');
-  const teal = rgb('#3c8a8c');
+  const grassGreen = rgb(CAD_GRASS_HEX);
   const ink = rgb('#141414');
   const seam = rgb('#2a2a2a');
 
@@ -131,7 +498,7 @@ function paintGround() {
     const z = (py / res) * MAP_SIZE - MAP_HALF;
     for (let px = 0; px < res; px += 1) {
       const x = (px / res) * MAP_SIZE - MAP_HALF;
-      let color = teal;
+      let color = grassGreen;
       const edgeDist = MAP_HALF - Math.max(Math.abs(x), Math.abs(z));
       if (edgeDist < 3) color = ink;
       else if (Math.hypot(x, z) < PLAZA_RADIUS) {
@@ -156,7 +523,7 @@ function paintGround() {
           color = mix(dirt, dirtHigh, t);
           const band = height / 2 - Math.floor(height / 2);
           if (height > 1.1 && band < 0.07) color = contour;
-        } else color = teal;
+        } else color = grassGreen;
       }
       const index = (py * res + px) * 4;
       data[index] = color[0];
@@ -292,57 +659,6 @@ function attachCityMarks(material) {
   );
 }
 
-function attachTrackMarks(material) {
-  attachMarkShader(
-    material,
-    /* glsl */ `
-{
-  float across = (vUv.x - 0.5) * 9.0;
-  float along = vUv.y;
-  float mask = markPattern(across, along, 2.15, 0.0);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 0.98, 0.99), mask);
-}
-`,
-    false,
-  );
-}
-
-function buildRibbon(curve, width, y, color, marks = false) {
-  const segments = 480;
-  const positions = [];
-  const uvs = [];
-  const indices = [];
-  const length = marks ? curve.getLength() : 0;
-  for (let i = 0; i <= segments; i += 1) {
-    const t = i / segments;
-    const point = curve.getPointAt(t);
-    const tangent = curve.getTangentAt(t);
-    const rightX = -tangent.z;
-    const rightZ = tangent.x;
-    const rightLen = Math.hypot(rightX, rightZ) || 1;
-    const rx = (rightX / rightLen) * (width / 2);
-    const rz = (rightZ / rightLen) * (width / 2);
-    positions.push(point.x - rx, y, point.z - rz, point.x + rx, y, point.z + rz);
-    if (marks) uvs.push(0, t * length, 1, t * length);
-  }
-  for (let i = 0; i < segments; i += 1) {
-    const a = i * 2;
-    indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  if (marks) geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(
-    geometry,
-    new THREE.MeshStandardMaterial({ color, roughness: 0.86, metalness: 0.04 }),
-  );
-  if (marks) attachTrackMarks(mesh.material);
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
 export function createWorld(scene, anisotropy = 8) {
   const solids = [];
   const items = [];
@@ -362,13 +678,16 @@ export function createWorld(scene, anisotropy = 8) {
   groundGeo.computeVertexNormals();
   const groundMat = new THREE.MeshStandardMaterial({ map: groundMap, roughness: 0.92, metalness: 0.02 });
   attachCityMarks(groundMat);
+  const grassMap = makeFluffyGrassTexture();
+  scene.userData.grassMap = grassMap;
+  attachGrassTufts(groundMat, grassMap);
   const ground = new THREE.Mesh(groundGeo, groundMat);
   ground.receiveShadow = true;
   scene.add(ground);
 
   addBoundary(scene, solids);
   addBuildings(scene, solids);
-  addTrack(scene);
+  addTrack(scene, solids);
   const rooms = addHome(scene, solids);
   addRocks(scene, solids);
   const trackKm = scene.userData.trackKm;
@@ -404,6 +723,26 @@ export function createWorld(scene, anisotropy = 8) {
     markerY: 3.1,
     prompt: 'Equip a build',
     dynamic: true,
+  });
+  const karts = KART_PADDOCK.map((spot) => {
+    const mesh = createKart(spot.color);
+    mesh.position.set(spot.x, spot.y ?? 0, spot.z);
+    mesh.rotation.y = spot.yaw;
+    mesh.userData.parkYaw = spot.yaw;
+    scene.add(mesh);
+    const item = addItem({
+      id: spot.id,
+      kind: 'kart',
+      x: spot.x,
+      z: spot.z,
+      radius: 2.4,
+      markerY: 1.15,
+      prompt: `A · Drive ${spot.name.toLowerCase()} go-kart`,
+    });
+    item.mesh = mesh;
+    const solid = { minX: 0, maxX: 0, minZ: 0, maxZ: 0, active: true, tall: false, kart: true };
+    solids.push(solid);
+    return { id: spot.id, name: spot.name, mesh, item, solid, yaw: spot.yaw };
   });
   addItem({
     id: 'bench',
@@ -541,7 +880,7 @@ export function createWorld(scene, anisotropy = 8) {
     prompt: 'A · Time-attack',
     title: 'Time-attack circuit',
     paragraphs: [
-      `Games portfolio, including Grawl. A flat Suzuka-style loop of ${trackKm} km — start straight, esses, a hairpin, and a sweeper. Not a Nürburgring layout.`,
+      `Games portfolio, including Grawl. Shenzhen Shajing, a flat counterclockwise kart circuit of ${trackKm} km. National A, ten metres wide, start on the pit straight.`,
     ],
   });
   const gantry = scene.userData.gantryPoint;
@@ -554,7 +893,7 @@ export function createWorld(scene, anisotropy = 8) {
     markerY: 0.5,
     prompt: 'A · Start line',
     title: 'Start line',
-    paragraphs: [`${trackKm} km, flat. Time attack likes this asphalt. The hills are the other way.`],
+    paragraphs: [`${trackKm} km, counterclockwise, flat. The start is on the pit straight. The hills are the other way.`],
   });
   addItem({
     id: 'home-sign',
@@ -579,6 +918,8 @@ export function createWorld(scene, anisotropy = 8) {
     groundMap,
     trackKm,
     trackLength: scene.userData.trackLength,
+    trackSurfaces: scene.userData.trackSurfaces || [],
+    karts,
     buildingCount: scene.userData.buildingCount,
     updatePartKit: rooms.updatePartKit,
     doors: home.doors,
@@ -727,50 +1068,393 @@ function makeWindowTexture() {
   return texture;
 }
 
-function addTrack(scene) {
-  const curve = createTrackCurve();
-  const length = curve.getLength();
-  const km = (length / 1000).toFixed(2);
-  scene.userData.trackLength = length;
+function addTrack(scene, solids) {
+  // GL's placed curbs are installed on the CAD model. The access-road tip
+  // stays turned toward the garage.
+  const km = (SHAJING_LAP_M / 1000).toFixed(2);
+  scene.userData.trackLength = SHAJING_LAP_M;
   scene.userData.trackKm = km;
-  scene.add(buildRibbon(curve, 11.4, 0.04, 0xf2f2f2));
-  scene.add(buildRibbon(curve, 9, 0.07, 0x2b3036, true));
+  scene.userData.trackSurfaces = [];
+  scene.userData.gantryPoint = { x: 196.6, z: 180.9 };
+  const group = new THREE.Group();
+  group.name = 'shajing-cad';
+  group.rotation.y = CAD_YAW;
+  group.position.set(CAD_OFFSET.x, CAD_OFFSET.y, CAD_OFFSET.z);
+  scene.add(group);
+  const loader = new GLTFLoader();
+  const surfaces = scene.userData.trackSurfaces;
+  loader.load(SHAJING_CURBS_URL, (gltf) => {
+    const root = gltf.scene;
+    root.name = 'curbs-only';
+    // Grass now sits at the track height, so the curb export stays on that
+    // surface instead of being lifted onto the old raised grass.
+    root.position.y = 0;
+    root.traverse((node) => {
+      if (!node.isMesh) return;
+      node.castShadow = true;
+      node.receiveShadow = true;
+      if (node.material) node.material.side = THREE.DoubleSide;
+      node.userData.driveSurface = 'curb';
+      surfaces.push(node);
+    });
+    group.add(root);
+  });
+  loader.load(SHAJING_CAD_URL, (gltf) => {
+    const root = gltf.scene;
+    root.traverse((node) => {
+      if (!node.isMesh) return;
+      node.castShadow = true;
+      node.receiveShadow = true;
+      if (node.material) node.material.side = THREE.DoubleSide;
+      if (CAD_GRASS.has(node.name)) node.userData.driveSurface = 'grass';
+      if (CAD_ASPHALT.has(node.name)) node.userData.driveSurface = 'asphalt';
+    });
+    addOutsideTrees(root);
+    group.add(root);
+    group.updateWorldMatrix(true, true);
+    const asphalt = root.getObjectByName('cad_11');
+    const trackY = asphalt ? new THREE.Box3().setFromObject(asphalt).max.y : 0.061;
+    for (const name of CAD_GRASS) {
+      const mesh = root.getObjectByName(name);
+      if (!mesh) continue;
+      lowerGrassToTrack(mesh, trackY);
+      keepGrassCap(mesh);
+      applyFluffyGrass(mesh, scene.userData.grassMap);
+      // The lower sheets sat under the raised grass. After the grass drops
+      // to the track, those sheets share the same plane and shimmer.
+      if (name === 'cad_7' || name === 'cad_8') mesh.visible = false;
+    }
+    const building = root.getObjectByName(CAD_BUILDING);
+    if (building) addBuildingFootprints(building, solids);
+    replaceTireBarriers(root, scene);
+    root.traverse((node) => {
+      if (node.isMesh && node.userData.driveSurface) surfaces.push(node);
+    });
+  });
+}
 
-  const point = curve.getPointAt(0);
-  const tangent = curve.getTangentAt(0);
-  const right = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
-  scene.userData.gantryPoint = { x: point.x, z: point.z };
+function localRing(ring) {
+  return ring.map(([x, z]) => {
+    const [wx, wz] = trackLocalToWorld(x, z);
+    return new THREE.Vector2(wx, wz);
+  });
+}
 
-  const line = new THREE.Mesh(
-    new THREE.BoxGeometry(0.5, 0.02, 8.6),
-    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 }),
-  );
-  line.position.set(point.x, 0.1, point.z);
-  line.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), right);
-  scene.add(line);
-
-  const gantry = new THREE.Group();
-  gantry.position.set(point.x, 0, point.z);
-  const across = new THREE.Vector3(1, 0, 0);
-  gantry.quaternion.setFromUnitVectors(across, right);
-  const postMat = new THREE.MeshStandardMaterial({ color: '#f7f7f5', roughness: 0.45 });
-  const postGeo = new THREE.BoxGeometry(0.28, 4.4, 0.28);
-  for (const side of [-1, 1]) {
-    const post = new THREE.Mesh(postGeo, postMat);
-    post.position.set(side * 5.3, 2.2, 0);
-    post.castShadow = true;
-    gantry.add(post);
+function addAsphalt(scene) {
+  const shape = new THREE.Shape(localRing(SHAJING_OUTER));
+  for (const hole of SHAJING_HOLES) {
+    if (hole.length >= 3) shape.holes.push(new THREE.Path(localRing(hole)));
   }
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.22, 0.28), postMat);
-  beam.position.y = 4.35;
-  gantry.add(beam);
-  const banner = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.4, 2.2),
-    new THREE.MeshBasicMaterial({ map: makeLabelTexture('TIME ATTACK', `${km} km`), transparent: true }),
+  const geometry = new THREE.ShapeGeometry(shape);
+  geometry.rotateX(Math.PI / 2);
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({
+      color: 0x2b3036,
+      roughness: 0.86,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
   );
-  banner.position.set(0, 3.05, 0.2);
-  gantry.add(banner);
-  scene.add(gantry);
+  mesh.position.y = 0.08;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  return tagDriveSurface(mesh, 'asphalt');
+}
+
+function addCornerSegments(scene) {
+  const meshes = [];
+  const material = new THREE.MeshStandardMaterial({
+    color: 0x2b3036,
+    roughness: 0.86,
+    metalness: 0.04,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  for (const ring of SHAJING_SEGMENTS) {
+    if (ring.length < 3) continue;
+    const geometry = new THREE.ShapeGeometry(new THREE.Shape(localRing(ring)));
+    geometry.rotateX(Math.PI / 2);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.y = 0.081;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+    meshes.push(tagDriveSurface(mesh, 'asphalt'));
+  }
+  return meshes;
+}
+
+// Samples an open polyline in world metres, keeping the distance along it.
+function sampleLine(line, step) {
+  const world = line.map(([x, z]) => trackLocalToWorld(x, z));
+  if (world.length < 2) return [];
+  const out = [{ x: world[0][0], z: world[0][1], dist: 0 }];
+  let dist = 0;
+  for (let i = 1; i < world.length; i += 1) {
+    const a = world[i - 1];
+    const b = world[i];
+    const span = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (span < 1e-4) continue;
+    let walked = 0;
+    while (walked + step < span) {
+      walked += step;
+      dist += step;
+      const t = walked / span;
+      out.push({
+        x: a[0] + (b[0] - a[0]) * t,
+        z: a[1] + (b[1] - a[1]) * t,
+        dist,
+      });
+    }
+    dist += span - walked;
+    out.push({ x: b[0], z: b[1], dist });
+  }
+  return out;
+}
+
+function pushRibbon(positions, colors, indices, samples, width, y, colorAt) {
+  let run = [];
+  let stripe = -1;
+  const flush = () => {
+    if (run.length < 2) {
+      run = [];
+      return;
+    }
+    const start = positions.length / 3;
+    for (const sample of run) {
+      positions.push(sample.x - sample.rx, y, sample.z - sample.rz, sample.x + sample.rx, y, sample.z + sample.rz);
+      colors.push(...sample.color, ...sample.color);
+    }
+    for (let i = 0; i < run.length - 1; i += 1) {
+      const a = start + i * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    run = [];
+  };
+  for (let i = 0; i < samples.length; i += 1) {
+    const sample = samples[i];
+    const prev = samples[Math.max(0, i - 1)];
+    const next = samples[Math.min(samples.length - 1, i + 1)];
+    let tx = next.x - prev.x;
+    let tz = next.z - prev.z;
+    const len = Math.hypot(tx, tz) || 1;
+    tx /= len;
+    tz /= len;
+    const id = colorAt.striped ? Math.floor(sample.dist / colorAt.stripe) : 0;
+    const color = colorAt.striped ? (id % 2 === 0 ? colorAt.red : colorAt.white) : colorAt.white;
+    const point = {
+      x: sample.x,
+      z: sample.z,
+      rx: -tz * width * 0.5,
+      rz: tx * width * 0.5,
+      color,
+    };
+    if (run.length && id !== stripe) {
+      // Keep the finished tile one solid color. The next tile starts on the
+      // same edge, so the blocks meet flush with no blended outline.
+      const held = run[run.length - 1].color;
+      run.push({ ...point, color: held });
+      flush();
+      run.push(point);
+    } else {
+      run.push(point);
+    }
+    stripe = id;
+  }
+  flush();
+}
+
+function addRibbonMesh(scene, lines, width, y, colorAt, offset) {
+  const positions = [];
+  const colors = [];
+  const indices = [];
+  for (const line of lines) {
+    const samples = sampleLine(line, 0.4);
+    if (samples.length < 2) continue;
+    pushRibbon(positions, colors, indices, samples, width, y, colorAt);
+  }
+  if (!indices.length) return;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.94,
+      metalness: 0,
+      polygonOffset: true,
+      polygonOffsetFactor: offset,
+      polygonOffsetUnits: offset,
+    }),
+  );
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  return mesh;
+}
+
+function tagDriveSurface(mesh, kind) {
+  if (!mesh) return null;
+  mesh.userData.driveSurface = kind;
+  return mesh;
+}
+
+function addClosureLines(scene) {
+  addRibbonMesh(
+    scene,
+    SHAJING_BARS,
+    SHAJING_BAR_WIDTH_M,
+    0.1,
+    { striped: false, white: [0.95, 0.95, 0.93] },
+    -3,
+  );
+}
+
+function grassTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#6f8c3c';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1400; i += 1) {
+    const shade = 90 + ((i * 47) % 70);
+    ctx.fillStyle = `rgba(${shade - 20}, ${shade + 30}, ${40 + (i % 25)}, 0.35)`;
+    ctx.fillRect((i * 13) % 256, (i * 29) % 256, 2 + (i % 3), 2);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(28, 24);
+  return texture;
+}
+
+function addCircuitGround(scene) {
+  const shape = new THREE.Shape(SHAJING_GRASS.map(([x, z]) => new THREE.Vector2(...trackLocalToWorld(x, z))));
+  const geometry = new THREE.ShapeGeometry(shape);
+  geometry.rotateX(Math.PI / 2);
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({
+      map: grassTexture(),
+      color: '#7d9a45',
+      roughness: 0.96,
+      metalness: 0,
+      side: THREE.DoubleSide,
+    }),
+  );
+  mesh.position.y = 0.025;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  return tagDriveSurface(mesh, 'grass');
+}
+
+function sampleStripes(line, stripe) {
+  const world = line.map(([x, z]) => trackLocalToWorld(x, z));
+  if (world.length < 2) return [];
+  const out = [{ x: world[0][0], z: world[0][1] }];
+  let dist = 0;
+  let next = stripe;
+  for (let i = 1; i < world.length; i += 1) {
+    const a = world[i - 1];
+    const b = world[i];
+    const span = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (span < 1e-4) continue;
+    let walked = 0;
+    while (dist + (span - walked) >= next - 1e-4) {
+      const need = next - dist;
+      walked += need;
+      const t = walked / span;
+      out.push({ x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t });
+      dist = next;
+      next += stripe;
+    }
+    dist += span - walked;
+  }
+  const last = world[world.length - 1];
+  const prev = out[out.length - 1];
+  if (Math.hypot(last[0] - prev.x, last[1] - prev.z) > 0.2) {
+    out.push({ x: last[0], z: last[1] });
+  }
+  return out;
+}
+
+function addCircuitCurbs(scene) {
+  const width = SHAJING_CURB_WIDTH_M;
+  const stripe = SHAJING_CURB_STRIPE_M;
+  const y = 0.12;
+  const height = 0.04;
+  const redGeo = new THREE.BoxGeometry(1, height, width);
+  const whiteGeo = new THREE.BoxGeometry(1, height, width);
+  const redMat = new THREE.MeshStandardMaterial({ color: '#c42820', roughness: 0.94, metalness: 0 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: '#f4f1ea', roughness: 0.94, metalness: 0 });
+  const group = new THREE.Group();
+  group.name = 'curb-tiles';
+  for (const line of [...SHAJING_CURBS, ...SHAJING_CORNER_CURBS]) {
+    const samples = sampleStripes(line, stripe);
+    for (let i = 0; i < samples.length - 1; i += 1) {
+      const a = samples[i];
+      const b = samples[Math.min(samples.length - 1, i + 1)];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const span = Math.hypot(dx, dz);
+      if (span < 0.05) continue;
+      const tile = new THREE.Mesh(i % 2 === 0 ? redGeo : whiteGeo, i % 2 === 0 ? redMat : whiteMat);
+      tile.position.set((a.x + b.x) / 2, y, (a.z + b.z) / 2);
+      // Box length is local +X. This yaw lays that axis along the curb.
+      tile.rotation.y = Math.atan2(-dz, dx);
+      tile.scale.x = span * 1.06;
+      tile.receiveShadow = true;
+      tile.userData.driveSurface = 'curb';
+      group.add(tile);
+    }
+  }
+  scene.add(group);
+  return tagDriveSurface(group, 'curb');
+}
+
+function addPitBuildings(scene, solids) {
+  const paints = ['#e7e4dc', '#d5dbe6', '#c9b5a2'];
+  SHAJING_PIT_BUILDINGS.forEach(([x, z, w, d], index) => {
+    const [wx, wz] = trackLocalToWorld(x, z);
+    const height = 4.6 + (index % 3) * 0.7;
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(w, height, d),
+      new THREE.MeshStandardMaterial({ color: paints[index % paints.length], roughness: 0.82 }),
+    );
+    mesh.position.set(wx + w / 2, height / 2, wz + d / 2);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+    solids.push({
+      minX: wx,
+      maxX: wx + w,
+      minZ: wz,
+      maxZ: wz + d,
+      tall: true,
+      top: height,
+    });
+  });
+  // Low pit wall along the straight, south of the asphalt and north of the roofs.
+  const [wallX, wallZ] = trackLocalToWorld(SHAJING_PIT_WALL[0], SHAJING_PIT_WALL[1]);
+  const wallW = SHAJING_PIT_WALL[2];
+  const wallD = 0.7;
+  const wallH = 0.85;
+  const wall = new THREE.Mesh(
+    new THREE.BoxGeometry(wallW, wallH, wallD),
+    new THREE.MeshStandardMaterial({ color: '#f3f1ea', roughness: 0.7 }),
+  );
+  wall.position.set(wallX + wallW / 2, wallH / 2, wallZ);
+  wall.castShadow = true;
+  scene.add(wall);
 }
 
 function addWall(scene, solids, minX, maxX, minZ, maxZ, material) {

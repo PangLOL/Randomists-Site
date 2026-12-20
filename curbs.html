@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Curbs · Shajing</title>
+    <link rel="icon" href="/assets/logo-mark-dark.jpg" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body data-page="curbs">
+    <canvas id="scene"></canvas>
+    <header class="curb-bar">
+      <a class="curb-home" href="/">Site</a>
+      <strong>Shajing curbs</strong>
+      <button id="curb-add" type="button">Add</button>
+      <button id="curb-way" type="button">Other way</button>
+      <button id="curb-delete" type="button">Remove</button>
+      <button id="curb-download" type="button">Download GLB</button>
+    </header>
+    <aside class="curb-panel" aria-label="Curb controls">
+      <p id="curb-status">Loading the CAD model.</p>
+      <label class="curb-check"><input id="edge-highlight" type="checkbox" checked /> Show edges</label>
+      <div class="curb-choice" id="edit-point">
+        <span>Edit point</span>
+        <button id="edit-start" type="button" aria-pressed="true">Start</button>
+        <button id="edit-end" type="button" aria-pressed="false">End</button>
+      </div>
+      <div class="curb-choice">
+        <button id="scrub-left" type="button">Scrub left</button>
+        <button id="scrub-right" type="button">Scrub right</button>
+      </div>
+      <label class="curb-slide">Scrub distance <output id="scrub-out">1.00 m</output>
+        <input id="scrub-dist" type="range" min="0.25" max="8" step="0.05" value="1" />
+      </label>
+      <label class="curb-slide">Thickness <output id="thick-out">1.20 m</output>
+        <input id="curb-thick" type="range" min="0.25" max="3.5" step="0.05" value="1.2" />
+      </label>
+      <label class="curb-slide">Pattern span <output id="span-out">2.00 m</output>
+        <input id="curb-span" type="range" min="0.35" max="8" step="0.05" value="2" />
+      </label>
+      <label class="curb-check"><input id="curb-chicane" type="checkbox" /> Chicane</label>
+      <div class="curb-choice" id="curb-which">
+        <span>Chicane colour</span>
+        <button id="chicane-a" type="button" aria-pressed="true">A</button>
+        <button id="chicane-b" type="button" aria-pressed="false">B</button>
+      </div>
+      <div class="curb-colours">
+        <label>Colour A <input id="color-a" type="color" value="#c42820" /></label>
+        <label>Colour B <input id="color-b" type="color" value="#f4f1ea" /></label>
+      </div>
+      <ul id="curb-list"></ul>
+    </aside>
+    <script type="module" src="/src/curbEditor.js"></script>
+  </body>
+</html>

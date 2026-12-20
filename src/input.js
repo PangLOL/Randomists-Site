@@ -95,6 +95,11 @@ export function createInput() {
   const dpad = document.getElementById('dpad');
   const nub = dpad.querySelector('.gb-dpad-nub');
   let joyId = null;
+  const slider = document.getElementById('steer-slider');
+  const sliderThumb = slider?.querySelector('.gb-slider-thumb');
+  let sliderOn = false;
+  let sliderId = null;
+  let sliderX = 0;
 
   function setJoy(event) {
     const rect = dpad.getBoundingClientRect();
@@ -133,6 +138,43 @@ export function createInput() {
   });
   dpad.addEventListener('pointerup', endJoy);
   dpad.addEventListener('pointercancel', endJoy);
+
+  function paintSlider() {
+    if (!sliderThumb || !slider) return;
+    const travel = Math.max(0, slider.clientWidth / 2 - sliderThumb.clientWidth / 2 - 4);
+    sliderThumb.style.transform = `translate(calc(-50% + ${sliderX * travel}px), -50%)`;
+  }
+
+  function setSlider(event) {
+    const rect = slider.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    sliderX = Math.max(-1, Math.min(1, x));
+    paintSlider();
+  }
+
+  function endSlider(event) {
+    if (event.pointerId !== sliderId) return;
+    sliderId = null;
+    sliderX = 0;
+    paintSlider();
+  }
+
+  if (slider) {
+    slider.addEventListener('pointerdown', (event) => {
+      if (!sliderOn) return;
+      sliderId = event.pointerId;
+      slider.setPointerCapture(event.pointerId);
+      setSlider(event);
+      event.preventDefault();
+    });
+    slider.addEventListener('pointermove', (event) => {
+      if (event.pointerId !== sliderId) return;
+      setSlider(event);
+      event.preventDefault();
+    });
+    slider.addEventListener('pointerup', endSlider);
+    slider.addEventListener('pointercancel', endSlider);
+  }
 
   function bindHold(element, key) {
     const down = (event) => {
@@ -189,7 +231,7 @@ export function createInput() {
       rememberPointer(event);
       if (canvasPointers.size >= 2) {
         const span = pinchSpan();
-        if (pinchDistance > 0) zoomDelta += (span - pinchDistance) * 0.085;
+        if (pinchDistance > 0) zoomDelta += (pinchDistance - span) * 0.085;
         pinchDistance = span;
         event.preventDefault();
         return;
@@ -219,7 +261,7 @@ export function createInput() {
       return lookId !== null;
     },
     axes() {
-      let x = joy.x;
+      let x = sliderOn ? sliderX : joy.x;
       let y = joy.y;
       if (keys.has('KeyA') || keys.has('ArrowLeft')) x -= 1;
       if (keys.has('KeyD') || keys.has('ArrowRight')) x += 1;
@@ -250,5 +292,13 @@ export function createInput() {
       return zoom;
     },
     setSuppressLook,
+    setDriveWheel(on) {
+      sliderOn = Boolean(on);
+      sliderId = null;
+      sliderX = 0;
+      paintSlider();
+      if (slider) slider.hidden = !sliderOn;
+      if (dpad) dpad.hidden = sliderOn;
+    },
   };
 }
