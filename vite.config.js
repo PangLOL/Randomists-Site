@@ -17,6 +17,8 @@ function furnishRoute() {
         const url = req.url?.split('?')[0];
         const page = pages[url] || pages[url?.replace(/\/$/, '')];
         if (page) req.url = page;
+        // Cloudflare Pages already serves the app at /circuit. Dev does the same.
+        else if (url === '/circuit' || url === '/circuit/') req.url = '/index.html';
         next();
       });
     },

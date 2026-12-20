@@ -102,7 +102,11 @@ let avatarConfig = storedLook.config;
 let avatarSaved = storedLook.hasSave;
 let backupDismissed = storedLook.backupDismissed;
 const avatar = createAvatar(avatarConfig);
-avatar.position.set(3.2, surfaceY(3.2, 4.4), 4.4);
+// /circuit opens on foot beside the pit karts. The plain site URL still
+// starts in the garage. ?room= is unchanged and works on both paths.
+const circuitSpawn = /^\/circuit\/?$/.test(location.pathname);
+const spawn = circuitSpawn ? { x: 207.5, z: 178.8 } : { x: 3.2, z: 4.4 };
+avatar.position.set(spawn.x, surfaceY(spawn.x, spawn.z), spawn.z);
 scene.add(avatar);
 
 const carRig = new THREE.Group();
@@ -143,8 +147,8 @@ const state = {
   rest: null,
 };
 
-const startAimX = carRig.position.x - avatar.position.x;
-const startAimZ = carRig.position.z - avatar.position.z;
+const startAimX = circuitSpawn ? 207.5 - avatar.position.x : carRig.position.x - avatar.position.x;
+const startAimZ = circuitSpawn ? 175.2 - avatar.position.z : carRig.position.z - avatar.position.z;
 avatar.rotation.y = yawFromForward(startAimX, startAimZ);
 
 const cam = {
