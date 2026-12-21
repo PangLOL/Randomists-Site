@@ -919,6 +919,7 @@ export function createWorld(scene, anisotropy = 8) {
     trackKm,
     trackLength: scene.userData.trackLength,
     trackSurfaces: scene.userData.trackSurfaces || [],
+    whenReady: scene.userData.trackReady || Promise.resolve(),
     karts,
     buildingCount: scene.userData.buildingCount,
     updatePartKit: rooms.updatePartKit,
@@ -1085,6 +1086,16 @@ function addTrack(scene, solids) {
   const surfaces = scene.userData.trackSurfaces;
   let curbsRoot = null;
   let trackReady = false;
+  let curbsSettled = false;
+  let cadSettled = false;
+  let settleTrack = () => {};
+  const trackReadyPromise = new Promise((resolve) => {
+    settleTrack = resolve;
+  });
+  scene.userData.trackReady = trackReadyPromise;
+  const finishTrack = () => {
+    if (curbsSettled && cadSettled) settleTrack();
+  };
   const seatWhenReady = () => {
     if (curbsRoot && trackReady) seatCurbsOnGround(curbsRoot, scene);
   };
@@ -1105,6 +1116,11 @@ function addTrack(scene, solids) {
     group.add(root);
     curbsRoot = root;
     seatWhenReady();
+    curbsSettled = true;
+    finishTrack();
+  }, undefined, () => {
+    curbsSettled = true;
+    finishTrack();
   });
   loader.load(SHAJING_CAD_URL, (gltf) => {
     const root = gltf.scene;
@@ -1139,6 +1155,11 @@ function addTrack(scene, solids) {
     root.traverse((node) => {
       if (node.isMesh && node.userData.driveSurface) surfaces.push(node);
     });
+    cadSettled = true;
+    finishTrack();
+  }, undefined, () => {
+    cadSettled = true;
+    finishTrack();
   });
 }
 
