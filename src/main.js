@@ -74,7 +74,7 @@ if (!renderer.getContext()) {
 
 const smallScreen = window.innerWidth < 700;
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, smallScreen ? 1.5 : 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -856,21 +856,50 @@ function makeSkyTexture() {
   return texture;
 }
 
+function visibleViewport() {
+  const vv = window.visualViewport;
+  // iPhone Safari often reports innerHeight shorter than the layout box the
+  // page and the fixed controls actually use. The canvas was pinned to that
+  // short height, so the sky background showed underneath. Take the largest
+  // of the measurements the browser exposes.
+  const width = Math.max(window.innerWidth || 0, vv?.width || 0);
+  const height = Math.max(
+    window.innerHeight || 0,
+    vv?.height || 0,
+    document.documentElement?.clientHeight || 0,
+  );
+  return {
+    width: Math.round(width),
+    height: Math.round(height),
+    top: Math.round(vv?.offsetTop || 0),
+    left: Math.round(vv?.offsetLeft || 0),
+  };
+}
+
 function onResize() {
+  const vp = visibleViewport();
   const held = document.body.classList.contains('drive-landscape');
-  const width = held ? window.innerHeight : window.innerWidth;
-  const height = held ? window.innerWidth : window.innerHeight;
+  const app = document.getElementById('app');
+  if (app) {
+    app.style.top = `${vp.top}px`;
+    app.style.left = held ? `${vp.left + vp.width}px` : `${vp.left}px`;
+    app.style.width = `${held ? vp.height : vp.width}px`;
+    app.style.height = `${held ? vp.width : vp.height}px`;
+  }
+  const width = held ? vp.height : vp.width;
+  const height = held ? vp.width : vp.height;
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
   const ratio = Math.min(window.devicePixelRatio || 1, width < 700 ? 1.5 : 2);
   renderer.setPixelRatio(ratio);
-  renderer.setSize(width, height);
+  renderer.setSize(width, height, true);
   composer.setPixelRatio(ratio);
   composer.setSize(width, height);
 }
 
 window.addEventListener('resize', onResize);
 window.visualViewport?.addEventListener('resize', onResize);
+window.visualViewport?.addEventListener('scroll', onResize);
 
 function frame() {
   requestAnimationFrame(frame);
