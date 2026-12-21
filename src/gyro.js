@@ -44,11 +44,31 @@ export function screenGravity(betaDeg, gammaDeg, angleDeg = 0) {
   };
 }
 
-export function steerFromGravity(gravity) {
-  const tilt = Math.asin(Math.max(-1, Math.min(1, gravity.x)));
+export function steerFromTilt(tilt) {
   if (Math.abs(tilt) < DEADZONE) return 0;
   const scaled = (tilt - Math.sign(tilt) * DEADZONE) / (STEER_RANGE - DEADZONE);
   return Math.max(-1, Math.min(1, scaled));
+}
+
+export function steerFromGravity(gravity) {
+  return steerFromTilt(Math.asin(Math.max(-1, Math.min(1, gravity.x))));
+}
+
+// The CSS hold rotates the stage 90 degrees. Portrait-upright, and either
+// landscape the phone can be turned to, are level: steer stays near zero
+// and the camera is not rolled against the stage. Tilt away from the
+// nearest of those poses is the steering angle.
+export function landscapeHoldMotion(betaDeg, gammaDeg) {
+  const beta = betaDeg * Math.PI / 180;
+  const gamma = gammaDeg * Math.PI / 180;
+  const gx = Math.sin(gamma) * Math.cos(beta);
+  const gy = -Math.sin(beta);
+  const theta = Math.atan2(gx, -gy);
+  const nearest = Math.round(theta / (Math.PI / 2)) * (Math.PI / 2);
+  return {
+    steer: steerFromTilt(wrapAngle(theta - nearest)),
+    roll: 0,
+  };
 }
 
 // Roll that keeps the rendered ground toward the physical bottom, even
@@ -57,7 +77,7 @@ export function rollFromGravity(gravity) {
   return Math.atan2(gravity.x, -gravity.y);
 }
 
-export function createGyro() {
+export function createGyro(onChange) {
   const state = {
     active: false,
     steer: 0,
@@ -76,9 +96,15 @@ export function createGyro() {
 
   function onOrientation(event) {
     if (!Number.isFinite(event.beta) || !Number.isFinite(event.gamma)) return;
-    const gravity = screenGravity(event.beta, event.gamma, screenAngle());
-    state.steer = steerFromGravity(gravity);
-    state.roll = rollFromGravity(gravity);
+    if (presentationAngle != null) {
+      const motion = landscapeHoldMotion(event.beta, event.gamma);
+      state.steer = motion.steer;
+      state.roll = motion.roll;
+    } else {
+      const gravity = screenGravity(event.beta, event.gamma, screenAngle());
+      state.steer = steerFromGravity(gravity);
+      state.roll = rollFromGravity(gravity);
+    }
     if (Number.isFinite(event.alpha)) {
       const alpha = event.alpha * Math.PI / 180;
       if (baselineAlpha == null) baselineAlpha = alpha;
@@ -86,6 +112,7 @@ export function createGyro() {
     }
     state.active = true;
     state.needsTap = false;
+    onChange?.();
   }
 
   function startListening() {

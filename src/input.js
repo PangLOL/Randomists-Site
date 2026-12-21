@@ -151,7 +151,7 @@ export function createInput() {
     // run vertically on the phone. Read the pointer along that long side.
     const x = rect.width >= rect.height
       ? ((event.clientX - rect.left) / rect.width) * 2 - 1
-      : ((rect.bottom - event.clientY) / rect.height) * 2 - 1;
+      : ((event.clientY - rect.top) / rect.height) * 2 - 1;
     sliderX = Math.max(-1, Math.min(1, x));
     paintSlider();
   }
