@@ -16,7 +16,12 @@ function touchPhone() {
 }
 
 function portrait() {
-  return window.innerHeight > window.innerWidth;
+  // iPhone fires orientationchange, and sometimes resize, while width and
+  // height are still the previous orientation. Callers recheck after layout.
+  const view = window.visualViewport;
+  const width = view?.width || window.innerWidth;
+  const height = view?.height || window.innerHeight;
+  return height > width;
 }
 
 function holdLandscapePresentation() {
@@ -105,19 +110,28 @@ export function driveDisplayState() {
   };
 }
 
-window.addEventListener('resize', () => {
+let holdSyncTimer = 0;
+function syncHoldAfterLayout() {
   holdLandscapePresentation();
   syncRotatePrompt();
-});
-window.addEventListener('orientationchange', () => {
-  holdLandscapePresentation();
-  syncRotatePrompt();
-});
+  requestAnimationFrame(() => {
+    holdLandscapePresentation();
+    syncRotatePrompt();
+  });
+  window.clearTimeout(holdSyncTimer);
+  holdSyncTimer = window.setTimeout(() => {
+    holdLandscapePresentation();
+    syncRotatePrompt();
+  }, 350);
+}
+
+window.addEventListener('resize', syncHoldAfterLayout);
+window.addEventListener('orientationchange', syncHoldAfterLayout);
+window.visualViewport?.addEventListener('resize', syncHoldAfterLayout);
 document.addEventListener('fullscreenchange', () => {
   if (!document.fullscreenElement) {
     enteredFullscreen = false;
     orientationLocked = false;
   }
-  holdLandscapePresentation();
-  syncRotatePrompt();
+  syncHoldAfterLayout();
 });

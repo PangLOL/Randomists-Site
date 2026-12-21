@@ -54,9 +54,13 @@ function syncGyroPrompt() {
 }
 const gyro = createGyro(syncGyroPrompt);
 syncGyroPrompt();
-window.addEventListener('pointerdown', () => {
+// iPhone Safari grants motion permission only from a click, touchend, or
+// pointerup. A touch pointerdown is not a user activation, so the request
+// made there fails and tilt steering never starts.
+gyroPrompt?.addEventListener('click', (event) => {
+  event.stopPropagation();
   gyro.requestFromTap().finally(syncGyroPrompt);
-}, { capture: true });
+});
 window.addEventListener('keydown', (event) => {
   if (event.repeat) return;
   if (event.code === 'Space' || event.code === 'KeyE') beginDriveDisplayFromGesture();
@@ -379,7 +383,6 @@ function willEnterVehicle(item) {
 
 function beginDriveDisplayFromGesture() {
   if (state.mode === 'foot' && willEnterVehicle(currentItem)) {
-    gyro.requestFromTap().finally(syncGyroPrompt);
     enterDriveDisplay();
   }
 }
