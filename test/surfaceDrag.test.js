@@ -19,24 +19,27 @@ function hit(partial) {
   };
 }
 
-test('curb drag is slight when rolling and strong at lap speed', () => {
+test('curb drag stays slight, including at lap speed', () => {
   const curb = SURFACE_DRAG.curb;
   const rolling = ramped(3, curb.speedStart, curb.speedFull, curb.dragLow, curb.dragHigh);
   const fast = ramped(30, curb.speedStart, curb.speedFull, curb.dragLow, curb.dragHigh);
   assert.ok(Math.abs(rolling - curb.dragLow) < 1e-6);
   assert.ok(Math.abs(fast - curb.dragHigh) < 1e-6);
-  assert.ok(curb.dragHigh > curb.dragLow * 8);
+  assert.ok(curb.dragHigh > curb.dragLow);
   assert.ok(curb.lateralHigh > curb.lateralLow * 8);
 });
 
-test('grass drag rises sooner and higher than curb drag', () => {
+test('grass drag rises sooner and stays much higher than curb drag', () => {
   const grass = SURFACE_DRAG.grass;
   const curb = SURFACE_DRAG.curb;
   assert.ok(grass.speedFull < curb.speedFull);
   const mid = 16;
   const grassDrag = ramped(mid, grass.speedStart, grass.speedFull, grass.dragLow, grass.dragHigh);
   const curbDrag = ramped(mid, curb.speedStart, curb.speedFull, curb.dragLow, curb.dragHigh);
-  assert.ok(grassDrag > curbDrag * 1.5, `grass ${grassDrag} curb ${curbDrag}`);
+  assert.ok(grassDrag > curbDrag * 4, `grass ${grassDrag} curb ${curbDrag}`);
+  const grassFast = ramped(30, grass.speedStart, grass.speedFull, grass.dragLow, grass.dragHigh);
+  const curbFast = ramped(30, curb.speedStart, curb.speedFull, curb.dragLow, curb.dragHigh);
+  assert.ok(grassFast > curbFast * 4, `lap grass ${grassFast} curb ${curbFast}`);
   const slowYaw = ramped(3, grass.speedStart, grass.speedFull, grass.yawLow, grass.yawHigh);
   const fastYaw = ramped(24, grass.speedStart, grass.speedFull, grass.yawLow, grass.yawHigh);
   assert.ok(slowYaw < grass.yawLow + 0.02);
