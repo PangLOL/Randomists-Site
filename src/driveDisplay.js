@@ -1,5 +1,9 @@
 // Fullscreen and landscape lock while driving. Browsers differ: a lock is
-// reported only when screen.orientation.lock actually resolves.
+// reported only when screen.orientation.lock actually resolves. When the
+// browser cannot lock, driving holds its own landscape presentation so a
+// portrait viewport does not turn the drive view back to portrait.
+
+import { setGyroPresentationAngle } from './gyro.js';
 
 const rotatePrompt = () => document.getElementById('rotate-prompt');
 
@@ -15,10 +19,20 @@ function portrait() {
   return window.innerHeight > window.innerWidth;
 }
 
+function holdLandscapePresentation() {
+  const hold = drivingDisplay && portrait() && !orientationLocked;
+  const changed = document.body.classList.contains('drive-landscape') !== hold;
+  document.body.classList.toggle('drive-landscape', hold);
+  // 90 degrees matches the CSS rotation used to hold landscape.
+  setGyroPresentationAngle(hold ? 90 : null);
+  if (changed) window.dispatchEvent(new Event('resize'));
+}
+
 function syncRotatePrompt() {
   const prompt = rotatePrompt();
   if (!prompt) return;
-  const show = drivingDisplay && touchPhone() && portrait() && !orientationLocked;
+  const held = document.body.classList.contains('drive-landscape');
+  const show = drivingDisplay && touchPhone() && portrait() && !orientationLocked && !held;
   prompt.hidden = !show;
 }
 
@@ -35,6 +49,7 @@ async function lockLandscape() {
   } catch {
     orientationLocked = false;
   }
+  holdLandscapePresentation();
   syncRotatePrompt();
   return orientationLocked;
 }
@@ -58,6 +73,7 @@ export function enterDriveDisplay() {
     enteredFullscreen = false;
     lockLandscape();
   }
+  holdLandscapePresentation();
   syncRotatePrompt();
 }
 
@@ -75,6 +91,7 @@ export function leaveDriveDisplay() {
     Promise.resolve(exit?.call(document)).catch(() => {});
   }
   enteredFullscreen = false;
+  holdLandscapePresentation();
   syncRotatePrompt();
 }
 
@@ -88,12 +105,19 @@ export function driveDisplayState() {
   };
 }
 
-window.addEventListener('resize', syncRotatePrompt);
-window.addEventListener('orientationchange', syncRotatePrompt);
+window.addEventListener('resize', () => {
+  holdLandscapePresentation();
+  syncRotatePrompt();
+});
+window.addEventListener('orientationchange', () => {
+  holdLandscapePresentation();
+  syncRotatePrompt();
+});
 document.addEventListener('fullscreenchange', () => {
   if (!document.fullscreenElement) {
     enteredFullscreen = false;
     orientationLocked = false;
   }
+  holdLandscapePresentation();
   syncRotatePrompt();
 });

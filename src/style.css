@@ -148,6 +148,18 @@ body {
   touch-action: none;
 }
 
+/* Driving hold: keep a landscape stage when the phone viewport is portrait.
+   The gyro does not rotate this stage or the controls. */
+body.drive-landscape #app {
+  position: fixed;
+  top: 0;
+  left: 100dvw;
+  width: 100dvh;
+  height: 100dvw;
+  transform: rotate(90deg);
+  transform-origin: 0 0;
+}
+
 [hidden] {
   display: none !important;
 }

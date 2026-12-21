@@ -5,7 +5,17 @@
 const STEER_RANGE = 28 * Math.PI / 180;
 const DEADZONE = 3 * Math.PI / 180;
 
+let presentationAngle = null;
+
+// While driving, the page may hold a landscape presentation even when the
+// phone viewport is still portrait. Steering then uses that presentation,
+// not the raw portrait screen.
+export function setGyroPresentationAngle(angle) {
+  presentationAngle = Number.isFinite(angle) ? angle : null;
+}
+
 function screenAngle() {
+  if (presentationAngle != null) return presentationAngle;
   const angle = window.screen?.orientation?.angle;
   if (Number.isFinite(angle)) return angle;
   return Number.isFinite(window.orientation) ? window.orientation : 0;
@@ -94,7 +104,8 @@ export function createGyro() {
           return false;
         }
       } catch {
-        state.needsTap = false;
+        // A failed request can be retried from the next tap. Do not treat
+        // that as a denial, or tilt steering never starts.
         return false;
       }
     }

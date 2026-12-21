@@ -378,7 +378,10 @@ function willEnterVehicle(item) {
 }
 
 function beginDriveDisplayFromGesture() {
-  if (state.mode === 'foot' && willEnterVehicle(currentItem)) enterDriveDisplay();
+  if (state.mode === 'foot' && willEnterVehicle(currentItem)) {
+    gyro.requestFromTap().finally(syncGyroPrompt);
+    enterDriveDisplay();
+  }
 }
 
 ui.onPrompt = () => {
@@ -854,8 +857,9 @@ function makeSkyTexture() {
 }
 
 function onResize() {
-  const width = window.innerWidth;
-  const height = window.innerHeight;
+  const held = document.body.classList.contains('drive-landscape');
+  const width = held ? window.innerHeight : window.innerWidth;
+  const height = held ? window.innerWidth : window.innerHeight;
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
   const ratio = Math.min(window.devicePixelRatio || 1, width < 700 ? 1.5 : 2);
