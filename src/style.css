@@ -38,6 +38,79 @@ body,
   color: var(--brand-wordmark-black);
 }
 
+.loading-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  background: #8ed8ff;
+  color: #111111;
+}
+
+.loading-screen[hidden] {
+  display: none;
+}
+
+.loading-mark {
+  width: 72px;
+  height: 72px;
+  border-radius: 16px;
+}
+
+.loading-name {
+  margin: 4px 0 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.loading-label,
+.loading-percent {
+  margin: 0;
+  font-size: 15px;
+}
+
+.loading-bar {
+  width: min(280px, 72vw);
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(17, 17, 17, 0.16);
+}
+
+.gyro-prompt {
+  position: fixed;
+  left: 50%;
+  bottom: max(168px, calc(env(safe-area-inset-bottom) + 156px));
+  z-index: 20;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(17, 17, 17, 0.78);
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+}
+
+.gyro-prompt[hidden] {
+  display: none;
+}
+
+.loading-bar span {
+  display: block;
+  width: 0%;
+  height: 100%;
+  border-radius: inherit;
+  background: #111111;
+  transition: width 160ms ease;
+}
+
 html,
 body {
   position: fixed;
@@ -388,8 +461,8 @@ body[data-mode="place"] .hint-dock {
 
 .gb-slider {
   position: relative;
-  width: 132px;
-  height: 132px;
+  width: min(280px, calc(100vw - 196px));
+  height: 72px;
   pointer-events: auto;
   touch-action: none;
   filter: drop-shadow(0 6px 10px rgba(17, 17, 17, 0.25));
@@ -404,7 +477,7 @@ body[data-mode="place"] .hint-dock {
 .gb-slider-track {
   top: 50%;
   left: 8px;
-  width: 116px;
+  width: calc(100% - 16px);
   height: 28px;
   transform: translateY(-50%);
   border-radius: 999px;
@@ -1078,15 +1151,19 @@ body[data-mode='inspect'] .presence-toggle {
 }
 
 @media (max-height: 700px) {
-  .gb-dpad,
-  .gb-slider {
+  .gb-dpad {
     width: 108px;
     height: 108px;
   }
 
+  .gb-slider {
+    width: min(240px, calc(100vw - 180px));
+    height: 64px;
+  }
+
   .gb-slider-track {
     left: 6px;
-    width: 96px;
+    width: calc(100% - 12px);
     height: 24px;
   }
 
