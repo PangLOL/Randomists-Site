@@ -47,12 +47,12 @@ const hudWordmark = document.querySelector('.hud-wordmark');
 if (hudMark) hudMark.src = BRAND.logos.markDark;
 if (hudWordmark) hudWordmark.src = BRAND.logos.wordmark;
 
-const gyro = createGyro();
 const gyroPrompt = document.getElementById('gyro-prompt');
 function syncGyroPrompt() {
   if (!gyroPrompt) return;
-  gyroPrompt.hidden = !gyro.state.needsTap;
+  gyroPrompt.hidden = gyro.state.active || !gyro.state.needsTap;
 }
+const gyro = createGyro(syncGyroPrompt);
 syncGyroPrompt();
 window.addEventListener('pointerdown', () => {
   gyro.requestFromTap().finally(syncGyroPrompt);
@@ -888,9 +888,14 @@ function frame() {
   const uiLocked = state.mode === 'menu' || state.mode === 'inspect' || state.mode === 'place';
 
   if (!uiLocked && (look.dx || look.dy)) {
+    // The landscape hold turns the stage clockwise. A finger moving down
+    // the portrait screen is moving right in that landscape view.
+    const held = document.body.classList.contains('drive-landscape');
+    const dx = held ? look.dy : look.dx;
+    const dy = held ? -look.dx : look.dy;
     if (state.mode === 'drive') {
-      cam.lookYaw -= look.dx * 0.0052;
-      cam.lookPitch = Math.max(-0.4, Math.min(0.85, cam.lookPitch + look.dy * 0.0034));
+      cam.lookYaw -= dx * 0.0052;
+      cam.lookPitch = Math.max(-0.4, Math.min(0.85, cam.lookPitch + dy * 0.0034));
     } else {
       cam.yaw -= look.dx * 0.0052;
       cam.pitch = Math.max(0.16, Math.min(1.2, cam.pitch + look.dy * 0.0034));

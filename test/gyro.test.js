@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rollFromGravity, screenGravity, steerFromGravity } from '../src/gyro.js';
+import { landscapeHoldMotion, rollFromGravity, screenGravity, steerFromGravity } from '../src/gyro.js';
 
 test('a level phone does not steer, and a right tilt steers right', () => {
   const level = screenGravity(60, 0, 0);
@@ -11,13 +11,26 @@ test('a level phone does not steer, and a right tilt steers right', () => {
   assert.ok(steerFromGravity(left) < -0.3, `steer ${steerFromGravity(left)}`);
 });
 
-test('a landscape hold still steers when the page itself is portrait', () => {
-  // Phone on its side, screen facing the driver. A portrait page reads this
-  // as no left-right tilt. The landscape presentation maps it onto steering.
-  const portraitPage = screenGravity(80, 18, 0);
-  const landscapeHold = screenGravity(80, 18, 90);
-  assert.ok(Math.abs(steerFromGravity(portraitPage)) < 0.2, `portrait page ${steerFromGravity(portraitPage)}`);
-  assert.ok(Math.abs(steerFromGravity(landscapeHold)) > 0.3, `landscape hold ${steerFromGravity(landscapeHold)}`);
+test('a portrait-upright phone is level during the landscape hold', () => {
+  const upright = landscapeHoldMotion(90, 0);
+  assert.equal(upright.steer, 0);
+  assert.equal(upright.roll, 0);
+  const tilted = landscapeHoldMotion(70, 24);
+  assert.ok(Math.abs(tilted.steer) > 0.2, `steer ${tilted.steer}`);
+});
+
+test('both landscape poses stay level and steer from a small tilt', () => {
+  const rightSideDown = landscapeHoldMotion(0, 90);
+  const leftSideDown = landscapeHoldMotion(0, -90);
+  assert.equal(rightSideDown.steer, 0);
+  assert.equal(leftSideDown.steer, 0);
+  assert.equal(rightSideDown.roll, 0);
+  assert.equal(leftSideDown.roll, 0);
+  const fromRight = landscapeHoldMotion(18, 90);
+  const fromLeft = landscapeHoldMotion(18, -90);
+  assert.ok(Math.abs(fromRight.steer) > 0.2, `right ${fromRight.steer}`);
+  assert.ok(Math.abs(fromLeft.steer) > 0.2, `left ${fromLeft.steer}`);
+  assert.ok(fromRight.steer * fromLeft.steer < 0);
 });
 
 test('turning the phone rolls the camera so the ground stays toward the bottom', () => {
