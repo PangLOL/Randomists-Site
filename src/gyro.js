@@ -1,0 +1,113 @@
+// Phone tilt steers, and the phone's turn yaws and rolls only the 3D camera.
+// The page UI is never rotated. Desktop browsers and phones without a gyro
+// leave this inactive, so the steering slider stays in charge.
+
+const STEER_RANGE = 28 * Math.PI / 180;
+const DEADZONE = 3 * Math.PI / 180;
+
+function screenAngle() {
+  const angle = window.screen?.orientation?.angle;
+  if (Number.isFinite(angle)) return angle;
+  return Number.isFinite(window.orientation) ? window.orientation : 0;
+}
+
+function wrapAngle(radians) {
+  let value = radians;
+  while (value > Math.PI) value -= Math.PI * 2;
+  while (value < -Math.PI) value += Math.PI * 2;
+  return value;
+}
+
+// Gravity in screen space. x is positive toward the right edge of the
+// current screen, y is positive toward the top of the current screen.
+export function screenGravity(betaDeg, gammaDeg, angleDeg = 0) {
+  const beta = betaDeg * Math.PI / 180;
+  const gamma = gammaDeg * Math.PI / 180;
+  const gx = Math.sin(gamma) * Math.cos(beta);
+  const gy = -Math.sin(beta);
+  const angle = angleDeg * Math.PI / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return {
+    x: gx * cos + gy * sin,
+    y: -gx * sin + gy * cos,
+  };
+}
+
+export function steerFromGravity(gravity) {
+  const tilt = Math.asin(Math.max(-1, Math.min(1, gravity.x)));
+  if (Math.abs(tilt) < DEADZONE) return 0;
+  const scaled = (tilt - Math.sign(tilt) * DEADZONE) / (STEER_RANGE - DEADZONE);
+  return Math.max(-1, Math.min(1, scaled));
+}
+
+// Roll that keeps the rendered ground toward the physical bottom, even
+// after the phone itself has been turned.
+export function rollFromGravity(gravity) {
+  return Math.atan2(gravity.x, -gravity.y);
+}
+
+export function createGyro() {
+  const state = {
+    active: false,
+    steer: 0,
+    yaw: 0,
+    roll: 0,
+    needsTap: false,
+  };
+  let baselineAlpha = null;
+  let listening = false;
+
+  const permissionApi = window.DeviceOrientationEvent;
+  const touchDevice = navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches;
+  if (touchDevice && permissionApi && typeof permissionApi.requestPermission === 'function') {
+    state.needsTap = true;
+  }
+
+  function onOrientation(event) {
+    if (!Number.isFinite(event.beta) || !Number.isFinite(event.gamma)) return;
+    const gravity = screenGravity(event.beta, event.gamma, screenAngle());
+    state.steer = steerFromGravity(gravity);
+    state.roll = rollFromGravity(gravity);
+    if (Number.isFinite(event.alpha)) {
+      const alpha = event.alpha * Math.PI / 180;
+      if (baselineAlpha == null) baselineAlpha = alpha;
+      state.yaw = wrapAngle(alpha - baselineAlpha);
+    }
+    state.active = true;
+    state.needsTap = false;
+  }
+
+  function startListening() {
+    if (listening) return;
+    listening = true;
+    window.addEventListener('deviceorientation', onOrientation);
+  }
+
+  async function requestFromTap() {
+    if (state.active) return state.active;
+    if (permissionApi && typeof permissionApi.requestPermission === 'function') {
+      try {
+        const result = await permissionApi.requestPermission();
+        if (result !== 'granted') {
+          state.needsTap = false;
+          return false;
+        }
+      } catch {
+        state.needsTap = false;
+        return false;
+      }
+    }
+    startListening();
+    return true;
+  }
+
+  // Devices that do not gate motion behind a tap can start immediately.
+  // A phone with no gyro simply never sends a usable orientation sample.
+  if (!state.needsTap && 'DeviceOrientationEvent' in window) startListening();
+
+  return {
+    state,
+    requestFromTap,
+  };
+}

@@ -300,5 +300,10 @@ export function createInput() {
       if (slider) slider.hidden = !sliderOn;
       if (dpad) dpad.hidden = sliderOn;
     },
+    manualSteer() {
+      return sliderId !== null
+        || keys.has('KeyA') || keys.has('ArrowLeft')
+        || keys.has('KeyD') || keys.has('ArrowRight');
+    },
   };
 }
