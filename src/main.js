@@ -31,6 +31,7 @@ import {
 import { updateDoors } from './home.js';
 import { hillHeight, placeName, surfaceY, zoneAt } from './layout.js';
 import { surfaceContactImpulse } from './surfaceDrag.js';
+import { createGyro } from './gyro.js';
 
 const rootStyle = document.documentElement.style;
 rootStyle.setProperty('--brand-hash-magenta', BRAND.hashMagenta);
@@ -44,6 +45,17 @@ const hudMark = document.querySelector('.hud-mark');
 const hudWordmark = document.querySelector('.hud-wordmark');
 if (hudMark) hudMark.src = BRAND.logos.markDark;
 if (hudWordmark) hudWordmark.src = BRAND.logos.wordmark;
+
+const gyro = createGyro();
+const gyroPrompt = document.getElementById('gyro-prompt');
+function syncGyroPrompt() {
+  if (!gyroPrompt) return;
+  gyroPrompt.hidden = !gyro.state.needsTap;
+}
+syncGyroPrompt();
+window.addEventListener('pointerdown', () => {
+  gyro.requestFromTap().finally(syncGyroPrompt);
+}, { capture: true });
 
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -130,8 +142,39 @@ for (const build of BUILDS) {
 }
 carRig.add(carBody);
 carRig.userData.activeMesh = carBody;
-loadStreetPrelude();
-loadGoKart();
+const streetReady = loadStreetPrelude();
+const kartReady = loadGoKart();
+const loadingScreen = document.getElementById('loading-screen');
+const loadingFill = document.getElementById('loading-fill');
+const loadingPercent = document.getElementById('loading-percent');
+const loadingLabel = document.getElementById('loading-label');
+let loadingDone = 0;
+const loadingTotal = 3;
+
+function setLoadingProgress(label) {
+  loadingDone += 1;
+  const pct = Math.min(100, Math.round((loadingDone / loadingTotal) * 100));
+  if (loadingFill) loadingFill.style.width = `${pct}%`;
+  if (loadingPercent) loadingPercent.textContent = `${pct}%`;
+  if (loadingLabel && label) loadingLabel.textContent = label;
+}
+
+function revealWorld() {
+  if (loadingFill) loadingFill.style.width = '100%';
+  if (loadingPercent) loadingPercent.textContent = '100%';
+  if (loadingLabel) loadingLabel.textContent = 'Ready';
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      if (loadingScreen) loadingScreen.hidden = true;
+    });
+  });
+}
+
+Promise.allSettled([
+  (world.whenReady || Promise.resolve()).then(() => setLoadingProgress('Track ready')),
+  kartReady.then(() => setLoadingProgress('Karts ready')),
+  streetReady.then(() => setLoadingProgress('Cars ready')),
+]).then(revealWorld);
 
 const state = {
   mode: 'foot',
@@ -582,23 +625,25 @@ function placeFirstPersonCamera() {
     const head = avatar.userData.headMesh;
     if (head) head.getWorldPosition(_eye);
     else _eye.set(avatar.position.x, avatar.position.y + (avatar.userData.standingHeight || 1.75) * 0.92, avatar.position.z);
-    const ahead = forwardFromYaw(cam.yaw + cam.lookYaw);
+    const ahead = forwardFromYaw(cam.yaw + cam.lookYaw + gyro.state.yaw);
     camera.position.copy(_eye);
     _look.set(_eye.x + ahead.x * 8, _eye.y + cam.lookPitch * -2, _eye.z + ahead.z * 8);
     camera.lookAt(_look);
     _lookTarget.copy(_look);
+    if (gyro.state.active) camera.rotateZ(gyro.state.roll);
   } else if (karting) {
     const head = avatar.userData.headMesh;
     if (head) head.getWorldPosition(_eye);
     else _eye.set(carRig.position.x, carRig.position.y + 0.72, carRig.position.z);
-    const ahead = forwardFromYaw(state.driveYaw + cam.lookYaw);
+    const ahead = forwardFromYaw(state.driveYaw + cam.lookYaw + gyro.state.yaw);
     camera.position.copy(_eye);
     _look.set(_eye.x + ahead.x * 10, _eye.y - 0.05 + cam.lookPitch * -2, _eye.z + ahead.z * 10);
     camera.lookAt(_look);
     _lookTarget.copy(_look);
+    if (gyro.state.active) camera.rotateZ(gyro.state.roll);
   } else {
     const spec = cars[state.visualId].userData.spec;
-    const ahead = forwardFromYaw(state.driveYaw + cam.lookYaw);
+    const ahead = forwardFromYaw(state.driveYaw + cam.lookYaw + gyro.state.yaw);
     // Bonnet view: just behind the nose, above the hood, looking down the road.
     camera.position.set(
       carRig.position.x + ahead.x * spec.halfL * 0.42,
@@ -612,6 +657,7 @@ function placeFirstPersonCamera() {
     );
     camera.lookAt(_look);
     _lookTarget.copy(_look);
+    if (gyro.state.active) camera.rotateZ(gyro.state.roll);
   }
   const targetFov = driving ? DRIVE_FOV : FOOT_FOV;
   if (Math.abs(camera.fov - targetFov) > 0.02) {
@@ -806,6 +852,9 @@ function frame() {
   }
   const dt = Math.min(clock.getDelta(), 0.05);
   const axis = input.axes();
+  if (state.mode === 'drive' && gyro.state.active && !input.manualSteer()) {
+    axis.x = gyro.state.steer;
+  }
   const press = input.consumePress();
   const look = input.consumeLook();
   const uiLocked = state.mode === 'menu' || state.mode === 'inspect' || state.mode === 'place';
@@ -1016,7 +1065,7 @@ function frame() {
   const pace = Math.min(1, Math.abs(state.speed) / 32);
   if (driving) cam.driveDist = Math.max(3.8, Math.min(40, cam.driveDist));
   else cam.dist = Math.max(2.3, Math.min(34, cam.dist));
-  const viewYaw = driving ? state.driveYaw + cam.lookYaw : cam.yaw;
+  const viewYaw = (driving ? state.driveYaw + cam.lookYaw : cam.yaw) + gyro.state.yaw;
   const pitch = driving ? DRIVE_PITCH + cam.lookPitch : cam.pitch;
   const offset = cameraOffset(viewYaw, pitch, 1);
   const ox = offset.x;
@@ -1063,6 +1112,7 @@ function frame() {
   }
   camera.position.set(actor.x + ox * dist, focusY + oy * dist, actor.z + oz * dist);
   camera.lookAt(actor.x, focusY, actor.z);
+  if (gyro.state.active) camera.rotateZ(gyro.state.roll);
   _lookTarget.set(actor.x, focusY, actor.z);
   }
   // The lounge fades structure between the lens and the figure, same as
@@ -1109,6 +1159,7 @@ if (import.meta.env.DEV) {
     avatar,
     camera,
     scene,
+    gyro: gyro.state,
     carRig,
     world,
     placement,
