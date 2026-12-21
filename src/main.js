@@ -32,6 +32,7 @@ import { updateDoors } from './home.js';
 import { hillHeight, placeName, surfaceY, zoneAt } from './layout.js';
 import { surfaceContactImpulse } from './surfaceDrag.js';
 import { createGyro } from './gyro.js';
+import { driveDisplayState, enterDriveDisplay, leaveDriveDisplay } from './driveDisplay.js';
 
 const rootStyle = document.documentElement.style;
 rootStyle.setProperty('--brand-hash-magenta', BRAND.hashMagenta);
@@ -56,6 +57,13 @@ syncGyroPrompt();
 window.addEventListener('pointerdown', () => {
   gyro.requestFromTap().finally(syncGyroPrompt);
 }, { capture: true });
+window.addEventListener('keydown', (event) => {
+  if (event.repeat) return;
+  if (event.code === 'Space' || event.code === 'KeyE') beginDriveDisplayFromGesture();
+});
+document.getElementById('btn-a')?.addEventListener('pointerdown', () => {
+  beginDriveDisplayFromGesture();
+});
 
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -361,9 +369,24 @@ const _lookTarget = new THREE.Vector3();
 let currentItem = null;
 const clock = new THREE.Clock();
 
+function willEnterVehicle(item) {
+  if (!item) return false;
+  if (item.kind === 'kart') return true;
+  if (item.kind !== 'car') return false;
+  const parkedAway = state.vehicle !== 'car';
+  return Boolean(state.equippedId || parkedAway);
+}
+
+function beginDriveDisplayFromGesture() {
+  if (state.mode === 'foot' && willEnterVehicle(currentItem)) enterDriveDisplay();
+}
+
 ui.onPrompt = () => {
   if (state.mode === 'rest') standUp();
-  else if (state.mode === 'foot' && currentItem) useItem(currentItem);
+  else if (state.mode === 'foot' && currentItem) {
+    beginDriveDisplayFromGesture();
+    useItem(currentItem);
+  }
 };
 ui.onSelect = (id) => {
   state.selectedId = id;
@@ -706,6 +729,7 @@ function exitCar() {
   setDriverHeadVisible(true);
   cam.firstPerson = false;
   input.setDriveWheel(false);
+  leaveDriveDisplay();
   state.kartSteer = 0;
   clearKartDriverPose(avatar);
   restoreAvatarScale();
@@ -1160,6 +1184,7 @@ if (import.meta.env.DEV) {
     camera,
     scene,
     gyro: gyro.state,
+    driveDisplay: driveDisplayState,
     carRig,
     world,
     placement,
