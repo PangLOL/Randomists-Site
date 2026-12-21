@@ -147,7 +147,11 @@ export function createInput() {
 
   function setSlider(event) {
     const rect = slider.getBoundingClientRect();
-    const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    // A landscape hold can rotate the page, so the slider's long side may
+    // run vertically on the phone. Read the pointer along that long side.
+    const x = rect.width >= rect.height
+      ? ((event.clientX - rect.left) / rect.width) * 2 - 1
+      : ((rect.bottom - event.clientY) / rect.height) * 2 - 1;
     sliderX = Math.max(-1, Math.min(1, x));
     paintSlider();
   }
