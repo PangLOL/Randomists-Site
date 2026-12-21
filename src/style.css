@@ -161,6 +161,10 @@ body {
    The gyro does not rotate this stage or the controls. The pixel size is
    set from the visible viewport so the stage is not stuck at a short 100dvh. */
 body.drive-landscape #app {
+  /* The shared min-height fills the portrait page. On the rotated stage
+     that stretches the 390px side to 844px and slides the controls off screen. */
+  min-width: 0;
+  min-height: 0;
   transform: rotate(90deg);
   transform-origin: 0 0;
 }
