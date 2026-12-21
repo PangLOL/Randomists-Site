@@ -12,8 +12,10 @@ export const SURFACE_DRAG = {
   curb: {
     speedStart: 5,
     speedFull: 26,
-    dragLow: 0.045,
-    dragHigh: 0.72,
+    // A curb still scrubs a little speed. Grass is the surface that
+    // actually slows the car, so these stay well below the grass drag.
+    dragLow: 0.012,
+    dragHigh: 0.09,
     lateralLow: 0.02,
     lateralHigh: 0.3,
     bumpLow: 0.16,
