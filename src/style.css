@@ -418,15 +418,18 @@ button:focus-visible {
 
 #drive-hud {
   position: fixed;
-  left: 50%;
-  bottom: calc(176px + env(safe-area-inset-bottom));
+  left: auto;
+  right: max(12px, env(safe-area-inset-right));
+  top: max(58%, 210px);
+  bottom: auto;
   z-index: 12;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
-  width: min(280px, calc(100vw - 24px));
-  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(240px, calc(100% - 24px));
+  transform: translateY(-50%);
   pointer-events: none;
 }
 
@@ -438,6 +441,7 @@ button:focus-visible {
   color: #fff;
   font-size: 15px;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 #exit-car {
@@ -1243,9 +1247,17 @@ body[data-mode='inspect'] .presence-toggle {
     height: 58px;
   }
 
-  .prompt,
-  #drive-hud {
+  .prompt {
     bottom: calc(140px + env(safe-area-inset-bottom));
+  }
+
+  /* Short landscape: Room sits in the right column and A/B sit under it.
+     Keep the drive notice above A/B and left of that column. */
+  #drive-hud {
+    top: auto;
+    right: max(96px, calc(env(safe-area-inset-right) + 84px));
+    bottom: calc(92px + env(safe-area-inset-bottom));
+    transform: none;
   }
 
   .presence-card {

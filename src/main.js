@@ -654,17 +654,16 @@ function placeFirstPersonCamera() {
     const head = avatar.userData.headMesh;
     if (head) head.getWorldPosition(_eye);
     else _eye.set(avatar.position.x, avatar.position.y + (avatar.userData.standingHeight || 1.75) * 0.92, avatar.position.z);
-    const ahead = forwardFromYaw(cam.yaw + cam.lookYaw + gyro.state.yaw);
+    const ahead = forwardFromYaw(cam.yaw + cam.lookYaw);
     camera.position.copy(_eye);
     _look.set(_eye.x + ahead.x * 8, _eye.y + cam.lookPitch * -2, _eye.z + ahead.z * 8);
     camera.lookAt(_look);
     _lookTarget.copy(_look);
-    if (gyro.state.active) camera.rotateZ(gyro.state.roll);
   } else if (karting) {
     const head = avatar.userData.headMesh;
     if (head) head.getWorldPosition(_eye);
     else _eye.set(carRig.position.x, carRig.position.y + 0.72, carRig.position.z);
-    const ahead = forwardFromYaw(state.driveYaw + cam.lookYaw + gyro.state.yaw);
+    const ahead = forwardFromYaw(state.driveYaw + cam.lookYaw);
     camera.position.copy(_eye);
     _look.set(_eye.x + ahead.x * 10, _eye.y - 0.05 + cam.lookPitch * -2, _eye.z + ahead.z * 10);
     camera.lookAt(_look);
@@ -672,7 +671,7 @@ function placeFirstPersonCamera() {
     if (gyro.state.active) camera.rotateZ(gyro.state.roll);
   } else {
     const spec = cars[state.visualId].userData.spec;
-    const ahead = forwardFromYaw(state.driveYaw + cam.lookYaw + gyro.state.yaw);
+    const ahead = forwardFromYaw(state.driveYaw + cam.lookYaw);
     // Bonnet view: just behind the nose, above the hood, looking down the road.
     camera.position.set(
       carRig.position.x + ahead.x * spec.halfL * 0.42,
@@ -1130,7 +1129,7 @@ function frame() {
   const pace = Math.min(1, Math.abs(state.speed) / 32);
   if (driving) cam.driveDist = Math.max(3.8, Math.min(40, cam.driveDist));
   else cam.dist = Math.max(2.3, Math.min(34, cam.dist));
-  const viewYaw = (driving ? state.driveYaw + cam.lookYaw : cam.yaw) + gyro.state.yaw;
+  const viewYaw = driving ? state.driveYaw + cam.lookYaw : cam.yaw;
   const pitch = driving ? DRIVE_PITCH + cam.lookPitch : cam.pitch;
   const offset = cameraOffset(viewYaw, pitch, 1);
   const ox = offset.x;
@@ -1177,7 +1176,9 @@ function frame() {
   }
   camera.position.set(actor.x + ox * dist, focusY + oy * dist, actor.z + oz * dist);
   camera.lookAt(actor.x, focusY, actor.z);
-  if (gyro.state.active) camera.rotateZ(gyro.state.roll);
+  // Walking ignores the gyro. While driving, roll is the only camera
+  // compensation, so the horizon stays level and the view stays behind the kart.
+  if (driving && gyro.state.active) camera.rotateZ(gyro.state.roll);
   _lookTarget.set(actor.x, focusY, actor.z);
   }
   // The lounge fades structure between the lens and the figure, same as
