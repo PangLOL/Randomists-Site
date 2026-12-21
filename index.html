@@ -11,6 +11,13 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
+    <div id="loading-screen" class="loading-screen" role="status" aria-live="polite">
+      <img class="loading-mark" src="/assets/logo-mark-dark.jpg" alt="" width="72" height="72" />
+      <p class="loading-name">Randomists</p>
+      <p id="loading-label" class="loading-label">Loading the world</p>
+      <div class="loading-bar" aria-hidden="true"><span id="loading-fill"></span></div>
+      <p id="loading-percent" class="loading-percent">0%</p>
+    </div>
     <div id="app">
       <canvas id="scene"></canvas>
 
@@ -105,6 +112,7 @@
 
       <p id="toast" class="toast" role="status" hidden></p>
       <p id="webgl-error" class="webgl-error" hidden>This browser needs WebGL to walk the portfolio.</p>
+      <button id="gyro-prompt" class="gyro-prompt" type="button" hidden>Tap to enable tilt steering</button>
     </div>
     <script type="module" src="/src/main.js"></script>
   </body>
