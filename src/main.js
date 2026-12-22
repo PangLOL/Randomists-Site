@@ -711,6 +711,9 @@ function driveVehicle(mesh, kind) {
     restoreAvatarScale();
   }
   cam.firstPerson = false;
+  // The press that entered the vehicle is also the throttle button. Clear it
+  // so the kart or car stays still until the player presses A again.
+  input.releaseButtons();
   input.setDriveWheel(true);
   ui.setMode('drive');
   ui.setPrompt(null);

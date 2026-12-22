@@ -196,6 +196,10 @@ export function createInput() {
     element.addEventListener('pointerup', up);
     element.addEventListener('pointercancel', up);
     element.addEventListener('lostpointercapture', up);
+    // The landscape hold moves the button under the finger. A release that
+    // misses the button must still clear the throttle.
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   }
 
   bindHold(document.getElementById('btn-a'), 'a');
@@ -296,6 +300,12 @@ export function createInput() {
       return zoom;
     },
     setSuppressLook,
+    releaseButtons() {
+      held.a = false;
+      held.b = false;
+      document.getElementById('btn-a')?.classList.remove('is-down');
+      document.getElementById('btn-b')?.classList.remove('is-down');
+    },
     setDriveWheel(on) {
       sliderOn = Boolean(on);
       sliderId = null;
