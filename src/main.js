@@ -35,7 +35,7 @@ import { createGyro } from './gyro.js';
 import { driveDisplayState, enterDriveDisplay, leaveDriveDisplay } from './driveDisplay.js';
 import {
   drawSpeedLines,
-  kartAtFullSpeed,
+  kartAtStrokeSpeed,
   speedLineFrameIndex,
   speedLineHold,
 } from './speedLines.js';
@@ -946,7 +946,7 @@ function syncSpeedLines() {
   const hold = speedLineHold(
     speedLineFullSince,
     performance.now(),
-    kartAtFullSpeed({
+    kartAtStrokeSpeed({
       mode: state.mode,
       vehicle: state.vehicle,
       speed: state.speed,

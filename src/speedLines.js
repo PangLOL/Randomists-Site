@@ -1,16 +1,18 @@
 // Manga speed strokes for the kart. Five drawings loop only after the kart
-// has stayed at its top speed for more than 3 seconds. Walking and the
-// garage cars stay clear. Dropping below top speed hides the strokes and
-// starts the hold over.
+// has stayed at 95% or more of its top speed for more than 3 seconds.
+// Walking and the garage cars stay clear. Dropping below that speed hides
+// the strokes and starts the hold over. Steering keeps the kart a little
+// under top speed, so the hold uses 95% rather than an exact match.
 
 export const SPEED_LINE_FRAME_COUNT = 5;
 export const SPEED_LINE_FRAME_MS = 90;
 export const KART_SPEED_LINE_HOLD_MS = 3000;
+export const KART_SPEED_LINE_RATIO = 0.95;
 
-export function kartAtFullSpeed({ mode, vehicle, speed, topSpeed }) {
+export function kartAtStrokeSpeed({ mode, vehicle, speed, topSpeed }) {
   if (mode !== 'drive' || vehicle !== 'kart') return false;
   if (!(topSpeed > 0) || !Number.isFinite(speed)) return false;
-  return Math.abs(speed) >= topSpeed;
+  return Math.abs(speed) >= topSpeed * KART_SPEED_LINE_RATIO;
 }
 
 export function speedLineHold(heldSince, now, atFullSpeed) {
@@ -28,16 +30,28 @@ export function speedLineFrameIndex(elapsedMs, frameMs = SPEED_LINE_FRAME_MS) {
   return Math.floor(t / step) % SPEED_LINE_FRAME_COUNT;
 }
 
-// Each stroke runs from the rim of the view toward the centre and stops
-// short of it, so the kart stays readable. Frames shift the angles and
-// which strokes are long, which is the loop.
+// Distance from the centre to the frame edge along this angle. The outer
+// end is placed past that edge so no stroke stops inside the view.
+export function frameEdgeDistance(angle, width, height) {
+  const cx = width / 2;
+  const cy = height / 2;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  let dist = Infinity;
+  if (Math.abs(cos) > 1e-6) dist = Math.min(dist, ((cos > 0 ? width : 0) - cx) / cos);
+  if (Math.abs(sin) > 1e-6) dist = Math.min(dist, ((sin > 0 ? height : 0) - cy) / sin);
+  return dist;
+}
+
+// Each stroke runs from past the frame edge toward the centre and stops
+// short of it, so the kart stays readable. The empty centre is twice the
+// earlier hole. Frames shift the angles and which strokes are long.
 export function speedLineStrokes(frame, width, height) {
   const w = Math.max(1, width);
   const h = Math.max(1, height);
   const cx = w / 2;
   const cy = h / 2;
-  const reach = Math.hypot(w, h) * 0.58;
-  const hole = Math.min(w, h) * 0.17;
+  const hole = Math.min(w, h) * 0.34;
   const index = ((frame % SPEED_LINE_FRAME_COUNT) + SPEED_LINE_FRAME_COUNT) % SPEED_LINE_FRAME_COUNT;
   const count = 48;
   const strokes = [];
@@ -46,7 +60,8 @@ export function speedLineStrokes(frame, width, height) {
     const angle = (i / count) * Math.PI * 2 + index * 0.038 + wobble;
     const long = (i + index) % 3 !== 1;
     const inner = hole * (long ? 1 : 1.38);
-    const outer = reach * (0.7 + ((i * 3 + index) % 5) * 0.06);
+    const lineWidth = long ? 5.4 : 2.6;
+    const outer = frameEdgeDistance(angle, w, h) + Math.max(16, lineWidth * 3);
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     strokes.push({
@@ -54,7 +69,7 @@ export function speedLineStrokes(frame, width, height) {
       y1: cy + sin * outer,
       x2: cx + cos * inner,
       y2: cy + sin * inner,
-      width: long ? 5.4 : 2.6,
+      width: lineWidth,
     });
   }
   return strokes;
@@ -80,6 +95,14 @@ function fillTaper(ctx, stroke, grow) {
 export function drawSpeedLines(ctx, frame, width, height) {
   ctx.clearRect(0, 0, width, height);
   const strokes = speedLineStrokes(frame, width, height);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-  for (const stroke of strokes) fillTaper(ctx, stroke, 0);
+  for (const stroke of strokes) {
+    // Inner end is the second point. Fade that end out instead of stopping
+    // on a hard edge. The body of the stroke stays white at 50% opacity.
+    const gradient = ctx.createLinearGradient(stroke.x2, stroke.y2, stroke.x1, stroke.y1);
+    gradient.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    gradient.addColorStop(0.42, 'rgba(255, 255, 255, 0.5)');
+    gradient.addColorStop(1, 'rgba(255, 255, 255, 0.5)');
+    ctx.fillStyle = gradient;
+    fillTaper(ctx, stroke, 0);
+  }
 }
