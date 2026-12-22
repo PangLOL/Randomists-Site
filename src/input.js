@@ -147,7 +147,11 @@ export function createInput() {
 
   function setSlider(event) {
     const rect = slider.getBoundingClientRect();
-    const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    // A landscape hold can rotate the page, so the slider's long side may
+    // run vertically on the phone. Read the pointer along that long side.
+    const x = rect.width >= rect.height
+      ? ((event.clientX - rect.left) / rect.width) * 2 - 1
+      : ((event.clientY - rect.top) / rect.height) * 2 - 1;
     sliderX = Math.max(-1, Math.min(1, x));
     paintSlider();
   }
@@ -192,6 +196,10 @@ export function createInput() {
     element.addEventListener('pointerup', up);
     element.addEventListener('pointercancel', up);
     element.addEventListener('lostpointercapture', up);
+    // The landscape hold moves the button under the finger. A release that
+    // misses the button must still clear the throttle.
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   }
 
   bindHold(document.getElementById('btn-a'), 'a');
@@ -292,6 +300,12 @@ export function createInput() {
       return zoom;
     },
     setSuppressLook,
+    releaseButtons() {
+      held.a = false;
+      held.b = false;
+      document.getElementById('btn-a')?.classList.remove('is-down');
+      document.getElementById('btn-b')?.classList.remove('is-down');
+    },
     setDriveWheel(on) {
       sliderOn = Boolean(on);
       sliderId = null;
@@ -299,6 +313,11 @@ export function createInput() {
       paintSlider();
       if (slider) slider.hidden = !sliderOn;
       if (dpad) dpad.hidden = sliderOn;
+    },
+    manualSteer() {
+      return sliderId !== null
+        || keys.has('KeyA') || keys.has('ArrowLeft')
+        || keys.has('KeyD') || keys.has('ArrowRight');
     },
   };
 }

@@ -32,10 +32,112 @@ body,
   margin: 0;
   width: 100%;
   height: 100%;
+  height: -webkit-fill-available;
+  min-height: 100%;
+  min-height: -webkit-fill-available;
   overflow: hidden;
   background: var(--sky-top);
   font-family: var(--font-ui);
   color: var(--brand-wordmark-black);
+}
+
+#app {
+  position: fixed;
+  top: 0;
+  left: 0;
+}
+
+.loading-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  background: #8ed8ff;
+  color: #111111;
+}
+
+.loading-screen[hidden] {
+  display: none;
+}
+
+.loading-mark {
+  width: 72px;
+  height: 72px;
+  border-radius: 16px;
+}
+
+.loading-name {
+  margin: 4px 0 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.loading-label,
+.loading-percent {
+  margin: 0;
+  font-size: 15px;
+}
+
+.loading-bar {
+  width: min(280px, 72vw);
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(17, 17, 17, 0.16);
+}
+
+.gyro-prompt {
+  position: static;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: #111;
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  touch-action: manipulation;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.gyro-prompt[hidden] {
+  display: none;
+}
+
+.rotate-prompt {
+  position: fixed;
+  left: 50%;
+  top: max(116px, calc(env(safe-area-inset-top) + 108px));
+  z-index: 21;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(17, 17, 17, 0.78);
+  color: #fff;
+  font-size: 14px;
+  pointer-events: none;
+}
+
+.rotate-prompt[hidden] {
+  display: none;
+}
+
+.loading-bar span {
+  display: block;
+  width: 0%;
+  height: 100%;
+  border-radius: inherit;
+  background: #111111;
+  transition: width 160ms ease;
 }
 
 html,
@@ -53,6 +155,18 @@ body {
   width: 100%;
   height: 100%;
   touch-action: none;
+}
+
+/* Driving hold: keep a landscape stage when the phone viewport is portrait.
+   The gyro does not rotate this stage or the controls. The pixel size is
+   set from the visible viewport so the stage is not stuck at a short 100dvh. */
+body.drive-landscape #app {
+  /* The shared min-height fills the portrait page. On the rotated stage
+     that stretches the 390px side to 844px and slides the controls off screen. */
+  min-width: 0;
+  min-height: 0;
+  transform: rotate(90deg);
+  transform-origin: 0 0;
 }
 
 [hidden] {
@@ -80,18 +194,70 @@ button:focus-visible {
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: calc(100vw - 132px);
-  padding: 8px 16px 8px 8px;
+  width: 52px;
+  height: 52px;
+  padding: 0;
   background: rgba(255, 255, 255, 0.94);
-  border-radius: 16px;
+  border-radius: 12px;
   box-shadow: 0 8px 28px rgba(91, 77, 199, 0.2);
-  pointer-events: none;
+  border: 0;
+  pointer-events: auto;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+
+/* Page buttons stay behind the logo until the menu is opened. */
+body.logo-menu:not(.logo-menu-open) .map-toggle,
+body.logo-menu:not(.logo-menu-open) .look-toggle,
+body.logo-menu:not(.logo-menu-open) .room-toggle,
+body.logo-menu:not(.logo-menu-open) .hint-dock,
+body.logo-menu:not(.logo-menu-open) .zone-pill {
+  display: none;
+}
+
+body.logo-menu-open .map-toggle,
+body.logo-menu-open .look-toggle,
+body.logo-menu-open .room-toggle,
+body.logo-menu-open .hint-dock,
+body.logo-menu-open .zone-pill {
+  left: max(12px, env(safe-area-inset-left));
+  right: auto;
+}
+
+body.logo-menu-open .map-toggle {
+  top: calc(max(12px, env(safe-area-inset-top)) + 64px);
+}
+
+body.logo-menu-open .look-toggle {
+  top: calc(max(12px, env(safe-area-inset-top)) + 116px);
+}
+
+body.logo-menu-open .room-toggle {
+  top: calc(max(12px, env(safe-area-inset-top)) + 168px);
+}
+
+body.logo-menu-open .hint-dock {
+  top: calc(max(12px, env(safe-area-inset-top)) + 220px);
+}
+
+body.logo-menu-open .zone-pill {
+  top: calc(max(12px, env(safe-area-inset-top)) + 268px);
+  text-align: left;
+}
+
+/* The open menu uses the left column. Keep the speedometer above the
+   slider, but clear of those buttons. */
+body.logo-menu-open[data-mode="drive"] .speedo {
+  left: max(112px, calc(env(safe-area-inset-left) + 100px));
 }
 
 .hud-mark {
+  display: block;
   width: 52px;
   height: 52px;
-  border-radius: 10px;
+  border-radius: 12px;
   object-fit: cover;
   background: #000;
 }
@@ -289,26 +455,78 @@ button:focus-visible {
 
 #drive-hud {
   position: fixed;
-  left: 50%;
-  bottom: calc(176px + env(safe-area-inset-bottom));
+  left: auto;
+  right: max(16px, env(safe-area-inset-right));
+  top: auto;
+  bottom: calc(124px + env(safe-area-inset-bottom));
   z-index: 12;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
-  width: min(280px, calc(100vw - 24px));
-  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(240px, calc(100% - 24px));
+  transform: none;
   pointer-events: none;
 }
 
-.drive-readout {
+.speedo {
+  position: fixed;
+  left: max(16px, env(safe-area-inset-left));
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  z-index: 12;
+  width: 118px;
+  height: 90px;
+  pointer-events: none;
+}
+
+.speedo svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.speedo-track,
+.speedo-arc {
+  fill: none;
+  stroke-width: 8;
+  stroke-linecap: round;
+}
+
+.speedo-track {
+  stroke: rgba(255, 255, 255, 0.28);
+}
+
+.speedo-arc {
+  stroke: #f5c518;
+  stroke-dasharray: 188;
+  stroke-dashoffset: 188;
+}
+
+.speedo-readout {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 28px;
   margin: 0;
-  padding: 8px 14px;
-  border-radius: 999px;
-  background: rgba(17, 17, 17, 0.82);
   color: #fff;
-  font-size: 15px;
+  text-align: center;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  line-height: 1;
+}
+
+.speedo-readout span:first-child {
+  display: block;
+  font-size: 26px;
+  font-weight: 800;
+}
+
+.speedo-unit {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
   font-weight: 700;
+  letter-spacing: 0.04em;
 }
 
 #exit-car {
@@ -388,8 +606,8 @@ body[data-mode="place"] .hint-dock {
 
 .gb-slider {
   position: relative;
-  width: 132px;
-  height: 132px;
+  width: min(280px, calc(100vw - 196px));
+  height: 72px;
   pointer-events: auto;
   touch-action: none;
   filter: drop-shadow(0 6px 10px rgba(17, 17, 17, 0.25));
@@ -404,7 +622,7 @@ body[data-mode="place"] .hint-dock {
 .gb-slider-track {
   top: 50%;
   left: 8px;
-  width: 116px;
+  width: calc(100% - 16px);
   height: 28px;
   transform: translateY(-50%);
   border-radius: 999px;
@@ -840,9 +1058,10 @@ body[data-mode="drive"] .gb-slider {
     max-width: 140px;
   }
 
+  .hud,
   .hud-mark {
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
   }
 }
 
@@ -1078,15 +1297,19 @@ body[data-mode='inspect'] .presence-toggle {
 }
 
 @media (max-height: 700px) {
-  .gb-dpad,
-  .gb-slider {
+  .gb-dpad {
     width: 108px;
     height: 108px;
   }
 
+  .gb-slider {
+    width: min(240px, calc(100vw - 180px));
+    height: 64px;
+  }
+
   .gb-slider-track {
     left: 6px;
-    width: 96px;
+    width: calc(100% - 12px);
     height: 24px;
   }
 
@@ -1110,9 +1333,19 @@ body[data-mode='inspect'] .presence-toggle {
     height: 58px;
   }
 
-  .prompt,
-  #drive-hud {
+  .prompt {
     bottom: calc(140px + env(safe-area-inset-bottom));
+  }
+
+  #drive-hud {
+    right: max(16px, env(safe-area-inset-right));
+    bottom: calc(116px + env(safe-area-inset-bottom));
+  }
+
+  .speedo {
+    bottom: calc(84px + env(safe-area-inset-bottom));
+    width: 104px;
+    height: 80px;
   }
 
   .presence-card {

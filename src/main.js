@@ -31,6 +31,8 @@ import {
 import { updateDoors } from './home.js';
 import { hillHeight, placeName, surfaceY, zoneAt } from './layout.js';
 import { surfaceContactImpulse } from './surfaceDrag.js';
+import { createGyro } from './gyro.js';
+import { driveDisplayState, enterDriveDisplay, leaveDriveDisplay } from './driveDisplay.js';
 
 const rootStyle = document.documentElement.style;
 rootStyle.setProperty('--brand-hash-magenta', BRAND.hashMagenta);
@@ -45,6 +47,29 @@ const hudWordmark = document.querySelector('.hud-wordmark');
 if (hudMark) hudMark.src = BRAND.logos.markDark;
 if (hudWordmark) hudWordmark.src = BRAND.logos.wordmark;
 
+const gyroPrompt = document.getElementById('gyro-prompt');
+function syncGyroPrompt() {
+  if (!gyroPrompt) return;
+  const driving = document.body.dataset.mode === 'drive';
+  gyroPrompt.hidden = !driving || gyro.state.active;
+}
+const gyro = createGyro(syncGyroPrompt);
+syncGyroPrompt();
+// iPhone Safari grants motion permission only from a click, touchend, or
+// pointerup. A touch pointerdown is not a user activation, so the request
+// made there fails and tilt steering never starts.
+gyroPrompt?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  gyro.requestFromTap().finally(syncGyroPrompt);
+});
+window.addEventListener('keydown', (event) => {
+  if (event.repeat) return;
+  if (event.code === 'Space' || event.code === 'KeyE') beginDriveDisplayFromGesture();
+});
+document.getElementById('btn-a')?.addEventListener('pointerdown', () => {
+  beginDriveDisplayFromGesture();
+});
+
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 if (!renderer.getContext()) {
@@ -54,7 +79,7 @@ if (!renderer.getContext()) {
 
 const smallScreen = window.innerWidth < 700;
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, smallScreen ? 1.5 : 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -130,8 +155,39 @@ for (const build of BUILDS) {
 }
 carRig.add(carBody);
 carRig.userData.activeMesh = carBody;
-loadStreetPrelude();
-loadGoKart();
+const streetReady = loadStreetPrelude();
+const kartReady = loadGoKart();
+const loadingScreen = document.getElementById('loading-screen');
+const loadingFill = document.getElementById('loading-fill');
+const loadingPercent = document.getElementById('loading-percent');
+const loadingLabel = document.getElementById('loading-label');
+let loadingDone = 0;
+const loadingTotal = 3;
+
+function setLoadingProgress(label) {
+  loadingDone += 1;
+  const pct = Math.min(100, Math.round((loadingDone / loadingTotal) * 100));
+  if (loadingFill) loadingFill.style.width = `${pct}%`;
+  if (loadingPercent) loadingPercent.textContent = `${pct}%`;
+  if (loadingLabel && label) loadingLabel.textContent = label;
+}
+
+function revealWorld() {
+  if (loadingFill) loadingFill.style.width = '100%';
+  if (loadingPercent) loadingPercent.textContent = '100%';
+  if (loadingLabel) loadingLabel.textContent = 'Ready';
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      if (loadingScreen) loadingScreen.hidden = true;
+    });
+  });
+}
+
+Promise.allSettled([
+  (world.whenReady || Promise.resolve()).then(() => setLoadingProgress('Track ready')),
+  kartReady.then(() => setLoadingProgress('Karts ready')),
+  streetReady.then(() => setLoadingProgress('Cars ready')),
+]).then(revealWorld);
 
 const state = {
   mode: 'foot',
@@ -283,6 +339,10 @@ const roomPanel = mountRoom({
   onLeave: () => room.leave(),
   onToast: (text) => ui.toast(text),
 });
+// Keep Look and Room inside the stage so the landscape hold rotates them
+// with the rest of the page buttons.
+const appRoot = document.getElementById('app');
+for (const button of document.querySelectorAll('.look-toggle, .room-toggle')) appRoot.append(button);
 
 applyLinkedServer();
 const linkedRoom = normalizeRoomCode(new URLSearchParams(location.search).get('room') || '');
@@ -318,9 +378,26 @@ const _lookTarget = new THREE.Vector3();
 let currentItem = null;
 const clock = new THREE.Clock();
 
+function willEnterVehicle(item) {
+  if (!item) return false;
+  if (item.kind === 'kart') return true;
+  if (item.kind !== 'car') return false;
+  const parkedAway = state.vehicle !== 'car';
+  return Boolean(state.equippedId || parkedAway);
+}
+
+function beginDriveDisplayFromGesture() {
+  if (state.mode === 'foot' && willEnterVehicle(currentItem)) {
+    enterDriveDisplay();
+  }
+}
+
 ui.onPrompt = () => {
   if (state.mode === 'rest') standUp();
-  else if (state.mode === 'foot' && currentItem) useItem(currentItem);
+  else if (state.mode === 'foot' && currentItem) {
+    beginDriveDisplayFromGesture();
+    useItem(currentItem);
+  }
 };
 ui.onSelect = (id) => {
   state.selectedId = id;
@@ -333,6 +410,19 @@ ui.onExitCar = () => {
   if (state.mode === 'drive') exitCar();
 };
 ui.onSheetClose = () => closeSheet();
+
+const logoMenu = document.getElementById('logo-menu');
+function setLogoMenu(open) {
+  document.body.classList.toggle('logo-menu-open', open);
+  logoMenu?.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+logoMenu?.addEventListener('click', () => {
+  setLogoMenu(!document.body.classList.contains('logo-menu-open'));
+});
+document.addEventListener('click', (event) => {
+  if (!document.body.classList.contains('logo-menu-open')) return;
+  if (event.target.closest?.('#map-toggle, #hint-help, .look-toggle, .room-toggle')) setLogoMenu(false);
+});
 
 const mapPanel = document.getElementById('map-panel');
 const mapToggle = document.getElementById('map-toggle');
@@ -596,6 +686,7 @@ function placeFirstPersonCamera() {
     _look.set(_eye.x + ahead.x * 10, _eye.y - 0.05 + cam.lookPitch * -2, _eye.z + ahead.z * 10);
     camera.lookAt(_look);
     _lookTarget.copy(_look);
+    if (gyro.state.active) camera.rotateZ(gyro.state.roll);
   } else {
     const spec = cars[state.visualId].userData.spec;
     const ahead = forwardFromYaw(state.driveYaw + cam.lookYaw);
@@ -612,6 +703,7 @@ function placeFirstPersonCamera() {
     );
     camera.lookAt(_look);
     _lookTarget.copy(_look);
+    if (gyro.state.active) camera.rotateZ(gyro.state.roll);
   }
   const targetFov = driving ? DRIVE_FOV : FOOT_FOV;
   if (Math.abs(camera.fov - targetFov) > 0.02) {
@@ -637,8 +729,12 @@ function driveVehicle(mesh, kind) {
     restoreAvatarScale();
   }
   cam.firstPerson = false;
+  // The press that entered the vehicle is also the throttle button. Clear it
+  // so the kart or car stays still until the player presses A again.
+  input.releaseButtons();
   input.setDriveWheel(true);
   ui.setMode('drive');
+  syncGyroPrompt();
   ui.setPrompt(null);
   ui.hideHint();
   ui.toast(kind === 'kart' ? 'Go-kart' : 'Coupe');
@@ -660,6 +756,7 @@ function exitCar() {
   setDriverHeadVisible(true);
   cam.firstPerson = false;
   input.setDriveWheel(false);
+  leaveDriveDisplay();
   state.kartSteer = 0;
   clearKartDriverPose(avatar);
   restoreAvatarScale();
@@ -675,6 +772,7 @@ function exitCar() {
   state.yawRate = 0;
   state.mode = 'foot';
   ui.setMode('foot');
+  syncGyroPrompt();
 }
 
 function sampleSurfaceContacts(x, z, y, patches, vx, vz, yawRate) {
@@ -783,20 +881,50 @@ function makeSkyTexture() {
   return texture;
 }
 
+function visibleViewport() {
+  const vv = window.visualViewport;
+  // iPhone Safari often reports innerHeight shorter than the layout box the
+  // page and the fixed controls actually use. The canvas was pinned to that
+  // short height, so the sky background showed underneath. Take the largest
+  // of the measurements the browser exposes.
+  const width = Math.max(window.innerWidth || 0, vv?.width || 0);
+  const height = Math.max(
+    window.innerHeight || 0,
+    vv?.height || 0,
+    document.documentElement?.clientHeight || 0,
+  );
+  return {
+    width: Math.round(width),
+    height: Math.round(height),
+    top: Math.round(vv?.offsetTop || 0),
+    left: Math.round(vv?.offsetLeft || 0),
+  };
+}
+
 function onResize() {
-  const width = window.innerWidth;
-  const height = window.innerHeight;
+  const vp = visibleViewport();
+  const held = document.body.classList.contains('drive-landscape');
+  const app = document.getElementById('app');
+  if (app) {
+    app.style.top = `${vp.top}px`;
+    app.style.left = held ? `${vp.left + vp.width}px` : `${vp.left}px`;
+    app.style.width = `${held ? vp.height : vp.width}px`;
+    app.style.height = `${held ? vp.width : vp.height}px`;
+  }
+  const width = held ? vp.height : vp.width;
+  const height = held ? vp.width : vp.height;
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
   const ratio = Math.min(window.devicePixelRatio || 1, width < 700 ? 1.5 : 2);
   renderer.setPixelRatio(ratio);
-  renderer.setSize(width, height);
+  renderer.setSize(width, height, true);
   composer.setPixelRatio(ratio);
   composer.setSize(width, height);
 }
 
 window.addEventListener('resize', onResize);
 window.visualViewport?.addEventListener('resize', onResize);
+window.visualViewport?.addEventListener('scroll', onResize);
 
 function frame() {
   requestAnimationFrame(frame);
@@ -806,14 +934,22 @@ function frame() {
   }
   const dt = Math.min(clock.getDelta(), 0.05);
   const axis = input.axes();
+  if (state.mode === 'drive' && gyro.state.active && !input.manualSteer()) {
+    axis.x = gyro.state.steer;
+  }
   const press = input.consumePress();
   const look = input.consumeLook();
   const uiLocked = state.mode === 'menu' || state.mode === 'inspect' || state.mode === 'place';
 
   if (!uiLocked && (look.dx || look.dy)) {
+    // The landscape hold turns the stage clockwise. A finger moving down
+    // the portrait screen is moving right in that landscape view.
+    const held = document.body.classList.contains('drive-landscape');
+    const dx = held ? look.dy : look.dx;
+    const dy = held ? -look.dx : look.dy;
     if (state.mode === 'drive') {
-      cam.lookYaw -= look.dx * 0.0052;
-      cam.lookPitch = Math.max(-0.4, Math.min(0.85, cam.lookPitch + look.dy * 0.0034));
+      cam.lookYaw -= dx * 0.0052;
+      cam.lookPitch = Math.max(-0.4, Math.min(0.85, cam.lookPitch + dy * 0.0034));
     } else {
       cam.yaw -= look.dx * 0.0052;
       cam.pitch = Math.max(0.16, Math.min(1.2, cam.pitch + look.dy * 0.0034));
@@ -1063,6 +1199,9 @@ function frame() {
   }
   camera.position.set(actor.x + ox * dist, focusY + oy * dist, actor.z + oz * dist);
   camera.lookAt(actor.x, focusY, actor.z);
+  // Walking ignores the gyro. While driving, roll is the only camera
+  // compensation, so the horizon stays level and the view stays behind the kart.
+  if (driving && gyro.state.active) camera.rotateZ(gyro.state.roll);
   _lookTarget.set(actor.x, focusY, actor.z);
   }
   // The lounge fades structure between the lens and the figure, same as
@@ -1109,6 +1248,8 @@ if (import.meta.env.DEV) {
     avatar,
     camera,
     scene,
+    gyro: gyro.state,
+    driveDisplay: driveDisplayState,
     carRig,
     world,
     placement,

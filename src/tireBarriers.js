@@ -233,7 +233,7 @@ function runTangent(centers, run, index) {
   return { x: dx / len, z: dz / len, y: here.y };
 }
 
-export function replaceTireBarriers(root, scene) {
+export function replaceTireBarriers(root, scene, solids) {
   const raw = [];
   for (const name of TIRE_NAMES) {
     const mesh = root.getObjectByName(name);
@@ -301,6 +301,19 @@ export function replaceTireBarriers(root, scene) {
   }
   source.dispose();
   scene.add(barriers);
+  // The replacement stacks are visual only unless each tire also blocks the
+  // kart and the cars. One box per ground tire covers the three-high stack.
+  if (solids) {
+    const radius = TIRE_DIAMETER / 2;
+    for (const tire of centers) {
+      solids.push({
+        minX: tire.x - radius,
+        maxX: tire.x + radius,
+        minZ: tire.z - radius,
+        maxZ: tire.z + radius,
+      });
+    }
+  }
   return { tires: centers.length, stacks: placements.length, runs: runs.length, groups: barriers.children.length };
 }
 

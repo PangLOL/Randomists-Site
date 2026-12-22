@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { landscapeHoldMotion, rollFromGravity, screenGravity, steerFromGravity } from '../src/gyro.js';
+
+test('a level phone does not steer, and a right tilt steers right', () => {
+  const level = screenGravity(60, 0, 0);
+  assert.equal(steerFromGravity(level), 0);
+  const right = screenGravity(0, 32, 0);
+  assert.ok(steerFromGravity(right) > 0.3, `steer ${steerFromGravity(right)}`);
+  const left = screenGravity(0, -32, 0);
+  assert.ok(steerFromGravity(left) < -0.3, `steer ${steerFromGravity(left)}`);
+});
+
+test('tilt steering reaches full lock only after a larger tilt', () => {
+  const modest = screenGravity(0, 28, 0);
+  assert.ok(Math.abs(steerFromGravity(modest)) < 1, `steer ${steerFromGravity(modest)}`);
+  const full = screenGravity(0, 48, 0);
+  assert.equal(steerFromGravity(full), 1);
+});
+
+test('a portrait-upright phone stays level in the landscape hold', () => {
+  const upright = landscapeHoldMotion(90, 0);
+  assert.equal(upright.steer, 0);
+  assert.equal(upright.roll, 0);
+  const tilted = landscapeHoldMotion(62, 28);
+  assert.ok(Math.abs(tilted.steer) > 0.15, `steer ${tilted.steer}`);
+  assert.ok(Math.abs(tilted.roll) > 0.1, `roll ${tilted.roll}`);
+});
+
+test('both landscape poses stay level and steer from a small tilt', () => {
+  const rightSideDown = landscapeHoldMotion(0, 90);
+  const leftSideDown = landscapeHoldMotion(0, -90);
+  assert.equal(rightSideDown.steer, 0);
+  assert.equal(leftSideDown.steer, 0);
+  assert.equal(rightSideDown.roll, 0);
+  assert.equal(leftSideDown.roll, 0);
+  const fromRight = landscapeHoldMotion(18, 90);
+  const fromLeft = landscapeHoldMotion(18, -90);
+  assert.ok(Math.abs(fromRight.steer) > 0.2, `right ${fromRight.steer}`);
+  assert.ok(Math.abs(fromLeft.steer) > 0.2, `left ${fromLeft.steer}`);
+  assert.ok(fromRight.steer * fromLeft.steer < 0);
+});
+
+test('turning the phone rolls the camera so the ground stays toward the bottom', () => {
+  const upright = screenGravity(70, 0, 0);
+  assert.ok(Math.abs(rollFromGravity(upright)) < 0.05, `roll ${rollFromGravity(upright)}`);
+  const turned = screenGravity(0, 70, 0);
+  assert.ok(Math.abs(rollFromGravity(turned)) > 1, `roll ${rollFromGravity(turned)}`);
+});
+
+function holdSweep(gamma, betas) {
+  let neutral = null;
+  return betas.map((beta) => {
+    const motion = landscapeHoldMotion(beta, gamma, neutral);
+    neutral = motion.neutral;
+    return motion;
+  });
+}
+
+test('over-tilting past full lock in the landscape hold stays on the same side', () => {
+  const right = holdSweep(90, [90, 70, 46, 44, 40, 70]);
+  assert.ok(right[1].steer > 0.3, `right ${right[1].steer}`);
+  assert.ok(right[2].steer > 0.85 && right[2].steer < 1, `before lock ${right[2].steer}`);
+  assert.ok(right[3].steer > right[2].steer, `past halfway ${right[3].steer}`);
+  assert.equal(right[4].steer, 1);
+  assert.ok(right[5].steer > 0.3 && right[5].steer < 1, `back ${right[5].steer}`);
+  assert.ok(right[3].roll * right[2].roll > 0, `roll ${right[2].roll} then ${right[3].roll}`);
+  assert.ok(Math.abs(right[4].roll) > Math.abs(right[3].roll), `roll ${right[4].roll}`);
+
+  const left = holdSweep(-90, [90, 70, 46, 44, 40, 70]);
+  assert.ok(left[1].steer < -0.3, `left ${left[1].steer}`);
+  assert.ok(left[3].steer < left[2].steer, `past halfway ${left[3].steer}`);
+  assert.equal(left[4].steer, -1);
+  assert.ok(left[5].steer < -0.3 && left[5].steer > -1, `back ${left[5].steer}`);
+  assert.ok(left[3].roll * left[2].roll > 0, `roll ${left[2].roll} then ${left[3].roll}`);
+});
+
+test('a held landscape pose stays level, and real landscape stays at full lock past 48 degrees', () => {
+  const arrived = holdSweep(90, [90, 46, 20, 0]);
+  assert.equal(arrived[3].steer, 0);
+  assert.equal(arrived[3].roll, 0);
+  const fromLandscape = landscapeHoldMotion(18, 90, arrived[3].neutral);
+  assert.ok(Math.abs(fromLandscape.steer) > 0.2, `steer ${fromLandscape.steer}`);
+
+  const landscapeFull = screenGravity(-60, 90, 90);
+  assert.equal(steerFromGravity(landscapeFull), 1);
+  const landscapeOther = screenGravity(60, -90, -90);
+  assert.equal(steerFromGravity(landscapeOther), 1);
+});
+
+test('a right-side-down tilt rolls the camera opposite the old horizon drop', () => {
+  const rightDown = screenGravity(-25, 90, 90);
+  assert.ok(rightDown.x > 0.2, `gx ${rightDown.x}`);
+  assert.ok(rollFromGravity(rightDown) < -0.2, `roll ${rollFromGravity(rightDown)}`);
+  const leftDown = screenGravity(25, 90, 90);
+  assert.ok(leftDown.x < -0.2, `gx ${leftDown.x}`);
+  assert.ok(rollFromGravity(leftDown) > 0.2, `roll ${rollFromGravity(leftDown)}`);
+  const otherRight = screenGravity(25, -90, -90);
+  const otherLeft = screenGravity(-25, -90, -90);
+  assert.ok(rollFromGravity(otherRight) < -0.2, `other roll ${rollFromGravity(otherRight)}`);
+  assert.ok(rollFromGravity(otherLeft) > 0.2, `other roll ${rollFromGravity(otherLeft)}`);
+  const holdRight = landscapeHoldMotion(65, 25);
+  const holdLeft = landscapeHoldMotion(65, -25);
+  assert.ok(holdRight.roll < -0.1, `hold roll ${holdRight.roll}`);
+  assert.ok(holdLeft.roll > 0.1, `hold roll ${holdLeft.roll}`);
+  assert.ok(holdRight.steer > 0.1, `hold steer ${holdRight.steer}`);
+  assert.ok(holdLeft.steer < -0.1, `hold steer ${holdLeft.steer}`);
+});

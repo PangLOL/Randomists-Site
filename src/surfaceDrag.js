@@ -12,8 +12,10 @@ export const SURFACE_DRAG = {
   curb: {
     speedStart: 5,
     speedFull: 26,
-    dragLow: 0.045,
-    dragHigh: 0.72,
+    // A curb still scrubs a little speed. Grass is the surface that
+    // actually slows the car, so these stay well below the grass drag.
+    dragLow: 0.012,
+    dragHigh: 0.09,
     lateralLow: 0.02,
     lateralHigh: 0.3,
     bumpLow: 0.16,
@@ -122,8 +124,11 @@ export function surfaceContactImpulse({
       if (hit.axle === 'front') {
         const rx = (hit.px ?? origin.x) - origin.x;
         const rz = (hit.pz ?? origin.z) - origin.z;
-        // τ = r × F, F = m a, a = -μ v. Only the front axle yaws.
-        dyaw += (rx * az - rz * ax) * SURFACE_DRAG.massOverInertia * dt * rates.yaw;
+        // Drive yaw increases for a left turn. A drag force on the right
+        // wheels has to decrease yaw, otherwise one-sided grass turns the
+        // kart back onto the track. The raw r × F sign is the opposite of
+        // that drive-yaw direction, so the yaw impulse is negated.
+        dyaw -= (rx * az - rz * ax) * SURFACE_DRAG.massOverInertia * dt * rates.yaw;
       }
     }
   }
