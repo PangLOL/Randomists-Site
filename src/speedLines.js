@@ -28,14 +28,14 @@ export function speedLineStrokes(frame, width, height) {
   const reach = Math.hypot(w, h) * 0.58;
   const hole = Math.min(w, h) * 0.17;
   const index = ((frame % SPEED_LINE_FRAME_COUNT) + SPEED_LINE_FRAME_COUNT) % SPEED_LINE_FRAME_COUNT;
-  const count = 36;
+  const count = 48;
   const strokes = [];
   for (let i = 0; i < count; i += 1) {
-    const wobble = (((i * 5 + index * 3) % 7) - 3) * 0.01;
-    const angle = (i / count) * Math.PI * 2 + index * 0.045 + wobble;
+    const wobble = (((i * 5 + index * 3) % 7) - 3) * 0.012;
+    const angle = (i / count) * Math.PI * 2 + index * 0.038 + wobble;
     const long = (i + index) % 3 !== 1;
-    const inner = hole * (long ? 1 : 1.42);
-    const outer = reach * (0.72 + ((i * 3 + index) % 5) * 0.055);
+    const inner = hole * (long ? 1 : 1.38);
+    const outer = reach * (0.7 + ((i * 3 + index) % 5) * 0.06);
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     strokes.push({
@@ -43,28 +43,36 @@ export function speedLineStrokes(frame, width, height) {
       y1: cy + sin * outer,
       x2: cx + cos * inner,
       y2: cy + sin * inner,
-      width: long ? 2.6 : 1.35,
+      width: long ? 5.4 : 2.6,
     });
   }
   return strokes;
 }
 
+function fillTaper(ctx, stroke, grow) {
+  const dx = stroke.x1 - stroke.x2;
+  const dy = stroke.y1 - stroke.y2;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+  const outer = stroke.width + grow;
+  const inner = Math.max(0.4, stroke.width * 0.18 + grow * 0.3);
+  ctx.beginPath();
+  ctx.moveTo(stroke.x1 + nx * outer, stroke.y1 + ny * outer);
+  ctx.lineTo(stroke.x1 - nx * outer, stroke.y1 - ny * outer);
+  ctx.lineTo(stroke.x2 - nx * inner, stroke.y2 - ny * inner);
+  ctx.lineTo(stroke.x2 + nx * inner, stroke.y2 + ny * inner);
+  ctx.closePath();
+  ctx.fill();
+}
+
 export function drawSpeedLines(ctx, frame, width, height) {
   ctx.clearRect(0, 0, width, height);
   const strokes = speedLineStrokes(frame, width, height);
-  ctx.lineCap = 'round';
   for (const stroke of strokes) {
-    ctx.beginPath();
-    ctx.moveTo(stroke.x1, stroke.y1);
-    ctx.lineTo(stroke.x2, stroke.y2);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
-    ctx.lineWidth = stroke.width + 2.2;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(stroke.x1, stroke.y1);
-    ctx.lineTo(stroke.x2, stroke.y2);
-    ctx.strokeStyle = 'rgba(17, 17, 17, 0.88)';
-    ctx.lineWidth = stroke.width;
-    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+    fillTaper(ctx, stroke, 1.6);
+    ctx.fillStyle = 'rgba(17, 17, 17, 0.9)';
+    fillTaper(ctx, stroke, 0);
   }
 }

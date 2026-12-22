@@ -42,7 +42,7 @@ test('every speed stroke converges toward the centre and stops short of it', () 
   const frames = [];
   for (let frame = 0; frame < SPEED_LINE_FRAME_COUNT; frame += 1) {
     const strokes = speedLineStrokes(frame, width, height);
-    assert.ok(strokes.length >= 24);
+    assert.ok(strokes.length >= 40);
     frames.push(strokes.map((stroke) => `${stroke.x1.toFixed(2)},${stroke.y1.toFixed(2)}`).join('|'));
     for (const stroke of strokes) {
       const outer = Math.hypot(stroke.x1 - cx, stroke.y1 - cy);
