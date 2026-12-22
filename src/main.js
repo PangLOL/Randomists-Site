@@ -50,7 +50,8 @@ if (hudWordmark) hudWordmark.src = BRAND.logos.wordmark;
 const gyroPrompt = document.getElementById('gyro-prompt');
 function syncGyroPrompt() {
   if (!gyroPrompt) return;
-  gyroPrompt.hidden = gyro.state.active || !gyro.state.needsTap;
+  const driving = document.body.dataset.mode === 'drive';
+  gyroPrompt.hidden = !driving || gyro.state.active;
 }
 const gyro = createGyro(syncGyroPrompt);
 syncGyroPrompt();
@@ -338,6 +339,10 @@ const roomPanel = mountRoom({
   onLeave: () => room.leave(),
   onToast: (text) => ui.toast(text),
 });
+// Keep Look and Room inside the stage so the landscape hold rotates them
+// with the rest of the page buttons.
+const appRoot = document.getElementById('app');
+for (const button of document.querySelectorAll('.look-toggle, .room-toggle')) appRoot.append(button);
 
 applyLinkedServer();
 const linkedRoom = normalizeRoomCode(new URLSearchParams(location.search).get('room') || '');
@@ -405,6 +410,19 @@ ui.onExitCar = () => {
   if (state.mode === 'drive') exitCar();
 };
 ui.onSheetClose = () => closeSheet();
+
+const logoMenu = document.getElementById('logo-menu');
+function setLogoMenu(open) {
+  document.body.classList.toggle('logo-menu-open', open);
+  logoMenu?.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+logoMenu?.addEventListener('click', () => {
+  setLogoMenu(!document.body.classList.contains('logo-menu-open'));
+});
+document.addEventListener('click', (event) => {
+  if (!document.body.classList.contains('logo-menu-open')) return;
+  if (event.target.closest?.('#map-toggle, #hint-help, .look-toggle, .room-toggle')) setLogoMenu(false);
+});
 
 const mapPanel = document.getElementById('map-panel');
 const mapToggle = document.getElementById('map-toggle');
@@ -716,6 +734,7 @@ function driveVehicle(mesh, kind) {
   input.releaseButtons();
   input.setDriveWheel(true);
   ui.setMode('drive');
+  syncGyroPrompt();
   ui.setPrompt(null);
   ui.hideHint();
   ui.toast(kind === 'kart' ? 'Go-kart' : 'Coupe');
@@ -753,6 +772,7 @@ function exitCar() {
   state.yawRate = 0;
   state.mode = 'foot';
   ui.setMode('foot');
+  syncGyroPrompt();
 }
 
 function sampleSurfaceContacts(x, z, y, patches, vx, vz, yawRate) {

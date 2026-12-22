@@ -26,7 +26,14 @@ export function createUI() {
   hintHelp.addEventListener('click', () => setHintCollapsed(!hintCollapsed));
   window.setTimeout(() => setHintCollapsed(true), HINT_COLLAPSE_MS);
   const driveHud = document.getElementById('drive-hud');
-  const driveReadout = document.getElementById('drive-readout');
+  const speedo = document.getElementById('speedo');
+  const speedoValue = document.getElementById('speedo-value');
+  const speedoArc = document.getElementById('speedo-arc');
+  const speedoLength = speedoArc?.getTotalLength?.() || 188;
+  if (speedoArc) {
+    speedoArc.style.strokeDasharray = String(speedoLength);
+    speedoArc.style.strokeDashoffset = String(speedoLength);
+  }
   const menu = document.getElementById('build-menu');
   const menuStatus = document.getElementById('menu-status');
   const partsList = document.getElementById('parts-list');
@@ -126,6 +133,7 @@ export function createUI() {
     setMode(mode) {
       document.body.dataset.mode = mode;
       driveHud.hidden = mode !== 'drive';
+      if (speedo) speedo.hidden = mode !== 'drive';
       if (mode === 'drive') {
         btnA.setAttribute('aria-label', 'Accelerate');
         btnB.setAttribute('aria-label', 'Brake');
@@ -140,7 +148,12 @@ export function createUI() {
     },
 
     setDrive(name, kmh) {
-      driveReadout.textContent = `${kmh} km/h · ${name}`;
+      if (speedoValue) speedoValue.textContent = String(kmh);
+      if (speedo) speedo.setAttribute('aria-label', `${kmh} km/h, ${name}`);
+      if (speedoArc) {
+        const portion = Math.max(0, Math.min(1, kmh / 120));
+        speedoArc.style.strokeDashoffset = String(speedoLength * (1 - portion));
+      }
     },
 
     hideHint() {

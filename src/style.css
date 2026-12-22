@@ -93,12 +93,7 @@ body,
 }
 
 .gyro-prompt {
-  position: fixed;
-  left: 50%;
-  top: max(72px, calc(env(safe-area-inset-top) + 64px));
-  bottom: auto;
-  z-index: 20;
-  transform: translateX(-50%);
+  position: static;
   min-height: 44px;
   padding: 10px 16px;
   border: 2px solid #fff;
@@ -110,17 +105,7 @@ body,
   font-weight: 700;
   touch-action: manipulation;
   cursor: pointer;
-}
-
-/* Landscape driving, including the rotated hold, is short. The top-center
-   prompt then lands on the speed readout and Exit. Park it on the left,
-   under Map, above the steering slider. */
-body[data-mode="drive"] .gyro-prompt {
-  left: max(64px, calc(env(safe-area-inset-left) + 52px));
-  right: auto;
-  top: max(148px, calc(env(safe-area-inset-top) + 140px));
-  transform: none;
-  max-width: min(220px, calc(100% - 80px));
+  pointer-events: auto;
 }
 
 .gyro-prompt[hidden] {
@@ -209,18 +194,70 @@ button:focus-visible {
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: calc(100vw - 132px);
-  padding: 8px 16px 8px 8px;
+  width: 52px;
+  height: 52px;
+  padding: 0;
   background: rgba(255, 255, 255, 0.94);
-  border-radius: 16px;
+  border-radius: 12px;
   box-shadow: 0 8px 28px rgba(91, 77, 199, 0.2);
-  pointer-events: none;
+  border: 0;
+  pointer-events: auto;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+
+/* Page buttons stay behind the logo until the menu is opened. */
+body.logo-menu:not(.logo-menu-open) .map-toggle,
+body.logo-menu:not(.logo-menu-open) .look-toggle,
+body.logo-menu:not(.logo-menu-open) .room-toggle,
+body.logo-menu:not(.logo-menu-open) .hint-dock,
+body.logo-menu:not(.logo-menu-open) .zone-pill {
+  display: none;
+}
+
+body.logo-menu-open .map-toggle,
+body.logo-menu-open .look-toggle,
+body.logo-menu-open .room-toggle,
+body.logo-menu-open .hint-dock,
+body.logo-menu-open .zone-pill {
+  left: max(12px, env(safe-area-inset-left));
+  right: auto;
+}
+
+body.logo-menu-open .map-toggle {
+  top: calc(max(12px, env(safe-area-inset-top)) + 64px);
+}
+
+body.logo-menu-open .look-toggle {
+  top: calc(max(12px, env(safe-area-inset-top)) + 116px);
+}
+
+body.logo-menu-open .room-toggle {
+  top: calc(max(12px, env(safe-area-inset-top)) + 168px);
+}
+
+body.logo-menu-open .hint-dock {
+  top: calc(max(12px, env(safe-area-inset-top)) + 220px);
+}
+
+body.logo-menu-open .zone-pill {
+  top: calc(max(12px, env(safe-area-inset-top)) + 268px);
+  text-align: left;
+}
+
+/* The open menu uses the left column. Keep the speedometer above the
+   slider, but clear of those buttons. */
+body.logo-menu-open[data-mode="drive"] .speedo {
+  left: max(112px, calc(env(safe-area-inset-left) + 100px));
 }
 
 .hud-mark {
+  display: block;
   width: 52px;
   height: 52px;
-  border-radius: 10px;
+  border-radius: 12px;
   object-fit: cover;
   background: #000;
 }
@@ -419,9 +456,9 @@ button:focus-visible {
 #drive-hud {
   position: fixed;
   left: auto;
-  right: max(12px, env(safe-area-inset-right));
-  top: max(58%, 210px);
-  bottom: auto;
+  right: max(16px, env(safe-area-inset-right));
+  top: auto;
+  bottom: calc(124px + env(safe-area-inset-bottom));
   z-index: 12;
   display: flex;
   flex-direction: column;
@@ -429,19 +466,67 @@ button:focus-visible {
   gap: 8px;
   width: max-content;
   max-width: min(240px, calc(100% - 24px));
-  transform: translateY(-50%);
+  transform: none;
   pointer-events: none;
 }
 
-.drive-readout {
+.speedo {
+  position: fixed;
+  left: max(16px, env(safe-area-inset-left));
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  z-index: 12;
+  width: 118px;
+  height: 90px;
+  pointer-events: none;
+}
+
+.speedo svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.speedo-track,
+.speedo-arc {
+  fill: none;
+  stroke-width: 8;
+  stroke-linecap: round;
+}
+
+.speedo-track {
+  stroke: rgba(255, 255, 255, 0.28);
+}
+
+.speedo-arc {
+  stroke: #f5c518;
+  stroke-dasharray: 188;
+  stroke-dashoffset: 188;
+}
+
+.speedo-readout {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 28px;
   margin: 0;
-  padding: 8px 14px;
-  border-radius: 999px;
-  background: rgba(17, 17, 17, 0.82);
   color: #fff;
-  font-size: 15px;
+  text-align: center;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  line-height: 1;
+}
+
+.speedo-readout span:first-child {
+  display: block;
+  font-size: 26px;
+  font-weight: 800;
+}
+
+.speedo-unit {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
   font-weight: 700;
-  white-space: nowrap;
+  letter-spacing: 0.04em;
 }
 
 #exit-car {
@@ -973,9 +1058,10 @@ body[data-mode="drive"] .gb-slider {
     max-width: 140px;
   }
 
+  .hud,
   .hud-mark {
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
   }
 }
 
@@ -1251,13 +1337,15 @@ body[data-mode='inspect'] .presence-toggle {
     bottom: calc(140px + env(safe-area-inset-bottom));
   }
 
-  /* Short landscape: Room sits in the right column and A/B sit under it.
-     Keep the drive notice above A/B and left of that column. */
   #drive-hud {
-    top: auto;
-    right: max(96px, calc(env(safe-area-inset-right) + 84px));
-    bottom: calc(92px + env(safe-area-inset-bottom));
-    transform: none;
+    right: max(16px, env(safe-area-inset-right));
+    bottom: calc(116px + env(safe-area-inset-bottom));
+  }
+
+  .speedo {
+    bottom: calc(84px + env(safe-area-inset-bottom));
+    width: 104px;
+    height: 80px;
   }
 
   .presence-card {
