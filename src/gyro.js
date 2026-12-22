@@ -5,8 +5,6 @@
 
 const STEER_RANGE = 48 * Math.PI / 180;
 const DEADZONE = 3 * Math.PI / 180;
-// The landscape hold rotates the stage 90 degrees clockwise.
-const HOLD_STAGE_ROLL = Math.PI / 2;
 
 let presentationAngle = null;
 
@@ -17,11 +15,27 @@ export function setGyroPresentationAngle(angle) {
   presentationAngle = Number.isFinite(angle) ? angle : null;
 }
 
-function screenAngle() {
-  if (presentationAngle != null) return presentationAngle;
+function reportedAngle() {
   const angle = window.screen?.orientation?.angle;
   if (Number.isFinite(angle)) return angle;
   return Number.isFinite(window.orientation) ? window.orientation : 0;
+}
+
+function screenAngle(gammaDeg = 0) {
+  if (presentationAngle != null) return presentationAngle;
+  const reported = reportedAngle();
+  const landscape = window.innerWidth > window.innerHeight;
+  const reportedLandscape = Math.abs(reported) === 90 || reported === 270 || reported === -90;
+  // iPhone can rotate the page before screen.orientation.angle catches up.
+  // A portrait angle on a landscape page reads a sideways hold as full steer
+  // and rolls the camera off the real ground.
+  if (landscape && !reportedLandscape) {
+    if (window.orientation === -90 || window.orientation === 270) return -90;
+    if (window.orientation === 90) return 90;
+    return gammaDeg < 0 ? -90 : 90;
+  }
+  if (!landscape && reportedLandscape) return 0;
+  return reported;
 }
 
 function wrapAngle(radians) {
@@ -58,11 +72,11 @@ export function steerFromGravity(gravity) {
 }
 
 // The CSS hold rotates the stage 90 degrees. Portrait-upright, and either
-// landscape the phone can be turned to, are level for steering. Tilt away
-// from the nearest of those poses is the steering angle. Camera roll is
-// separate: the page stays portrait, so roll follows the real ground and
-// then removes the stage rotation. Otherwise the horizon stays glued to
-// the rotated stage instead of the real ground.
+// landscape the phone can be turned to, are level: steer and roll stay near
+// zero so the landscape view stays with the stage. Tilt away from the
+// nearest of those poses steers and rolls the camera. Subtracting the stage
+// rotation here turns an upright phone into a portrait view and reads the
+// next sideways turn as a second correction.
 export function landscapeHoldMotion(betaDeg, gammaDeg) {
   const beta = betaDeg * Math.PI / 180;
   const gamma = gammaDeg * Math.PI / 180;
@@ -70,10 +84,10 @@ export function landscapeHoldMotion(betaDeg, gammaDeg) {
   const gy = -Math.sin(beta);
   const theta = Math.atan2(gx, -gy);
   const nearest = Math.round(theta / (Math.PI / 2)) * (Math.PI / 2);
-  const gravity = screenGravity(betaDeg, gammaDeg, 0);
+  const tilt = wrapAngle(theta - nearest);
   return {
-    steer: steerFromTilt(wrapAngle(theta - nearest)),
-    roll: wrapAngle(rollFromGravity(gravity) - HOLD_STAGE_ROLL),
+    steer: steerFromTilt(tilt),
+    roll: tilt,
   };
 }
 
@@ -107,7 +121,7 @@ export function createGyro(onChange) {
       state.steer = motion.steer;
       state.roll = motion.roll;
     } else {
-      const gravity = screenGravity(event.beta, event.gamma, screenAngle());
+      const gravity = screenGravity(event.beta, event.gamma, screenAngle(event.gamma));
       state.steer = steerFromGravity(gravity);
       state.roll = rollFromGravity(gravity);
     }

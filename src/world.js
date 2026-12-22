@@ -1151,7 +1151,7 @@ function addTrack(scene, solids) {
     seatWhenReady();
     const building = root.getObjectByName(CAD_BUILDING);
     if (building) addBuildingFootprints(building, solids);
-    replaceTireBarriers(root, scene);
+    replaceTireBarriers(root, scene, solids);
     root.traverse((node) => {
       if (node.isMesh && node.userData.driveSurface) surfaces.push(node);
     });

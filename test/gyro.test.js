@@ -18,13 +18,13 @@ test('tilt steering reaches full lock only after a larger tilt', () => {
   assert.equal(steerFromGravity(full), 1);
 });
 
-test('a portrait-upright phone steers level and rolls against the held stage', () => {
+test('a portrait-upright phone stays level in the landscape hold', () => {
   const upright = landscapeHoldMotion(90, 0);
   assert.equal(upright.steer, 0);
-  assert.ok(Math.abs(Math.abs(upright.roll) - Math.PI / 2) < 0.05, `roll ${upright.roll}`);
+  assert.equal(upright.roll, 0);
   const tilted = landscapeHoldMotion(62, 28);
   assert.ok(Math.abs(tilted.steer) > 0.15, `steer ${tilted.steer}`);
-  assert.ok(Math.abs(tilted.roll - upright.roll) > 0.1, `roll ${tilted.roll}`);
+  assert.ok(Math.abs(tilted.roll) > 0.1, `roll ${tilted.roll}`);
 });
 
 test('both landscape poses stay level and steer from a small tilt', () => {
@@ -32,8 +32,8 @@ test('both landscape poses stay level and steer from a small tilt', () => {
   const leftSideDown = landscapeHoldMotion(0, -90);
   assert.equal(rightSideDown.steer, 0);
   assert.equal(leftSideDown.steer, 0);
-  assert.ok(Math.abs(rightSideDown.roll) < 0.05, `roll ${rightSideDown.roll}`);
-  assert.ok(Math.abs(Math.abs(leftSideDown.roll) - Math.PI) < 0.05, `roll ${leftSideDown.roll}`);
+  assert.equal(rightSideDown.roll, 0);
+  assert.equal(leftSideDown.roll, 0);
   const fromRight = landscapeHoldMotion(18, 90);
   const fromLeft = landscapeHoldMotion(18, -90);
   assert.ok(Math.abs(fromRight.steer) > 0.2, `right ${fromRight.steer}`);
