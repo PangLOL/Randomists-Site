@@ -1,9 +1,12 @@
-// Phone tilt steers, and the phone's turn yaws and rolls only the 3D camera.
-// The page UI is never rotated. Desktop browsers and phones without a gyro
+// Phone tilt steers. While driving, the camera rolls so the ground stays
+// level with the real ground. The camera does not yaw with the phone, and
+// the page UI is never rotated. Desktop browsers and phones without a gyro
 // leave this inactive, so the steering slider stays in charge.
 
-const STEER_RANGE = 28 * Math.PI / 180;
+const STEER_RANGE = 48 * Math.PI / 180;
 const DEADZONE = 3 * Math.PI / 180;
+// The landscape hold rotates the stage 90 degrees clockwise.
+const HOLD_STAGE_ROLL = Math.PI / 2;
 
 let presentationAngle = null;
 
@@ -55,9 +58,11 @@ export function steerFromGravity(gravity) {
 }
 
 // The CSS hold rotates the stage 90 degrees. Portrait-upright, and either
-// landscape the phone can be turned to, are level: steer stays near zero
-// and the camera is not rolled against the stage. Tilt away from the
-// nearest of those poses is the steering angle.
+// landscape the phone can be turned to, are level for steering. Tilt away
+// from the nearest of those poses is the steering angle. Camera roll is
+// separate: the page stays portrait, so roll follows the real ground and
+// then removes the stage rotation. Otherwise the horizon stays glued to
+// the rotated stage instead of the real ground.
 export function landscapeHoldMotion(betaDeg, gammaDeg) {
   const beta = betaDeg * Math.PI / 180;
   const gamma = gammaDeg * Math.PI / 180;
@@ -65,9 +70,10 @@ export function landscapeHoldMotion(betaDeg, gammaDeg) {
   const gy = -Math.sin(beta);
   const theta = Math.atan2(gx, -gy);
   const nearest = Math.round(theta / (Math.PI / 2)) * (Math.PI / 2);
+  const gravity = screenGravity(betaDeg, gammaDeg, 0);
   return {
     steer: steerFromTilt(wrapAngle(theta - nearest)),
-    roll: 0,
+    roll: wrapAngle(rollFromGravity(gravity) - HOLD_STAGE_ROLL),
   };
 }
 
