@@ -71,26 +71,36 @@ export function steerFromGravity(gravity) {
   return steerFromTilt(Math.asin(Math.max(-1, Math.min(1, gravity.x))));
 }
 
+function nearestHoldNeutral(theta) {
+  return Math.round(theta / (Math.PI / 2)) * (Math.PI / 2);
+}
+
 // The CSS hold rotates the stage 90 degrees. Portrait-upright, and either
 // landscape the phone can be turned to, are level: steer and roll stay near
 // zero so the landscape view stays with the stage. Tilt away from the
-// nearest of those poses steers and rolls the camera. Subtracting the stage
-// rotation here turns an upright phone into a portrait view and reads the
-// next sideways turn as a second correction.
-export function landscapeHoldMotion(betaDeg, gammaDeg) {
+// current driving pose steers and rolls the camera. The nearest 90 degree
+// pose becomes that driving pose only once the phone is actually held there.
+// Switching at the halfway angle reversed steering as soon as an upright
+// player tilted past full lock. Subtracting the stage rotation here turns an
+// upright phone into a portrait view and reads the next sideways turn as a
+// second correction.
+export function landscapeHoldMotion(betaDeg, gammaDeg, previousNeutral = null) {
   const beta = betaDeg * Math.PI / 180;
   const gamma = gammaDeg * Math.PI / 180;
   const gx = Math.sin(gamma) * Math.cos(beta);
   const gy = -Math.sin(beta);
   const theta = Math.atan2(gx, -gy);
-  const nearest = Math.round(theta / (Math.PI / 2)) * (Math.PI / 2);
-  const tilt = wrapAngle(theta - nearest);
+  const nearest = nearestHoldNeutral(theta);
+  const nearNeutral = Math.abs(wrapAngle(theta - nearest)) <= DEADZONE;
+  const neutral = previousNeutral == null || nearNeutral ? nearest : previousNeutral;
+  const tilt = wrapAngle(theta - neutral);
   return {
     steer: steerFromTilt(tilt),
     // camera.rotateZ turns the view opposite the phone roll only when this
     // sign is flipped. The unflipped tilt rolled the horizon away from the
     // real ground.
     roll: -tilt || 0,
+    neutral,
   };
 }
 
@@ -110,6 +120,7 @@ export function createGyro(onChange) {
     needsTap: false,
   };
   let baselineAlpha = null;
+  let holdNeutral = null;
   let listening = false;
 
   const permissionApi = window.DeviceOrientationEvent;
@@ -121,10 +132,12 @@ export function createGyro(onChange) {
   function onOrientation(event) {
     if (!Number.isFinite(event.beta) || !Number.isFinite(event.gamma)) return;
     if (presentationAngle != null) {
-      const motion = landscapeHoldMotion(event.beta, event.gamma);
+      const motion = landscapeHoldMotion(event.beta, event.gamma, holdNeutral);
+      holdNeutral = motion.neutral;
       state.steer = motion.steer;
       state.roll = motion.roll;
     } else {
+      holdNeutral = null;
       const gravity = screenGravity(event.beta, event.gamma, screenAngle(event.gamma));
       state.steer = steerFromGravity(gravity);
       state.roll = rollFromGravity(gravity);
