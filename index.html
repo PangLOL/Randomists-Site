@@ -10,7 +10,7 @@
     <link rel="icon" href="/assets/logo-mark-dark.jpg" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
-  <body>
+  <body class="logo-menu">
     <div id="loading-screen" class="loading-screen" role="status" aria-live="polite">
       <img class="loading-mark" src="/assets/logo-mark-dark.jpg" alt="" width="72" height="72" />
       <p class="loading-name">Randomists</p>
@@ -21,16 +21,15 @@
     <div id="app">
       <canvas id="scene"></canvas>
 
-      <header class="hud" aria-label="Randomists">
+      <button id="logo-menu" class="hud" type="button" aria-expanded="false" aria-label="Menu">
         <img
           class="hud-mark"
           src="/assets/logo-mark-dark.jpg"
-          alt=""
+          alt="Randomists"
           width="52"
           height="52"
         />
-        <img class="hud-wordmark" src="/assets/wordmark.jpg" alt="Randomists" />
-      </header>
+      </button>
 
       <p id="zone-pill" class="zone-pill">Garage</p>
       <button id="map-toggle" class="map-toggle" type="button" aria-expanded="false" aria-controls="map-panel">Map</button>
@@ -57,8 +56,16 @@
       <button id="prompt" class="prompt" type="button" hidden>Use</button>
 
       <div id="drive-hud" hidden>
-        <p id="drive-readout" class="drive-readout">0 km/h</p>
+        <button id="gyro-prompt" class="gyro-prompt" type="button" hidden>Motion control</button>
         <button id="exit-car" type="button">Exit</button>
+      </div>
+
+      <div id="speedo" class="speedo" hidden>
+        <svg viewBox="0 0 120 92" aria-hidden="true">
+          <path class="speedo-track" d="M22 74 A40 40 0 1 1 98 74"></path>
+          <path id="speedo-arc" class="speedo-arc" d="M22 74 A40 40 0 1 1 98 74"></path>
+        </svg>
+        <p class="speedo-readout"><span id="speedo-value">0</span><span class="speedo-unit">km/h</span></p>
       </div>
 
       <!--
@@ -112,7 +119,6 @@
 
       <p id="toast" class="toast" role="status" hidden></p>
       <p id="webgl-error" class="webgl-error" hidden>This browser needs WebGL to walk the portfolio.</p>
-      <button id="gyro-prompt" class="gyro-prompt" type="button" hidden>Tap to enable tilt steering</button>
       <p id="rotate-prompt" class="rotate-prompt" hidden>Rotate your phone to landscape</p>
     </div>
     <script type="module" src="/src/main.js"></script>
