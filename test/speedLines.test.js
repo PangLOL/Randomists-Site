@@ -2,27 +2,47 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { KART_HANDLING } from '../src/kart.js';
 import {
-  KART_SPEED_LINE_RATIO,
+  KART_SPEED_LINE_HOLD_MS,
   SPEED_LINE_FRAME_COUNT,
   SPEED_LINE_FRAME_MS,
-  kartSpeedLinesActive,
+  kartAtFullSpeed,
   speedLineFrameIndex,
+  speedLineHold,
   speedLineStrokes,
 } from '../src/speedLines.js';
 
 const top = KART_HANDLING.topSpeed;
+const kart = { mode: 'drive', vehicle: 'kart', topSpeed: top };
 
-test('kart speed strokes turn on at 90 percent of the kart top speed', () => {
-  assert.equal(KART_SPEED_LINE_RATIO, 0.9);
-  assert.equal(kartSpeedLinesActive({ mode: 'drive', vehicle: 'kart', speed: top * 0.9, topSpeed: top }), true);
-  assert.equal(kartSpeedLinesActive({ mode: 'drive', vehicle: 'kart', speed: top * 0.899, topSpeed: top }), false);
-  assert.equal(kartSpeedLinesActive({ mode: 'drive', vehicle: 'kart', speed: -top, topSpeed: top }), true);
+test('kart speed strokes wait for full speed, not 90 percent', () => {
+  assert.equal(kartAtFullSpeed({ ...kart, speed: top }), true);
+  assert.equal(kartAtFullSpeed({ ...kart, speed: top * 0.99 }), false);
+  assert.equal(kartAtFullSpeed({ ...kart, speed: top * 0.9 }), false);
+  assert.equal(kartAtFullSpeed({ ...kart, speed: -top }), true);
 });
 
-test('walking and the garage car do not show the kart speed strokes', () => {
-  assert.equal(kartSpeedLinesActive({ mode: 'foot', vehicle: 'kart', speed: top, topSpeed: top }), false);
-  assert.equal(kartSpeedLinesActive({ mode: 'drive', vehicle: 'car', speed: top, topSpeed: top }), false);
-  assert.equal(kartSpeedLinesActive({ mode: 'drive', vehicle: 'kart', speed: 0, topSpeed: top }), false);
+test('walking and the garage car do not count as kart full speed', () => {
+  assert.equal(kartAtFullSpeed({ mode: 'foot', vehicle: 'kart', speed: top, topSpeed: top }), false);
+  assert.equal(kartAtFullSpeed({ mode: 'drive', vehicle: 'car', speed: top, topSpeed: top }), false);
+  assert.equal(kartAtFullSpeed({ ...kart, speed: 0 }), false);
+});
+
+test('strokes stay off until full speed has lasted more than 3 seconds', () => {
+  assert.equal(KART_SPEED_LINE_HOLD_MS, 3000);
+  const started = speedLineHold(0, 1000, true);
+  assert.equal(started.heldSince, 1000);
+  assert.equal(started.active, false);
+  assert.equal(speedLineHold(1000, 4000, true).active, false);
+  assert.equal(speedLineHold(1000, 4001, true).active, true);
+});
+
+test('dropping below full speed hides the strokes and starts the hold over', () => {
+  const dropped = speedLineHold(1000, 5000, false);
+  assert.deepEqual(dropped, { heldSince: 0, active: false });
+  const restarted = speedLineHold(0, 5000, true);
+  assert.equal(restarted.heldSince, 5000);
+  assert.equal(restarted.active, false);
+  assert.equal(speedLineHold(5000, 8001, true).active, true);
 });
 
 test('the speed stroke loop is five frames', () => {

@@ -35,8 +35,9 @@ import { createGyro } from './gyro.js';
 import { driveDisplayState, enterDriveDisplay, leaveDriveDisplay } from './driveDisplay.js';
 import {
   drawSpeedLines,
-  kartSpeedLinesActive,
+  kartAtFullSpeed,
   speedLineFrameIndex,
+  speedLineHold,
 } from './speedLines.js';
 
 const rootStyle = document.documentElement.style;
@@ -79,6 +80,7 @@ const canvas = document.getElementById('scene');
 const speedLines = document.getElementById('speed-lines');
 const speedLineCtx = speedLines?.getContext('2d') || null;
 let speedLineStartedAt = 0;
+let speedLineFullSince = 0;
 let speedLineDrawnFrame = -1;
 let speedLineDrawnSize = '';
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -941,12 +943,18 @@ function onResize() {
 
 function syncSpeedLines() {
   if (!speedLines || !speedLineCtx) return;
-  const on = kartSpeedLinesActive({
-    mode: state.mode,
-    vehicle: state.vehicle,
-    speed: state.speed,
-    topSpeed: KART_HANDLING.topSpeed,
-  });
+  const hold = speedLineHold(
+    speedLineFullSince,
+    performance.now(),
+    kartAtFullSpeed({
+      mode: state.mode,
+      vehicle: state.vehicle,
+      speed: state.speed,
+      topSpeed: KART_HANDLING.topSpeed,
+    }),
+  );
+  speedLineFullSince = hold.heldSince;
+  const on = hold.active;
   if (!on) {
     if (!speedLines.hidden) {
       speedLines.hidden = true;

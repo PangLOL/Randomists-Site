@@ -1,14 +1,25 @@
-// Manga speed strokes for the kart. Five drawings loop while the kart is
-// at 90% or more of its top speed. Walking and the garage cars stay clear.
+// Manga speed strokes for the kart. Five drawings loop only after the kart
+// has stayed at its top speed for more than 3 seconds. Walking and the
+// garage cars stay clear. Dropping below top speed hides the strokes and
+// starts the hold over.
 
 export const SPEED_LINE_FRAME_COUNT = 5;
 export const SPEED_LINE_FRAME_MS = 90;
-export const KART_SPEED_LINE_RATIO = 0.9;
+export const KART_SPEED_LINE_HOLD_MS = 3000;
 
-export function kartSpeedLinesActive({ mode, vehicle, speed, topSpeed }) {
+export function kartAtFullSpeed({ mode, vehicle, speed, topSpeed }) {
   if (mode !== 'drive' || vehicle !== 'kart') return false;
   if (!(topSpeed > 0) || !Number.isFinite(speed)) return false;
-  return Math.abs(speed) >= topSpeed * KART_SPEED_LINE_RATIO;
+  return Math.abs(speed) >= topSpeed;
+}
+
+export function speedLineHold(heldSince, now, atFullSpeed) {
+  if (!atFullSpeed || !Number.isFinite(now)) return { heldSince: 0, active: false };
+  const since = heldSince > 0 ? heldSince : now;
+  return {
+    heldSince: since,
+    active: now - since > KART_SPEED_LINE_HOLD_MS,
+  };
 }
 
 export function speedLineFrameIndex(elapsedMs, frameMs = SPEED_LINE_FRAME_MS) {
@@ -69,10 +80,6 @@ function fillTaper(ctx, stroke, grow) {
 export function drawSpeedLines(ctx, frame, width, height) {
   ctx.clearRect(0, 0, width, height);
   const strokes = speedLineStrokes(frame, width, height);
-  for (const stroke of strokes) {
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
-    fillTaper(ctx, stroke, 1.6);
-    ctx.fillStyle = 'rgba(17, 17, 17, 0.9)';
-    fillTaper(ctx, stroke, 0);
-  }
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+  for (const stroke of strokes) fillTaper(ctx, stroke, 0);
 }
