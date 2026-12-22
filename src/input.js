@@ -180,15 +180,24 @@ export function createInput() {
     slider.addEventListener('pointercancel', endSlider);
   }
 
+  // Each button remembers the finger that pressed it. A window release is
+  // only that button's release when it is the same finger. Otherwise lifting
+  // the steering slider would also clear a held A or B.
+  const holdIds = { a: null, b: null };
+
   function bindHold(element, key) {
     const down = (event) => {
       event.preventDefault();
+      if (holdIds[key] != null && event.pointerId !== holdIds[key]) return;
+      holdIds[key] = event.pointerId;
       if (event.pointerId != null) element.setPointerCapture(event.pointerId);
       if (!held[key]) pressed[key] = true;
       held[key] = true;
       element.classList.add('is-down');
     };
-    const up = () => {
+    const up = (event) => {
+      if (holdIds[key] == null || event.pointerId !== holdIds[key]) return;
+      holdIds[key] = null;
       held[key] = false;
       element.classList.remove('is-down');
     };
@@ -303,6 +312,8 @@ export function createInput() {
     releaseButtons() {
       held.a = false;
       held.b = false;
+      holdIds.a = null;
+      holdIds.b = null;
       document.getElementById('btn-a')?.classList.remove('is-down');
       document.getElementById('btn-b')?.classList.remove('is-down');
     },
