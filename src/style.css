@@ -157,6 +157,16 @@ body {
   touch-action: none;
 }
 
+/* Speed strokes sit over the scene and under the driving controls. */
+.speed-lines {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 /* Driving hold: keep a landscape stage when the phone viewport is portrait.
    The gyro does not rotate this stage or the controls. The pixel size is
    set from the visible viewport so the stage is not stuck at a short 100dvh. */

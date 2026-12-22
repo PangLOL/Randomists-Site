@@ -33,6 +33,11 @@ import { hillHeight, placeName, surfaceY, zoneAt } from './layout.js';
 import { surfaceContactImpulse } from './surfaceDrag.js';
 import { createGyro } from './gyro.js';
 import { driveDisplayState, enterDriveDisplay, leaveDriveDisplay } from './driveDisplay.js';
+import {
+  drawSpeedLines,
+  kartSpeedLinesActive,
+  speedLineFrameIndex,
+} from './speedLines.js';
 
 const rootStyle = document.documentElement.style;
 rootStyle.setProperty('--brand-hash-magenta', BRAND.hashMagenta);
@@ -71,6 +76,11 @@ document.getElementById('btn-a')?.addEventListener('pointerdown', () => {
 });
 
 const canvas = document.getElementById('scene');
+const speedLines = document.getElementById('speed-lines');
+const speedLineCtx = speedLines?.getContext('2d') || null;
+let speedLineStartedAt = 0;
+let speedLineDrawnFrame = -1;
+let speedLineDrawnSize = '';
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 if (!renderer.getContext()) {
   document.getElementById('webgl-error').hidden = false;
@@ -920,6 +930,45 @@ function onResize() {
   renderer.setSize(width, height, true);
   composer.setPixelRatio(ratio);
   composer.setSize(width, height);
+  if (speedLines) {
+    const lineRatio = Math.min(window.devicePixelRatio || 1, 2);
+    speedLines.width = Math.max(1, Math.round(width * lineRatio));
+    speedLines.height = Math.max(1, Math.round(height * lineRatio));
+    speedLineDrawnFrame = -1;
+    speedLineDrawnSize = '';
+  }
+}
+
+function syncSpeedLines() {
+  if (!speedLines || !speedLineCtx) return;
+  const on = kartSpeedLinesActive({
+    mode: state.mode,
+    vehicle: state.vehicle,
+    speed: state.speed,
+    topSpeed: KART_HANDLING.topSpeed,
+  });
+  if (!on) {
+    if (!speedLines.hidden) {
+      speedLines.hidden = true;
+      speedLineCtx.clearRect(0, 0, speedLines.width, speedLines.height);
+    }
+    speedLineStartedAt = 0;
+    speedLineDrawnFrame = -1;
+    speedLines.dataset.active = '0';
+    return;
+  }
+  if (speedLines.hidden) {
+    speedLines.hidden = false;
+    speedLineStartedAt = performance.now();
+  }
+  const frame = speedLineFrameIndex(performance.now() - speedLineStartedAt);
+  const size = `${speedLines.width}x${speedLines.height}`;
+  speedLines.dataset.active = '1';
+  speedLines.dataset.frame = String(frame);
+  if (frame === speedLineDrawnFrame && size === speedLineDrawnSize) return;
+  speedLineDrawnFrame = frame;
+  speedLineDrawnSize = size;
+  drawSpeedLines(speedLineCtx, frame, speedLines.width, speedLines.height);
 }
 
 window.addEventListener('resize', onResize);
@@ -1239,6 +1288,7 @@ function frame() {
   }
 
   remotes.update(dt);
+  syncSpeedLines();
   composer.render();
 }
 
