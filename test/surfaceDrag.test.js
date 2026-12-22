@@ -110,6 +110,16 @@ test('grass on the front axle yaws, the rear axle and a matched pair do not', ()
     dt: 0.05,
   });
   assert.ok(Math.abs(one.dyaw) > 0.02, `front yaw ${one.dyaw}`);
+  // Right-side grass must yaw right, which is negative drive yaw.
+  assert.ok(one.dyaw < 0, `right grass yaw ${one.dyaw}`);
+  const left = surfaceContactImpulse({
+    contacts: [hit({ surface: 'grass', vx: 22, vz: 0, axle: 'front', side: -1, px: 1.25, pz: -0.76 })],
+    forward,
+    right,
+    origin,
+    dt: 0.05,
+  });
+  assert.ok(left.dyaw > 0, `left grass yaw ${left.dyaw}`);
   assert.equal(rear.dyaw, 0);
   assert.ok(Math.abs(pair.dyaw) < Math.abs(one.dyaw) * 0.05);
   assert.ok(one.dvx < -0.05 && rear.dvx < -0.05);
