@@ -47,3 +47,22 @@ test('turning the phone rolls the camera so the ground stays toward the bottom',
   const turned = screenGravity(0, 70, 0);
   assert.ok(Math.abs(rollFromGravity(turned)) > 1, `roll ${rollFromGravity(turned)}`);
 });
+
+test('a right-side-down tilt rolls the camera opposite the old horizon drop', () => {
+  const rightDown = screenGravity(-25, 90, 90);
+  assert.ok(rightDown.x > 0.2, `gx ${rightDown.x}`);
+  assert.ok(rollFromGravity(rightDown) < -0.2, `roll ${rollFromGravity(rightDown)}`);
+  const leftDown = screenGravity(25, 90, 90);
+  assert.ok(leftDown.x < -0.2, `gx ${leftDown.x}`);
+  assert.ok(rollFromGravity(leftDown) > 0.2, `roll ${rollFromGravity(leftDown)}`);
+  const otherRight = screenGravity(25, -90, -90);
+  const otherLeft = screenGravity(-25, -90, -90);
+  assert.ok(rollFromGravity(otherRight) < -0.2, `other roll ${rollFromGravity(otherRight)}`);
+  assert.ok(rollFromGravity(otherLeft) > 0.2, `other roll ${rollFromGravity(otherLeft)}`);
+  const holdRight = landscapeHoldMotion(65, 25);
+  const holdLeft = landscapeHoldMotion(65, -25);
+  assert.ok(holdRight.roll < -0.1, `hold roll ${holdRight.roll}`);
+  assert.ok(holdLeft.roll > 0.1, `hold roll ${holdLeft.roll}`);
+  assert.ok(holdRight.steer > 0.1, `hold steer ${holdRight.steer}`);
+  assert.ok(holdLeft.steer < -0.1, `hold steer ${holdLeft.steer}`);
+});

@@ -87,14 +87,18 @@ export function landscapeHoldMotion(betaDeg, gammaDeg) {
   const tilt = wrapAngle(theta - nearest);
   return {
     steer: steerFromTilt(tilt),
-    roll: tilt,
+    // camera.rotateZ turns the view opposite the phone roll only when this
+    // sign is flipped. The unflipped tilt rolled the horizon away from the
+    // real ground.
+    roll: -tilt || 0,
   };
 }
 
 // Roll that keeps the rendered ground toward the physical bottom, even
-// after the phone itself has been turned.
+// after the phone itself has been turned. The sign is opposite the raw
+// gravity angle because a positive camera.rotateZ drops the left horizon.
 export function rollFromGravity(gravity) {
-  return Math.atan2(gravity.x, -gravity.y);
+  return -Math.atan2(gravity.x, -gravity.y) || 0;
 }
 
 export function createGyro(onChange) {
