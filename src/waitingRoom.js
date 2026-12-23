@@ -17,54 +17,89 @@ function solid(minX, maxX, minZ, maxZ) {
   return { minX, maxX, minZ, maxZ, active: true, tall: true };
 }
 
-function introTexture() {
+function paperCanvas() {
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 720;
+  canvas.width = 768;
+  canvas.height = 640;
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#d9d3c7';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = '#111111';
-  ctx.font = '700 64px Trebuchet MS, sans-serif';
-  ctx.fillText('Randomists', 168, 92);
-  ctx.font = '28px Trebuchet MS, sans-serif';
-  ctx.fillText('A playable open-world portfolio.', 168, 146);
-  ctx.fillText('Walk the garage, the house, and the circuit.', 48, 186);
+  return { canvas, ctx };
+}
 
-  const icons = [
-    { label: 'WASD', draw: drawWasd },
-    { label: 'Pad', draw: drawPad },
-    { label: 'A use', draw: (c, x, y) => drawButton(c, x, y, '#f43f8c', 'A') },
-    { label: 'B sprint', draw: (c, x, y) => drawButton(c, x, y, '#00b4e6', 'B') },
-  ];
-  icons.forEach((icon, index) => {
-    const x = 70 + index * 230;
-    icon.draw(ctx, x, 280);
-    ctx.fillStyle = '#111111';
-    ctx.font = '700 26px Trebuchet MS, sans-serif';
-    ctx.fillText(icon.label, x, 470);
-  });
-  ctx.font = '26px Trebuchet MS, sans-serif';
-  ctx.fillText('Drag the view to look. Look changes your avatar.', 48, 560);
-  ctx.fillText('The red button leaves only after the light fills.', 48, 606);
+function canvasTexture(canvas) {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
   return texture;
 }
 
-function drawWasd(ctx, x, y) {
+function introductionTexture() {
+  const { canvas, ctx } = paperCanvas();
   ctx.fillStyle = '#111111';
-  const key = (kx, ky, label) => {
-    ctx.fillRect(kx, ky, 52, 52);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 24px Trebuchet MS, sans-serif';
-    ctx.fillText(label, kx + 16, ky + 34);
+  ctx.textAlign = 'center';
+  ctx.font = '700 68px Trebuchet MS, sans-serif';
+  ctx.fillText('Introduction', 384, 168);
+  ctx.font = '32px Trebuchet MS, sans-serif';
+  ctx.fillText('A playable open-world portfolio', 384, 300);
+  ctx.fillText('Walk the garage, the house,', 384, 360);
+  ctx.fillText('and the circuit.', 384, 408);
+  return canvasTexture(canvas);
+}
+
+function logoTexture() {
+  const { canvas, ctx } = paperCanvas();
+  const texture = canvasTexture(canvas);
+  const logoImage = new Image();
+  logoImage.onload = () => {
+    const size = 320;
+    const left = (canvas.width - size) / 2;
+    const top = 78;
+    const stamp = document.createElement('canvas');
+    stamp.width = logoImage.width;
+    stamp.height = logoImage.height;
+    const stampCtx = stamp.getContext('2d');
+    stampCtx.drawImage(logoImage, 0, 0);
+    const pixels = stampCtx.getImageData(0, 0, stamp.width, stamp.height);
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      if (pixels.data[i] < 22 && pixels.data[i + 1] < 22 && pixels.data[i + 2] < 22) pixels.data[i + 3] = 0;
+    }
+    stampCtx.putImageData(pixels, 0, 0);
+    ctx.drawImage(stamp, left, top, size, size);
     ctx.fillStyle = '#111111';
+    ctx.textAlign = 'center';
+    ctx.font = '700 60px Trebuchet MS, sans-serif';
+    ctx.fillText('Randomists', 384, 500);
+    texture.needsUpdate = true;
   };
-  key(x + 58, y, 'W');
-  key(x, y + 58, 'A');
-  key(x + 58, y + 58, 'S');
-  key(x + 116, y + 58, 'D');
+  logoImage.src = '/assets/logo-mark-dark.jpg';
+  return texture;
+}
+
+function howtoTexture() {
+  const { canvas, ctx } = paperCanvas();
+  const icons = [
+    { label: 'Pad', draw: drawPad },
+    { label: 'Look', draw: drawLook },
+    { label: 'A', draw: (c, x, y) => drawButton(c, x, y, '#f43f8c', 'A') },
+    { label: 'B', draw: (c, x, y) => drawButton(c, x, y, '#00b4e6', 'B') },
+  ];
+  icons.forEach((icon, index) => {
+    const x = 54 + index * 176;
+    icon.draw(ctx, x, 48);
+    ctx.fillStyle = '#111111';
+    ctx.textAlign = 'center';
+    ctx.font = '700 22px Trebuchet MS, sans-serif';
+    ctx.fillText(icon.label, x + 70, 214);
+  });
+  ctx.fillStyle = '#111111';
+  ctx.textAlign = 'center';
+  ctx.font = '30px Trebuchet MS, sans-serif';
+  ctx.fillText('Drag the view to look.', 384, 300);
+  ctx.fillText('Look changes your avatar.', 384, 352);
+  ctx.fillText('The red button leaves only', 384, 430);
+  ctx.fillText('after the light fills.', 384, 478);
+  return canvasTexture(canvas);
 }
 
 function drawPad(ctx, x, y) {
@@ -77,14 +112,32 @@ function drawPad(ctx, x, y) {
   ctx.fill();
 }
 
+function drawLook(ctx, x, y) {
+  ctx.fillStyle = '#6b4dff';
+  ctx.beginPath();
+  ctx.arc(x + 70, y + 70, 34, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function drawButton(ctx, x, y, color, label) {
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.arc(x + 70, y + 70, 46, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
   ctx.font = '700 36px Trebuchet MS, sans-serif';
-  ctx.fillText(label, x + 58, y + 82);
+  ctx.fillText(label, x + 70, y + 82);
+}
+
+function artPlane(texture, x) {
+  const art = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.68, 1.28),
+    new THREE.MeshBasicMaterial({ map: texture }),
+  );
+  art.position.set(x, 1.7, 3.52);
+  art.rotation.y = Math.PI;
+  return art;
 }
 
 export function waitingSolids(origin = WAITING_ORIGIN) {
@@ -122,13 +175,11 @@ export function createWaitingRoom(scene) {
   fill.scale.x = 0.001;
   group.add(fill);
 
-  const art = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.1, 1.4),
-    new THREE.MeshBasicMaterial({ map: introTexture() }),
-  );
-  art.position.set(0, 1.7, 3.52);
-  art.rotation.y = Math.PI;
-  group.add(art);
+  // Facing this wall looks toward +Z, so the viewer's left is local +X.
+  const artXs = [2.14, 0, -2.14];
+  group.add(artPlane(introductionTexture(), artXs[0]));
+  group.add(artPlane(logoTexture(), artXs[1]));
+  group.add(artPlane(howtoTexture(), artXs[2]));
 
   const lamp = new THREE.PointLight('#fff4e4', 8, 16, 1.4);
   lamp.position.set(0, 2.8, 0);
@@ -158,15 +209,6 @@ export function createWaitingRoom(scene) {
   }
   group.add(shell);
 
-  const logoImage = new Image();
-  logoImage.onload = () => {
-    const canvas = art.material.map.image;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(logoImage, 48, 36, 96, 96);
-    art.material.map.needsUpdate = true;
-  };
-  logoImage.src = '/assets/logo-mark-dark.jpg';
-
   let buttonRoot = null;
   let loaded = false;
   let progress = 0;
@@ -194,8 +236,11 @@ export function createWaitingRoom(scene) {
   ]).then(([room, frame, mirror, pc, neon, button]) => {
     shell.visible = false;
     group.add(room);
-    frame.position.set(0, 1.7, 3.58);
-    group.add(frame);
+    for (const x of artXs) {
+      const piece = frame.clone(true);
+      piece.position.set(x, 1.7, 3.58);
+      group.add(piece);
+    }
     mirror.position.set(3.15, 0, 0);
     mirror.rotation.y = -Math.PI / 2;
     group.add(mirror);
