@@ -130,7 +130,23 @@ const fill = new THREE.DirectionalLight(BRAND.atCyan, 0.22);
 fill.position.set(-6, 4, -4);
 scene.add(fill);
 
-const world = createWorld(scene, renderer.capabilities.getMaxAnisotropy());
+function pendingWorld() {
+  return {
+    solids: [],
+    doors: [],
+    markers: [],
+    items: [],
+    karts: [],
+    carSolid: { minX: 0, maxX: 0, minZ: 0, maxZ: 0, active: true, tall: false },
+    trackSurfaces: [],
+    whenReady: new Promise(() => {}),
+    updatePartKit() {},
+    cameraBlocked() {
+      return false;
+    },
+  };
+}
+let world = pendingWorld();
 const surfaceRay = new THREE.Raycaster();
 const surfaceOrigin = new THREE.Vector3();
 const surfaceDown = new THREE.Vector3(0, -1, 0);
@@ -171,22 +187,20 @@ for (const build of BUILDS) {
 }
 carRig.add(carBody);
 carRig.userData.activeMesh = carBody;
-const streetReady = loadStreetPrelude();
-const kartReady = loadGoKart();
 const loadingScreen = document.getElementById('loading-screen');
 const loadingFill = document.getElementById('loading-fill');
 const loadingPercent = document.getElementById('loading-percent');
 const loadingLabel = document.getElementById('loading-label');
-let loadingDone = 0;
-const loadingTotal = 3;
+const loadingStages = ['ground', 'grass', 'city', 'cad', 'curbs', 'kart', 'cars'];
+const loadingSeen = new Set();
 
-function setLoadingProgress(label) {
-  loadingDone += 1;
-  const pct = Math.min(100, Math.round((loadingDone / loadingTotal) * 100));
+function setLoadingProgress(stage, label) {
+  if (stage) loadingSeen.add(stage);
+  const pct = Math.min(100, Math.round((loadingSeen.size / loadingStages.length) * 100));
   if (loadingFill) loadingFill.style.width = `${pct}%`;
   if (loadingPercent) loadingPercent.textContent = `${pct}%`;
   if (loadingLabel && label) loadingLabel.textContent = label;
-  waitingRoom.setProgress(loadingDone / loadingTotal);
+  waitingRoom.setProgress(loadingSeen.size / loadingStages.length);
 }
 
 function revealWorld() {
@@ -200,12 +214,41 @@ function revealWorld() {
 }
 
 if (loadingScreen) loadingScreen.hidden = true;
+waitingRoom.setProgress(0);
 
-Promise.allSettled([
-  (world.whenReady || Promise.resolve()).then(() => setLoadingProgress('Track ready')),
-  kartReady.then(() => setLoadingProgress('Karts ready')),
-  streetReady.then(() => setLoadingProgress('Cars ready')),
-]).then(revealWorld);
+function nextFrame() {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+async function bootLevel() {
+  try {
+    await waitingRoom.ready;
+  } catch (error) {
+    console.error('Waiting room failed to load', error);
+  }
+  await nextFrame();
+  await nextFrame();
+  world = await createWorld(scene, renderer.capabilities.getMaxAnisotropy(), (stage) => {
+    const labels = {
+      ground: 'Ground ready',
+      grass: 'Grass ready',
+      city: 'City ready',
+      cad: 'Track ready',
+      curbs: 'Curbs ready',
+    };
+    setLoadingProgress(stage, labels[stage] || 'Loading the world');
+  });
+  world.updatePartKit(BUILD_BY_ID.street);
+  syncWaitingVisibility();
+  const streetReady = loadStreetPrelude();
+  const kartReady = loadGoKart();
+  await Promise.allSettled([
+    (world.whenReady || Promise.resolve()).then(() => setLoadingProgress('cad', 'Track ready')),
+    kartReady.then(() => setLoadingProgress('kart', 'Karts ready')),
+    streetReady.then(() => setLoadingProgress('cars', 'Cars ready')),
+  ]);
+  revealWorld();
+}
 
 const state = {
   mode: 'foot',
@@ -369,7 +412,6 @@ if (linkedRoom) {
   void room.join(linkedRoom);
 }
 
-world.updatePartKit(BUILD_BY_ID.street);
 ui.setMode('foot');
 ui.setZone('Garage');
 
@@ -905,6 +947,7 @@ function placeVehicleItem(item, mesh, markerLift) {
 
 function updateCarItem() {
   const carItem = world.items.find((item) => item.id === 'car');
+  if (!carItem) return;
   placeVehicleItem(carItem, carBody, 0.35);
   const parkedAway = state.vehicle !== 'car';
   carItem.prompt = state.equippedId || parkedAway ? 'A · Enter coupe' : 'A · Equip a build';
@@ -1348,7 +1391,9 @@ if (import.meta.env.DEV) {
     gyro: gyro.state,
     driveDisplay: driveDisplayState,
     carRig,
-    world,
+    get world() {
+      return world;
+    },
     placement,
     teleport(x, z) {
       state.mode = 'foot';
@@ -1437,3 +1482,4 @@ if (import.meta.env.DEV) {
 
 onResize();
 frame();
+void bootLevel();

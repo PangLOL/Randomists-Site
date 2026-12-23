@@ -30,6 +30,13 @@ import {
   SHAJING_CURBS_URL,
 } from './shajingCad.js';
 import { addOutsideTrees } from './shajingTrees.js';
+
+function yieldToMain() {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
+    else setTimeout(resolve, 0);
+  });
+}
 import { replaceTireBarriers } from './tireBarriers.js';
 import {
   SHAJING_BAR_WIDTH_M,
@@ -193,7 +200,7 @@ function grassTuftColor(base, x, z) {
   ];
 }
 
-function makeFluffyGrassTexture() {
+async function makeFluffyGrassTexture() {
   const size = 1024;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -210,6 +217,7 @@ function makeFluffyGrassTexture() {
       image.data[i + 2] = color[2];
       image.data[i + 3] = 255;
     }
+    if (y % 32 === 31) await yieldToMain();
   }
   ctx.putImageData(image, 0, 0);
   const texture = new THREE.CanvasTexture(canvas);
@@ -475,7 +483,7 @@ function addBuildingFootprints(building, solids) {
   }
 }
 
-function paintGround() {
+async function paintGround() {
   const res = 1536;
   const canvas = document.createElement('canvas');
   canvas.width = res;
@@ -531,6 +539,7 @@ function paintGround() {
       data[index + 2] = color[2];
       data[index + 3] = 255;
     }
+    if (py % 24 === 23) await yieldToMain();
   }
   ctx.putImageData(image, 0, 0);
   const texture = new THREE.CanvasTexture(canvas);
@@ -659,13 +668,15 @@ function attachCityMarks(material) {
   );
 }
 
-export function createWorld(scene, anisotropy = 8) {
+export async function createWorld(scene, anisotropy = 8, onStage = () => {}) {
   const solids = [];
   const items = [];
   const markers = [];
 
-  const groundMap = paintGround();
+  const groundMap = await paintGround();
   groundMap.anisotropy = anisotropy;
+  onStage('ground');
+  await yieldToMain();
   const groundGeo = new THREE.PlaneGeometry(MAP_SIZE, MAP_SIZE, 180, 180);
   groundGeo.rotateX(-Math.PI / 2);
   const positions = groundGeo.attributes.position;
@@ -678,19 +689,24 @@ export function createWorld(scene, anisotropy = 8) {
   groundGeo.computeVertexNormals();
   const groundMat = new THREE.MeshStandardMaterial({ map: groundMap, roughness: 0.92, metalness: 0.02 });
   attachCityMarks(groundMat);
-  const grassMap = makeFluffyGrassTexture();
+  const grassMap = await makeFluffyGrassTexture();
   scene.userData.grassMap = grassMap;
   attachGrassTufts(groundMat, grassMap);
   const ground = new THREE.Mesh(groundGeo, groundMat);
   ground.receiveShadow = true;
+  ground.userData.driveSurface = 'ground';
   scene.add(ground);
+  onStage('grass');
+  await yieldToMain();
 
   addBoundary(scene, solids);
   addBuildings(scene, solids);
-  addTrack(scene, solids);
+  addTrack(scene, solids, onStage);
   const rooms = addHome(scene, solids);
   addRocks(scene, solids);
   const trackKm = scene.userData.trackKm;
+  onStage('city');
+  await yieldToMain();
 
   const markerGeo = new THREE.TorusGeometry(0.22, 0.028, 8, 16);
   const markerMat = new THREE.MeshStandardMaterial({
@@ -1069,7 +1085,7 @@ function makeWindowTexture() {
   return texture;
 }
 
-function addTrack(scene, solids) {
+function addTrack(scene, solids, onStage = () => {}) {
   // GL's placed curbs are installed on the CAD model. The access-road tip
   // stays turned toward the garage.
   const km = (SHAJING_LAP_M / 1000).toFixed(2);
@@ -1096,8 +1112,11 @@ function addTrack(scene, solids) {
   const finishTrack = () => {
     if (curbsSettled && cadSettled) settleTrack();
   };
+  let seatJob = null;
   const seatWhenReady = () => {
-    if (curbsRoot && trackReady) seatCurbsOnGround(curbsRoot, scene);
+    if (!curbsRoot || !trackReady) return Promise.resolve();
+    if (!seatJob) seatJob = seatCurbsOnGround(curbsRoot, scene);
+    return seatJob;
   };
   loader.load(SHAJING_CURBS_URL, (gltf) => {
     const root = gltf.scene;
@@ -1115,72 +1134,135 @@ function addTrack(scene, solids) {
     });
     group.add(root);
     curbsRoot = root;
-    seatWhenReady();
-    curbsSettled = true;
-    finishTrack();
+    void seatWhenReady().then(() => {
+      curbsSettled = true;
+      onStage('curbs');
+      finishTrack();
+    });
   }, undefined, () => {
     curbsSettled = true;
+    onStage('curbs');
     finishTrack();
   });
   loader.load(SHAJING_CAD_URL, (gltf) => {
-    const root = gltf.scene;
-    root.traverse((node) => {
-      if (!node.isMesh) return;
-      node.castShadow = true;
-      node.receiveShadow = true;
-      if (node.material) node.material.side = THREE.DoubleSide;
-      if (CAD_GRASS.has(node.name)) node.userData.driveSurface = 'grass';
-      if (CAD_ASPHALT.has(node.name)) node.userData.driveSurface = 'asphalt';
-    });
-    addOutsideTrees(root);
-    group.add(root);
-    group.updateWorldMatrix(true, true);
-    const asphalt = root.getObjectByName('cad_11');
-    const trackY = asphalt ? new THREE.Box3().setFromObject(asphalt).max.y : 0.061;
-    for (const name of CAD_GRASS) {
-      const mesh = root.getObjectByName(name);
-      if (!mesh) continue;
-      lowerGrassToTrack(mesh, trackY);
-      keepGrassCap(mesh);
-      applyFluffyGrass(mesh, scene.userData.grassMap);
-      // The lower sheets sat under the raised grass. After the grass drops
-      // to the track, those sheets share the same plane and shimmer.
-      if (name === 'cad_7' || name === 'cad_8') mesh.visible = false;
-    }
-    trackReady = true;
-    seatWhenReady();
-    const building = root.getObjectByName(CAD_BUILDING);
-    if (building) addBuildingFootprints(building, solids);
-    replaceTireBarriers(root, scene, solids);
-    root.traverse((node) => {
-      if (node.isMesh && node.userData.driveSurface) surfaces.push(node);
-    });
-    cadSettled = true;
-    finishTrack();
+    void (async () => {
+      try {
+      const root = gltf.scene;
+      root.traverse((node) => {
+        if (!node.isMesh) return;
+        node.castShadow = true;
+        node.receiveShadow = true;
+        if (node.material) node.material.side = THREE.DoubleSide;
+        if (CAD_GRASS.has(node.name)) node.userData.driveSurface = 'grass';
+        if (CAD_ASPHALT.has(node.name)) node.userData.driveSurface = 'asphalt';
+      });
+      await yieldToMain();
+      await addOutsideTrees(root);
+      await yieldToMain();
+      group.add(root);
+      group.updateWorldMatrix(true, true);
+      const asphalt = root.getObjectByName('cad_11');
+      const trackY = asphalt ? new THREE.Box3().setFromObject(asphalt).max.y : 0.061;
+      for (const name of CAD_GRASS) {
+        const mesh = root.getObjectByName(name);
+        if (!mesh) continue;
+        lowerGrassToTrack(mesh, trackY);
+        keepGrassCap(mesh);
+        applyFluffyGrass(mesh, scene.userData.grassMap);
+        // The lower sheets sat under the raised grass. After the grass drops
+        // to the track, those sheets share the same plane and shimmer.
+        if (name === 'cad_7' || name === 'cad_8') mesh.visible = false;
+      }
+      trackReady = true;
+      await yieldToMain();
+      const building = root.getObjectByName(CAD_BUILDING);
+      if (building) addBuildingFootprints(building, solids);
+      await replaceTireBarriers(root, scene, solids);
+      root.traverse((node) => {
+        if (node.isMesh && node.userData.driveSurface) surfaces.push(node);
+      });
+      await seatWhenReady();
+      cadSettled = true;
+      onStage('cad');
+      finishTrack();
+      } catch (error) {
+        console.error('Track failed to finish loading', error);
+        cadSettled = true;
+        onStage('cad');
+        finishTrack();
+      }
+    })();
   }, undefined, () => {
     cadSettled = true;
+    onStage('cad');
     finishTrack();
   });
 }
 
-const _curbRay = new THREE.Raycaster();
-const _curbDown = new THREE.Vector3(0, -1, 0);
-const _curbOrigin = new THREE.Vector3();
 const _curbWorld = new THREE.Vector3();
 
 // The curb export sits about 4 cm above the track grass, and the chicane
 // strips sit about 2 cm above it. Drop each mesh straight down onto the
 // ground under it. Sideways placement, shape, and colour stay put.
-function seatCurbsOnGround(root, scene) {
+async function buildSurfaceHeights(meshes) {
+  // Raycasting the CAD grass tests every triangle and froze the waiting room.
+  // A vertex height grid keeps the same seat height without that scan.
+  const cell = 0.75;
+  const grid = new Map();
+  const key = (x, z) => `${Math.round(x / cell)},${Math.round(z / cell)}`;
+  let seen = 0;
+  for (const mesh of meshes) {
+    mesh.updateWorldMatrix(true, false);
+    const pos = mesh.geometry?.attributes?.position;
+    if (!pos) continue;
+    for (let i = 0; i < pos.count; i += 1) {
+      _curbWorld.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      const id = key(_curbWorld.x, _curbWorld.z);
+      const prev = grid.get(id);
+      if (prev == null || _curbWorld.y > prev) grid.set(id, _curbWorld.y);
+      seen += 1;
+      if (seen % 2500 === 0) await yieldToMain();
+    }
+  }
+  return {
+    heightAt(x, z) {
+      const cx = Math.round(x / cell);
+      const cz = Math.round(z / cell);
+      let best = null;
+      for (let dx = -1; dx <= 1; dx += 1) {
+        for (let dz = -1; dz <= 1; dz += 1) {
+          const y = grid.get(`${cx + dx},${cz + dz}`);
+          if (y == null) continue;
+          if (best == null || y > best) best = y;
+        }
+      }
+      return best;
+    },
+  };
+}
+
+async function seatCurbsOnGround(root, scene) {
   scene.updateMatrixWorld(true);
   const groundMeshes = [];
   scene.traverse((object) => {
-    if (!object.isMesh || !object.visible) return;
-    if (object.userData.driveSurface === 'curb') return;
-    groundMeshes.push(object);
+    if (!object.isMesh) return;
+    const surface = object.userData.driveSurface;
+    // The waiting room hides the map by clearing scene-child visibility.
+    // Seat against the track surfaces themselves, and skip the grass sheets
+    // that were turned off after they were dropped onto the track.
+    if (surface === 'ground') {
+      groundMeshes.push(object);
+      return;
+    }
+    if ((surface === 'grass' || surface === 'asphalt') && object.visible) groundMeshes.push(object);
   });
+  const heights = await buildSurfaceHeights(groundMeshes);
+  const curbMeshes = [];
   root.traverse((node) => {
-    if (!node.isMesh) return;
+    if (node.isMesh) curbMeshes.push(node);
+  });
+  for (let m = 0; m < curbMeshes.length; m += 1) {
+    const node = curbMeshes[m];
     node.updateWorldMatrix(true, false);
     const pos = node.geometry.attributes.position;
     let minY = Infinity;
@@ -1193,38 +1275,25 @@ function seatCurbsOnGround(root, scene) {
     }
     let ground = null;
     for (let i = 0; i < samples.length; i += 2) {
-      _curbOrigin.set(samples[i], 4, samples[i + 1]);
-      _curbRay.set(_curbOrigin, _curbDown);
-      _curbRay.far = 8;
-      const hits = _curbRay.intersectObjects(groundMeshes, false);
-      for (const hit of hits) {
-        const surface = hit.object.userData.driveSurface;
-        const onTrack = surface === 'grass' || surface === 'asphalt';
-        if (!onTrack) continue;
-        if (ground == null || hit.point.y > ground) ground = hit.point.y;
+      const y = heights.heightAt(samples[i], samples[i + 1]);
+      if (y == null) continue;
+      if (ground == null || y > ground) ground = y;
+    }
+    if (ground != null) {
+      // Flat curb strips have no thickness. Resting them on the exact grass
+      // plane makes the stripes z-fight and break apart. Two millimetres keeps
+      // the strip on the ground and clear of that plane.
+      const gap = minY - (ground + 0.002);
+      if (gap > 0.008) {
+        node.getWorldPosition(_curbWorld);
+        _curbWorld.y -= gap;
+        node.parent.worldToLocal(_curbWorld);
+        node.position.copy(_curbWorld);
+        node.updateWorldMatrix(true, false);
       }
     }
-    if (ground == null) {
-      for (let i = 0; i < samples.length; i += 2) {
-        _curbOrigin.set(samples[i], 4, samples[i + 1]);
-        _curbRay.set(_curbOrigin, _curbDown);
-        const hits = _curbRay.intersectObjects(groundMeshes, false);
-        const hit = hits.find((item) => item.point.y <= 0.08);
-        if (hit && (ground == null || hit.point.y > ground)) ground = hit.point.y;
-      }
-    }
-    if (ground == null) return;
-    // Flat curb strips have no thickness. Resting them on the exact grass
-    // plane makes the stripes z-fight and break apart. Two millimetres keeps
-    // the strip on the ground and clear of that plane.
-    const gap = minY - (ground + 0.002);
-    if (gap <= 0.008) return;
-    node.getWorldPosition(_curbWorld);
-    _curbWorld.y -= gap;
-    node.parent.worldToLocal(_curbWorld);
-    node.position.copy(_curbWorld);
-    node.updateWorldMatrix(true, false);
-  });
+    if (m % 8 === 7) await yieldToMain();
+  }
 }
 
 function localRing(ring) {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAD_ASPHALT, CAD_BUILDING, CAD_OFFSET, CAD_POND, CAD_ROAD_TIP } from './shajingCad.js';
+import { CAD_ASPHALT, CAD_BUILDING, CAD_GRASS, CAD_OFFSET, CAD_POND, CAD_ROAD_TIP } from './shajingCad.js';
 import { MAP_HALF, PLAZA_RADIUS, cityEdgeZ, zoneAt } from './layout.js';
 
 const TREE_COUNT = 260;
@@ -13,6 +13,22 @@ export const ROAD_MARGIN = 16;
 const MASK_CELL = 1.5;
 
 const BLOCKED = new Set([...CAD_ASPHALT, CAD_BUILDING, CAD_POND, 'cad_0', 'cad_1', 'cad_2', 'cad_3', 'cad_4']);
+
+function yieldToMain() {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
+    else setTimeout(resolve, 0);
+  });
+}
+
+function createSlicer(budgetMs = 12) {
+  let started = performance.now();
+  return async function slice() {
+    if (performance.now() - started < budgetMs) return;
+    await yieldToMain();
+    started = performance.now();
+  };
+}
 
 function mulberry32(seed) {
   let value = seed >>> 0;
@@ -83,21 +99,97 @@ function mergeParts(parts) {
   return geometry;
 }
 
-function firstMeshHit(hits) {
-  return hits.find((hit) => hit.object.isMesh);
+function pointInTriangle(px, pz, ax, az, bx, bz, cx, cz) {
+  const v0x = cx - ax;
+  const v0z = cz - az;
+  const v1x = bx - ax;
+  const v1z = bz - az;
+  const v2x = px - ax;
+  const v2z = pz - az;
+  const dot00 = v0x * v0x + v0z * v0z;
+  const dot01 = v0x * v1x + v0z * v1z;
+  const dot02 = v0x * v2x + v0z * v2z;
+  const dot11 = v1x * v1x + v1z * v1z;
+  const dot12 = v1x * v2x + v1z * v2z;
+  const denom = dot00 * dot11 - dot01 * dot01;
+  if (Math.abs(denom) < 1e-8) return false;
+  const u = (dot11 * dot02 - dot01 * dot12) / denom;
+  const v = (dot00 * dot12 - dot01 * dot02) / denom;
+  return u >= -1e-4 && v >= -1e-4 && u + v <= 1 + 1e-4;
 }
 
-function blockedNearby(raycaster, root, x, z) {
-  const origin = new THREE.Vector3();
-  const down = new THREE.Vector3(0, -1, 0);
-  for (const [dx, dz] of [[EDGE_CLEARANCE, 0], [-EDGE_CLEARANCE, 0], [0, EDGE_CLEARANCE], [0, -EDGE_CLEARANCE]]) {
-    origin.set(x + dx, 30, z + dz);
-    raycaster.set(origin, down);
-    raycaster.far = 50;
-    const hit = firstMeshHit(raycaster.intersectObject(root, true));
-    if (hit && (CAD_ASPHALT.has(hit.object.name) || hit.object.name === CAD_BUILDING || hit.object.name === CAD_POND)) {
-      return true;
+async function buildTreeMaps(root) {
+  const slice = createSlicer();
+  const cell = 1;
+  const blocked = new Set();
+  const heights = new Map();
+  const key = (x, z) => `${Math.round(x / cell)},${Math.round(z / cell)}`;
+  const vertex = new THREE.Vector3();
+  let seen = 0;
+  const meshes = [];
+  root.traverse((node) => {
+    if (node.isMesh) meshes.push(node);
+  });
+  for (const mesh of meshes) {
+    const grass = CAD_GRASS.has(mesh.name);
+    const block = BLOCKED.has(mesh.name);
+    const tire = mesh.name === 'cad_0' || mesh.name === 'cad_1' || mesh.name === 'cad_2' || mesh.name === 'cad_3' || mesh.name === 'cad_4';
+    if (!grass && !block) continue;
+    mesh.updateWorldMatrix(true, false);
+    const position = mesh.geometry.attributes.position;
+    const index = mesh.geometry.index;
+    const count = index ? index.count : position.count;
+    const at = (i) => (index ? index.getX(i) : i);
+    const point = (i) => {
+      vertex.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+      return [vertex.x, vertex.y, vertex.z];
+    };
+    if (grass || tire) {
+      for (let i = 0; i < position.count; i += 1) {
+        const p = point(i);
+        if (grass) {
+          const id = key(p[0], p[2]);
+          const prev = heights.get(id);
+          if (prev == null || p[1] > prev) heights.set(id, p[1]);
+        }
+        if (tire) blocked.add(key(p[0], p[2]));
+        seen += 1;
+        if (seen % 500 === 0) await slice();
+      }
+      continue;
     }
+    for (let t = 0; t < count; t += 3) {
+      const a = point(at(t));
+      const b = point(at(t + 1));
+      const c = point(at(t + 2));
+      const minX = Math.floor(Math.min(a[0], b[0], c[0]) / cell);
+      const maxX = Math.ceil(Math.max(a[0], b[0], c[0]) / cell);
+      const minZ = Math.floor(Math.min(a[2], b[2], c[2]) / cell);
+      const maxZ = Math.ceil(Math.max(a[2], b[2], c[2]) / cell);
+      for (let gx = minX; gx <= maxX; gx += 1) {
+        for (let gz = minZ; gz <= maxZ; gz += 1) {
+          const x = gx * cell;
+          const z = gz * cell;
+          if (pointInTriangle(x, z, a[0], a[2], b[0], b[2], c[0], c[2])) blocked.add(`${gx},${gz}`);
+        }
+      }
+      seen += 1;
+      if (seen % 20 === 0) await slice();
+    }
+  }
+  return {
+    blockedAt(x, z) {
+      return blocked.has(key(x, z));
+    },
+    heightAt(x, z) {
+      return heights.get(key(x, z)) ?? -3;
+    },
+  };
+}
+
+function blockedNearby(maps, x, z) {
+  for (const [dx, dz] of [[EDGE_CLEARANCE, 0], [-EDGE_CLEARANCE, 0], [0, EDGE_CLEARANCE], [0, -EDGE_CLEARANCE]]) {
+    if (maps.blockedAt(x + dx, z + dz)) return true;
   }
   return false;
 }
@@ -314,8 +406,9 @@ export function circuitAllowsTree(root, x, z) {
   return circuitMask(root)(x, z);
 }
 
-function chooseSpots(root) {
+async function chooseSpots(root) {
   root.updateMatrixWorld(true);
+  const maps = await buildTreeMaps(root);
   const bounds = new THREE.Box3().setFromObject(root);
   const worldMinX = CAD_OFFSET.x - bounds.max.x;
   const worldMaxX = CAD_OFFSET.x - bounds.min.x;
@@ -326,20 +419,16 @@ function chooseSpots(root) {
   const minZ = worldMinZ - LAND_PAD;
   const maxZ = Math.min(MAP_HALF - 8, worldMaxZ + LAND_PAD);
   const rand = mulberry32(TREE_SEED);
-  const raycaster = new THREE.Raycaster();
+  const slice = createSlicer();
   const spots = [];
   for (let attempt = 0; attempt < 12000 && spots.length < TREE_COUNT; attempt += 1) {
     const worldX = minX + rand() * (maxX - minX);
     const worldZ = minZ + rand() * (maxZ - minZ);
     if (!onCircuitGreen(worldX, worldZ)) continue;
     const [x, z] = worldToLocal(worldX, worldZ);
-    raycaster.set(new THREE.Vector3(x, 30, z), new THREE.Vector3(0, -1, 0));
-    raycaster.far = 50;
-    const hits = raycaster.intersectObject(root, true);
-    const hit = firstMeshHit(hits);
-    if (hit && BLOCKED.has(hit.object.name)) continue;
-    if (blockedNearby(raycaster, root, x, z)) continue;
-    const y = hit ? hit.point.y : -3;
+    if (maps.blockedAt(x, z)) continue;
+    if (blockedNearby(maps, x, z)) continue;
+    const y = maps.heightAt(x, z);
     if (spots.some((spot) => Math.hypot(spot.x - x, spot.z - z) < MIN_GAP)) continue;
     spots.push({
       x,
@@ -350,6 +439,7 @@ function chooseSpots(root) {
       yaw: rand() * Math.PI * 2,
       tint: 0.84 + rand() * 0.28,
     });
+    if (attempt % 30 === 29) await slice();
   }
   const allows = circuitMask(root);
   return spots.filter((spot) => allows(spot.x, spot.z));
@@ -357,8 +447,8 @@ function chooseSpots(root) {
 
 // Low-poly trees in CAD space, parented to the model so the garage turn
 // carries them. The same seed runs on the driving preview and on /curbs.
-export function addOutsideTrees(root) {
-  const spots = chooseSpots(root);
+export async function addOutsideTrees(root) {
+  const spots = await chooseSpots(root);
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
   const buckets = [[], [], []];
   for (const spot of spots) buckets[spot.kind].push(spot);

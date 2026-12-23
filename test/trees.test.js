@@ -10,7 +10,7 @@ test('the surround green is the CAD grass albedo', () => {
   assert.equal(CAD_GRASS_HEX, '#7aa473');
 });
 
-test('trees stay off the asphalt and keep a stable count', () => {
+test('trees stay off the asphalt and keep a stable count', async () => {
   const root = new THREE.Group();
   const grass = new THREE.Mesh(
     new THREE.PlaneGeometry(80, 80),
@@ -27,14 +27,14 @@ test('trees stay off the asphalt and keep a stable count', () => {
   asphalt.rotation.x = -Math.PI / 2;
   asphalt.position.set(0, -2.9, 0);
   root.add(grass, asphalt);
-  const first = addOutsideTrees(root);
+  const first = await addOutsideTrees(root);
   const again = new THREE.Group();
   const grass2 = grass.clone();
   grass2.name = 'cad_6';
   const asphalt2 = asphalt.clone();
   asphalt2.name = 'cad_11';
   again.add(grass2, asphalt2);
-  const second = addOutsideTrees(again);
+  const second = await addOutsideTrees(again);
   assert.equal(first, second);
   assert.ok(first > 15 && first <= 260);
   const trees = root.getObjectByName('shajing-trees');
