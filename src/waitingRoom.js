@@ -147,6 +147,12 @@ export function createWaitingRoom(scene) {
   let buttonRoot = null;
   let loaded = false;
   let progress = 0;
+  const litCap = new THREE.MeshBasicMaterial({ color: '#ff2a2a', toneMapped: false });
+  const darkCap = new THREE.MeshStandardMaterial({
+    name: 'button',
+    color: '#6a1214',
+    roughness: 0.35,
+  });
 
   const stations = [
     { id: 'intro', x: origin.x, z: origin.z + 2.3, prompt: 'Introduction' },
@@ -185,13 +191,8 @@ export function createWaitingRoom(scene) {
     buttonRoot.traverse((node) => {
       if (!node.isMesh || !node.material) return;
       const materials = Array.isArray(node.material) ? node.material : [node.material];
-      for (const material of materials) {
-        if (!material.name || material.name === 'button' || material.color?.r > 0.4) {
-          material.emissive = new THREE.Color(on ? '#ff2a2a' : '#000000');
-          material.emissiveIntensity = on ? 2.8 : 0;
-          if (!on && material.color) material.color.set('#6a1214');
-          if (on && material.color) material.color.set('#ff2a2a');
-        }
+      if (materials.some((material) => material.name === 'button' || material === litCap || material === darkCap)) {
+        node.material = on ? litCap : darkCap;
       }
     });
   }
