@@ -135,6 +135,29 @@ export function createWaitingRoom(scene) {
   group.add(lamp);
   group.add(new THREE.AmbientLight('#dfe7f2', 0.55));
 
+  // The GLB shell arrives after the first frames. These walls hide the map
+  // until that model is ready, then the modelled room replaces them.
+  const shell = new THREE.Group();
+  shell.name = 'waiting-shell';
+  const wallMat = new THREE.MeshStandardMaterial({ color: '#c5c8d0', roughness: 0.72 });
+  const floor = new THREE.Mesh(
+    new THREE.BoxGeometry(7.6, 0.12, 7.6),
+    new THREE.MeshStandardMaterial({ color: '#292b33', roughness: 0.82 }),
+  );
+  floor.position.y = -0.06;
+  shell.add(floor);
+  for (const [w, d, x, z] of [
+    [7.6, 0.18, 0, 3.69],
+    [7.6, 0.18, 0, -3.69],
+    [0.18, 7.6, 3.69, 0],
+    [0.18, 7.6, -3.69, 0],
+  ]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(w, 3.2, d), wallMat);
+    wall.position.set(x, 1.6, z);
+    shell.add(wall);
+  }
+  group.add(shell);
+
   const logoImage = new Image();
   logoImage.onload = () => {
     const canvas = art.material.map.image;
@@ -169,6 +192,7 @@ export function createWaitingRoom(scene) {
     loadGlb('/assets/waiting/neon.glb'),
     loadGlb('/assets/waiting/button.glb'),
   ]).then(([room, frame, mirror, pc, neon, button]) => {
+    shell.visible = false;
     group.add(room);
     frame.position.set(0, 1.7, 3.58);
     group.add(frame);

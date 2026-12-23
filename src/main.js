@@ -149,6 +149,7 @@ const waitingRoom = createWaitingRoom(scene);
 let waiting = true;
 avatar.position.set(waitingRoom.spawn.x, 0.02, waitingRoom.spawn.z);
 scene.add(avatar);
+syncWaitingVisibility();
 
 const carRig = new THREE.Group();
 carRig.name = 'carRig';
@@ -510,6 +511,19 @@ function equip(id) {
   ui.hideHint();
 }
 
+function syncWaitingVisibility() {
+  for (const child of scene.children) {
+    if (child === avatar || child.name === 'waiting-room' || child.isLight) continue;
+    if (waiting) {
+      if (child.userData.waitingWasVisible == null) child.userData.waitingWasVisible = child.visible;
+      child.visible = false;
+    } else if (child.userData.waitingWasVisible != null) {
+      child.visible = child.userData.waitingWasVisible;
+      delete child.userData.waitingWasVisible;
+    }
+  }
+}
+
 function leaveWaitingRoom() {
   if (!waitingRoom.isLoaded()) {
     ui.toast('Still loading');
@@ -517,6 +531,7 @@ function leaveWaitingRoom() {
   }
   waiting = false;
   waitingRoom.hide();
+  syncWaitingVisibility();
   avatar.position.set(spawn.x, surfaceY(spawn.x, spawn.z), spawn.z);
   cam.yaw = avatar.rotation.y;
 }
@@ -1320,6 +1335,7 @@ function frame() {
 
   remotes.update(dt);
   syncSpeedLines();
+  syncWaitingVisibility();
   composer.render();
 }
 
