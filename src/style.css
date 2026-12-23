@@ -905,6 +905,58 @@ body[data-mode="drive"] .gb-slider {
   color: #111;
 }
 
+.position-prompt {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 16;
+  width: min(280px, calc(100vw - 24px));
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 8px 28px rgba(17, 17, 17, 0.18);
+  pointer-events: auto;
+}
+
+.position-prompt[hidden] {
+  display: none;
+}
+
+.position-lead,
+.position-now {
+  margin: 0 0 8px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.position-now {
+  font-weight: 700;
+}
+
+.position-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.position-picks button,
+.position-cycle {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 2px solid #111;
+  border-radius: 10px;
+  background: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.position-picks button.is-picked {
+  background: #111;
+  color: #fff;
+}
+
 .toast {
   position: fixed;
   top: 46%;

@@ -39,6 +39,14 @@ import {
   speedLineFrameIndex,
   speedLineHold,
 } from './speedLines.js';
+import {
+  clampPosition,
+  createPositionMarker,
+  loadPositionFont,
+  updatePositionMarker,
+} from './positionMarker.js';
+import { mountPositionUi } from './positionUi.js';
+import { startLineCenter } from './startLine.js';
 
 const rootStyle = document.documentElement.style;
 rootStyle.setProperty('--brand-hash-magenta', BRAND.hashMagenta);
@@ -199,7 +207,11 @@ Promise.allSettled([
   (world.whenReady || Promise.resolve()).then(() => setLoadingProgress('Track ready')),
   kartReady.then(() => setLoadingProgress('Karts ready')),
   streetReady.then(() => setLoadingProgress('Cars ready')),
-]).then(revealWorld);
+]).then(() => {
+  revealWorld();
+  worldRevealed = true;
+  beginPositionScaffold();
+});
 
 const state = {
   mode: 'foot',
@@ -300,16 +312,22 @@ const room = createRoomClient({
       remotes.welcome(message.peers || []);
       syncRoomPanel(true);
       ui.toast(remotes.count() ? 'Joined. They can see your look.' : 'Room ready. Share the code.');
+      if (!clampPosition(pageParams.get('pos'))) {
+        setLocalPosition(clampPosition(remotes.count() + 1) || localPosition || 1);
+      }
+      syncRemoteMarkers();
       return;
     }
     if (message.t === 'joined') {
       remotes.upsert(message);
       syncRoomPanel();
+      syncRemoteMarkers();
       return;
     }
     if (message.t === 'left') {
       remotes.remove(message.id);
       syncRoomPanel();
+      syncRemoteMarkers();
       return;
     }
     if (message.t === 'pose') {
@@ -355,6 +373,92 @@ const roomPanel = mountRoom({
 // with the rest of the page buttons.
 const appRoot = document.getElementById('app');
 for (const button of document.querySelectorAll('.look-toggle, .room-toggle')) appRoot.append(button);
+
+const previewHost = (() => {
+  const host = location.hostname;
+  return host === 'localhost' || host === '127.0.0.1' || host.endsWith('.pages.dev');
+})();
+const pageParams = new URLSearchParams(location.search);
+const topDownReview = previewHost && Boolean(pageParams.get('topdown'));
+let positionFont = null;
+let localPosition = clampPosition(pageParams.get('pos'));
+let positionPrompted = false;
+let worldRevealed = false;
+let positionUi = null;
+const localMarker = new THREE.Group();
+localMarker.name = 'local-position-marker';
+scene.add(localMarker);
+const remoteMarkers = new Map();
+
+function fillLocalMarker() {
+  while (localMarker.children.length) {
+    const child = localMarker.children[0];
+    localMarker.remove(child);
+  }
+  if (!localPosition) return;
+  localMarker.add(createPositionMarker(localPosition, positionFont));
+}
+
+function setLocalPosition(next) {
+  localPosition = clampPosition(next);
+  fillLocalMarker();
+  positionUi?.setPosition(localPosition);
+}
+
+function cycleLocalPosition() {
+  const next = localPosition ? (localPosition % 5) + 1 : 1;
+  setLocalPosition(next);
+}
+
+positionUi = mountPositionUi({
+  onPick: (position) => setLocalPosition(position),
+  onCycle: () => cycleLocalPosition(),
+});
+fillLocalMarker();
+
+function syncRemoteMarkers() {
+  const avatars = remotes.list();
+  const keep = new Set(avatars);
+  for (const [avatarNode, marker] of remoteMarkers) {
+    if (keep.has(avatarNode)) continue;
+    scene.remove(marker);
+    remoteMarkers.delete(avatarNode);
+  }
+  avatars.forEach((remoteAvatar, index) => {
+    const slot = clampPosition(index + (localPosition ? 2 : 1));
+    if (!slot) return;
+    let marker = remoteMarkers.get(remoteAvatar);
+    if (!marker || marker.userData.position !== slot) {
+      if (marker) scene.remove(marker);
+      marker = createPositionMarker(slot, positionFont);
+      scene.add(marker);
+      remoteMarkers.set(remoteAvatar, marker);
+    }
+  });
+}
+
+function beginPositionScaffold() {
+  if (!worldRevealed || !positionUi) return;
+  const onCircuit = circuitSpawn || zoneAt(avatar.position.x, avatar.position.z) === 'circuit';
+  if (!onCircuit && !localPosition) return;
+  if (!positionPrompted) {
+    positionPrompted = true;
+    positionUi.show();
+    ui.toast('You have a starting position to fill in.');
+  }
+  if (!localPosition) setLocalPosition(1);
+  else positionUi.setPosition(localPosition);
+}
+
+void loadPositionFont().then((font) => {
+  positionFont = font;
+  fillLocalMarker();
+  syncRemoteMarkers();
+});
+
+if (worldRevealed) beginPositionScaffold();
+else if (circuitSpawn || localPosition) positionUi.show();
+if (topDownReview) scene.fog = null;
 
 applyLinkedServer();
 const linkedRoom = normalizeRoomCode(new URLSearchParams(location.search).get('room') || '');
@@ -1198,8 +1302,25 @@ function frame() {
 
   if (!uiLocked && state.mode !== 'drive') ui.setMode(state.mode);
   ui.setZone(placeName(actor.x, actor.z));
+  if (!positionPrompted && zoneAt(actor.x, actor.z) === 'circuit') beginPositionScaffold();
 
-  if (state.mode === 'place') {
+  if (topDownReview) {
+    const line = startLineCenter();
+    const close = pageParams.get('topdown') === 'line';
+    camera.up.set(0, 0, -1);
+    if (close) {
+      camera.position.set(line.x, 36, line.z);
+      camera.lookAt(line.x, 0, line.z);
+      camera.fov = 38;
+    } else {
+      camera.position.set(220, 310, 215);
+      camera.lookAt(220, 0, 215);
+      camera.fov = 48;
+    }
+    camera.near = 0.5;
+    camera.far = 1400;
+    camera.updateProjectionMatrix();
+  } else if (state.mode === 'place') {
     placement.writeCamera(camera);
   } else if (cam.firstPerson && (state.mode === 'foot' || state.mode === 'drive')) {
     placeFirstPersonCamera();
@@ -1296,6 +1417,14 @@ function frame() {
   }
 
   remotes.update(dt);
+  updatePositionMarker(localMarker, avatar, camera, time);
+  syncRemoteMarkers();
+  let remoteIndex = 0;
+  for (const remoteAvatar of remotes.list()) {
+    const marker = remoteMarkers.get(remoteAvatar);
+    if (marker) updatePositionMarker(marker, remoteAvatar, camera, time + remoteIndex);
+    remoteIndex += 1;
+  }
   syncSpeedLines();
   composer.render();
 }
@@ -1325,6 +1454,10 @@ if (import.meta.env.DEV) {
       ui.setMode('foot');
     },
     look(yaw, pitch) {
+      cam.yaw = yaw;
+      if (pitch != null) cam.pitch = Math.max(0.16, Math.min(1.2, pitch));
+    },
+    aim(yaw, pitch) {
       cam.yaw = yaw;
       if (pitch != null) cam.pitch = Math.max(0.16, Math.min(1.2, pitch));
     },
@@ -1390,6 +1523,16 @@ if (import.meta.env.DEV) {
     get roomCode() {
       return room.code();
     },
+    setPosition(position) {
+      setLocalPosition(position);
+    },
+    cyclePosition() {
+      cycleLocalPosition();
+    },
+    get position() {
+      return localPosition;
+    },
+    startLine: startLineCenter(),
     show(id) {
       showBuild(id);
     },
