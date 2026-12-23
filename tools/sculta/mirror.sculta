@@ -1,0 +1,13 @@
+stand = box(1.15, 0.42, 0.08) | move(0, 0, 0.04) | mat("stand", color=(0.2, 0.16, 0.12), roughness=0.6)
+post_l = box(0.08, 0.08, 1.7) | move(-0.48, 0, 0.9) | mat("stand", color=(0.2, 0.16, 0.12))
+post_r = box(0.08, 0.08, 1.7) | move(0.48, 0, 0.9) | mat("stand", color=(0.2, 0.16, 0.12))
+glass = box(0.92, 0.04, 1.55) | move(0, 0, 1.05) | mat("glass", color=(0.72, 0.84, 0.92), metallic=0.85, roughness=0.08)
+rim = box(1.08, 0.06, 1.72) | move(0, 0, 1.05) | mat("rim", color=(0.85, 0.72, 0.28), metallic=0.6, roughness=0.3)
+rim = rim | cut(box(0.94, 0.08, 1.56) | move(0, 0, 1.05))
+mirror = stand | add(post_l) | add(post_r) | add(rim) | add(glass)
+del("stand")
+del("post_l")
+del("post_r")
+del("glass")
+del("rim")
+mirror

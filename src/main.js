@@ -33,6 +33,7 @@ import { hillHeight, placeName, surfaceY, zoneAt } from './layout.js';
 import { surfaceContactImpulse } from './surfaceDrag.js';
 import { createGyro } from './gyro.js';
 import { driveDisplayState, enterDriveDisplay, leaveDriveDisplay } from './driveDisplay.js';
+import { createWaitingRoom, waitingCameraBlocked } from './waitingRoom.js';
 import {
   drawSpeedLines,
   kartAtStrokeSpeed,
@@ -144,7 +145,9 @@ const avatar = createAvatar(avatarConfig);
 // starts in the garage. ?room= is unchanged and works on both paths.
 const circuitSpawn = /^\/circuit\/?$/.test(location.pathname);
 const spawn = circuitSpawn ? { x: 207.5, z: 178.8 } : { x: 3.2, z: 4.4 };
-avatar.position.set(spawn.x, surfaceY(spawn.x, spawn.z), spawn.z);
+const waitingRoom = createWaitingRoom(scene);
+let waiting = true;
+avatar.position.set(waitingRoom.spawn.x, 0.02, waitingRoom.spawn.z);
 scene.add(avatar);
 
 const carRig = new THREE.Group();
@@ -182,18 +185,20 @@ function setLoadingProgress(label) {
   if (loadingFill) loadingFill.style.width = `${pct}%`;
   if (loadingPercent) loadingPercent.textContent = `${pct}%`;
   if (loadingLabel && label) loadingLabel.textContent = label;
+  waitingRoom.setProgress(loadingDone / loadingTotal);
 }
 
 function revealWorld() {
   if (loadingFill) loadingFill.style.width = '100%';
   if (loadingPercent) loadingPercent.textContent = '100%';
   if (loadingLabel) loadingLabel.textContent = 'Ready';
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      if (loadingScreen) loadingScreen.hidden = true;
-    });
-  });
+  // Loading finishing does not leave the waiting room. The player may still
+  // be customising, so the red button is what exits.
+  waitingRoom.setProgress(1);
+  if (loadingScreen) loadingScreen.hidden = true;
 }
+
+if (loadingScreen) loadingScreen.hidden = true;
 
 Promise.allSettled([
   (world.whenReady || Promise.resolve()).then(() => setLoadingProgress('Track ready')),
@@ -216,8 +221,8 @@ const state = {
   rest: null,
 };
 
-const startAimX = circuitSpawn ? 207.5 - avatar.position.x : carRig.position.x - avatar.position.x;
-const startAimZ = circuitSpawn ? 175.2 - avatar.position.z : carRig.position.z - avatar.position.z;
+const startAimX = 0;
+const startAimZ = 1;
 avatar.rotation.y = yawFromForward(startAimX, startAimZ);
 
 const cam = {
@@ -505,8 +510,25 @@ function equip(id) {
   ui.hideHint();
 }
 
+function leaveWaitingRoom() {
+  if (!waitingRoom.isLoaded()) {
+    ui.toast('Still loading');
+    return;
+  }
+  waiting = false;
+  waitingRoom.hide();
+  avatar.position.set(spawn.x, surfaceY(spawn.x, spawn.z), spawn.z);
+  cam.yaw = avatar.rotation.y;
+}
+
 function useItem(item) {
   ui.hideHint();
+  if (waiting) {
+    if (item.id === 'look') look.open();
+    else if (item.id === 'room') roomPanel.open();
+    else if (item.id === 'exit') leaveWaitingRoom();
+    return;
+  }
   if (item.kind === 'menu') {
     openMenu();
     return;
@@ -1053,9 +1075,9 @@ function frame() {
       vx * dt,
       vz * dt,
       avatarRadius(),
-      world.solids,
+      waiting ? waitingRoom.solids : world.solids,
     );
-    avatar.position.set(solved.x, surfaceY(solved.x, solved.z), solved.z);
+    avatar.position.set(solved.x, waiting ? 0.02 : surfaceY(solved.x, solved.z), solved.z);
     updateAvatar(avatar, dt, motionSpeed, false);
     if (press.a && currentItem) useItem(currentItem);
   } else if (state.mode === 'rest') {
@@ -1190,14 +1212,15 @@ function frame() {
   }
 
   const actor = state.mode === 'drive' ? carRig.position : avatar.position;
-  currentItem = state.mode === 'foot' ? nearestItem(actor.x, actor.z, world.items) : null;
+  const waitingStation = waiting && state.mode === 'foot' ? waitingRoom.nearest(actor.x, actor.z) : null;
+  currentItem = waiting ? waitingStation : (state.mode === 'foot' ? nearestItem(actor.x, actor.z, world.items) : null);
 
   if (state.mode === 'rest') ui.setPrompt('A · Stand up');
   else if (state.mode === 'foot') ui.setPrompt(currentItem ? currentItem.prompt : null);
   else ui.setPrompt(null);
 
   if (!uiLocked && state.mode !== 'drive') ui.setMode(state.mode);
-  ui.setZone(placeName(actor.x, actor.z));
+  ui.setZone(waiting ? 'Waiting room' : placeName(actor.x, actor.z));
 
   if (state.mode === 'place') {
     placement.writeCamera(camera);
@@ -1208,7 +1231,7 @@ function frame() {
   const driving = state.mode === 'drive';
   const pace = Math.min(1, Math.abs(state.speed) / 32);
   if (driving) cam.driveDist = Math.max(3.8, Math.min(40, cam.driveDist));
-  else cam.dist = Math.max(2.3, Math.min(34, cam.dist));
+  else cam.dist = Math.max(2.3, Math.min(waiting ? 2.8 : 34, cam.dist));
   const viewYaw = driving ? state.driveYaw + cam.lookYaw : cam.yaw;
   const pitch = driving ? DRIVE_PITCH + cam.lookPitch : cam.pitch;
   const offset = cameraOffset(viewYaw, pitch, 1);
@@ -1248,7 +1271,7 @@ function frame() {
       const sx = actor.x + ox * sample;
       const sy = focusY + oy * sample;
       const sz = actor.z + oz * sample;
-      if (world.cameraBlocked(sx, sy, sz, { ceilings: false, home: false })) {
+      if (waiting ? waitingCameraBlocked(sx, sz) : world.cameraBlocked(sx, sy, sz, { ceilings: false, home: false })) {
         dist = Math.max(2.3, sample - 0.08);
         break;
       }
