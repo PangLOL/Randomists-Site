@@ -57,7 +57,12 @@ const gyroPrompt = document.getElementById('gyro-prompt');
 function syncGyroPrompt() {
   if (!gyroPrompt) return;
   const driving = document.body.dataset.mode === 'drive';
-  gyroPrompt.hidden = !driving || gyro.state.active;
+  gyroPrompt.hidden = !driving;
+  if (!driving) return;
+  const active = Boolean(gyro.state.active);
+  gyroPrompt.textContent = active ? 'Motion off' : 'Motion control';
+  gyroPrompt.setAttribute('aria-pressed', active ? 'true' : 'false');
+  gyroPrompt.setAttribute('aria-label', active ? 'Disable motion control' : 'Motion control');
 }
 const gyro = createGyro(syncGyroPrompt);
 syncGyroPrompt();
@@ -66,6 +71,11 @@ syncGyroPrompt();
 // made there fails and tilt steering never starts.
 gyroPrompt?.addEventListener('click', (event) => {
   event.stopPropagation();
+  if (gyro.state.active) {
+    gyro.disable();
+    syncGyroPrompt();
+    return;
+  }
   gyro.requestFromTap().finally(syncGyroPrompt);
 });
 window.addEventListener('keydown', (event) => {
