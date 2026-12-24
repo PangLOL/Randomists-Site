@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { markStructure } from './occlusion.js';
+import { readPlayerName } from './playerName.js';
 
 // The waiting room sits far from the map so the loading world stays out of view.
 export const WAITING_ORIGIN = { x: -90, z: -90 };
@@ -166,6 +167,63 @@ function destinationSign() {
   return sign;
 }
 
+function boothSignTexture(name) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 768;
+  canvas.height = 420;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#2a2d34';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = '#f3f1ea';
+  ctx.lineWidth = 12;
+  ctx.strokeRect(16, 16, canvas.width - 32, canvas.height - 32);
+  ctx.fillStyle = ART_FG;
+  ctx.textAlign = 'center';
+  ctx.font = '700 42px Trebuchet MS, sans-serif';
+  ctx.fillText('PARTICIPATION', 384, 108);
+  ctx.font = '700 64px Trebuchet MS, sans-serif';
+  ctx.fillText('Sign your name', 384, 196);
+  ctx.font = '32px Trebuchet MS, sans-serif';
+  ctx.fillText(name ? name : 'Walk up and press A', 384, 292);
+  ctx.font = '26px Trebuchet MS, sans-serif';
+  ctx.fillText(name ? 'Press A to change it' : 'Needed before you leave', 384, 348);
+  return canvasTexture(canvas);
+}
+
+function createBooth(name) {
+  const booth = new THREE.Group();
+  booth.name = 'participation-booth';
+  // In front of the art wall, facing back into the room.
+  booth.position.set(0, 0, 2.28);
+
+  const bodyMat = new THREE.MeshStandardMaterial({ color: '#3a3d44', roughness: 0.62 });
+  const topMat = new THREE.MeshStandardMaterial({ color: '#d7d2c8', roughness: 0.48 });
+  const postMat = new THREE.MeshStandardMaterial({ color: '#2a2d34', roughness: 0.55 });
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.86, 0.52), bodyMat);
+  body.position.set(0, 0.43, 0);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.07, 0.64), topMat);
+  top.position.set(0, 0.9, 0);
+  const leftPost = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.22, 0.08), postMat);
+  leftPost.position.set(-0.72, 1.48, 0.18);
+  const rightPost = leftPost.clone();
+  rightPost.position.x = 0.72;
+  const board = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.78, 0.06), postMat);
+  board.position.set(0, 1.62, 0.2);
+
+  const signTexture = boothSignTexture(name);
+  const sign = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.58, 0.68),
+    new THREE.MeshBasicMaterial({ map: signTexture }),
+  );
+  sign.position.set(0, 1.62, 0.16);
+  sign.rotation.y = Math.PI;
+
+  booth.add(body, top, leftPost, rightPost, board, sign);
+  markStructure(booth, 'waiting-booth');
+  return { booth, sign, signTexture };
+}
+
 function markWaitingWalls(root) {
   root.traverse((node) => {
     if (!node.isMesh) return;
@@ -182,6 +240,8 @@ export function waitingSolids(origin = WAITING_ORIGIN) {
     solid(x - 3.9, x + 3.9, z - 3.9, z - 3.55),
     solid(x + 3.55, x + 3.9, z - 3.9, z + 3.9),
     solid(x - 3.9, x - 3.55, z - 3.9, z + 3.9),
+    // Booth counter in front of the art wall. Players stop on the room side.
+    solid(x - 0.86, x + 0.86, z + 1.96, z + 2.62),
   ];
 }
 
@@ -251,6 +311,10 @@ export function createWaitingRoom(scene) {
   markStructure(sign, 'waiting-sign');
   group.add(sign);
 
+  let playerName = readPlayerName();
+  const boothParts = createBooth(playerName);
+  group.add(boothParts.booth);
+
   const buttonRoots = [];
   let loaded = false;
   let progress = 0;
@@ -262,12 +326,24 @@ export function createWaitingRoom(scene) {
   });
 
   const stations = [
-    { id: 'intro', x: origin.x, z: origin.z + 2.3, prompt: 'Introduction' },
+    { id: 'booth', x: origin.x, z: origin.z + 1.55, prompt: 'A · Sign your name' },
     { id: 'look', x: origin.x + 2.3, z: origin.z, prompt: 'A · Look in the mirror' },
     { id: 'room', x: origin.x, z: origin.z - 2.2, prompt: 'A · Use the computer' },
     { id: 'garage', x: origin.x - 2.15, z: origin.z + 0.95, prompt: 'A · Garage' },
     { id: 'circuit', x: origin.x - 2.15, z: origin.z - 0.95, prompt: 'A · Circuit' },
   ];
+
+  function buttonsReady() {
+    return loaded && Boolean(playerName);
+  }
+
+  function paintBooth(name) {
+    const next = boothSignTexture(name);
+    const previous = boothParts.sign.material.map;
+    boothParts.sign.material.map = next;
+    boothParts.sign.material.needsUpdate = true;
+    previous?.dispose();
+  }
 
   const ready = Promise.all([
     loadGlb('/assets/waiting/room.glb'),
@@ -330,11 +406,11 @@ export function createWaitingRoom(scene) {
       // The fill grows toward local +X, which is world -Z after the quarter turn.
       fill.position.z = 1.1 * (1 - progress);
       loaded = progress >= 1;
-      if (!loaded) setButtonLit(false);
+      if (!buttonsReady()) setButtonLit(false);
       fill.material.emissiveIntensity = 0.4 + progress * 1.4;
     },
     tick(time) {
-      if (!loaded) {
+      if (!buttonsReady()) {
         setButtonLit(false);
         return;
       }
@@ -345,22 +421,35 @@ export function createWaitingRoom(scene) {
       return loaded;
     },
     buttonLit() {
-      return loaded;
+      return buttonsReady();
+    },
+    playerName() {
+      return playerName;
+    },
+    setPlayerName(name) {
+      playerName = name || '';
+      paintBooth(playerName);
+      if (!buttonsReady()) setButtonLit(false);
     },
     nearest(x, z) {
       let best = null;
       let bestDist = 1.35;
       for (const station of stations) {
         const dist = Math.hypot(station.x - x, station.z - z);
-        const reach = station.id === 'garage' || station.id === 'circuit' ? 0.92 : 1.35;
+        const reach = station.id === 'garage' || station.id === 'circuit' ? 0.92 : station.id === 'booth' ? 1.15 : 1.35;
         if (dist < reach && dist < bestDist) {
           best = station;
           bestDist = dist;
         }
       }
       if (!best) return null;
-      if ((best.id === 'garage' || best.id === 'circuit') && !loaded) return { ...best, prompt: 'Still loading' };
-      if (best.id === 'intro') return { ...best, prompt: null };
+      if (best.id === 'booth') {
+        return { ...best, prompt: playerName ? 'A · Change your name' : 'A · Sign your name' };
+      }
+      if (best.id === 'garage' || best.id === 'circuit') {
+        if (!playerName) return { ...best, prompt: 'Enter a name at the booth' };
+        if (!loaded) return { ...best, prompt: 'Still loading' };
+      }
       return best;
     },
     hide() {

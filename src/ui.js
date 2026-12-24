@@ -192,6 +192,64 @@ export function createUI() {
       menu.hidden = true;
     },
 
+    openNameEntry({ name, onSave }) {
+      sheetTitle.textContent = 'Participation';
+      sheetBody.replaceChildren();
+      const copy = document.createElement('p');
+      copy.textContent = name
+        ? 'This name is saved on this device for lap records. You can change it here.'
+        : 'Enter the name lap records should use. The Garage and Circuit buttons stay locked until a name is saved.';
+      sheetBody.append(copy);
+      const label = document.createElement('label');
+      label.className = 'name-field';
+      label.textContent = 'Name';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.name = 'player-name';
+      input.maxLength = 16;
+      input.autocomplete = 'nickname';
+      input.enterKeyHint = 'done';
+      input.value = name || '';
+      input.setAttribute('aria-label', 'Name');
+      label.append(input);
+      const error = document.createElement('p');
+      error.className = 'name-error';
+      error.hidden = true;
+      sheetBody.append(label, error);
+      sheetStats.replaceChildren();
+      sheetActions.replaceChildren();
+      const save = document.createElement('button');
+      save.type = 'button';
+      save.className = 'primary';
+      save.textContent = 'Save name';
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'secondary';
+      close.textContent = 'Close';
+      const submit = () => {
+        const result = onSave?.(input.value);
+        if (result && result.ok === false) {
+          error.hidden = false;
+          error.textContent = result.reason || 'Enter a name.';
+          input.focus();
+          return;
+        }
+      };
+      save.addEventListener('click', submit);
+      close.addEventListener('click', () => api.onSheetClose?.());
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          submit();
+        }
+      });
+      sheetActions.append(save, close);
+      sheet.hidden = false;
+      document.body.dataset.mode = 'inspect';
+      prompt.hidden = true;
+      window.setTimeout(() => input.focus(), 0);
+    },
+
     openSheet({ title, paragraphs, stats, actions }) {
       sheetTitle.textContent = title;
       sheetBody.replaceChildren();

@@ -34,6 +34,7 @@ import { surfaceContactImpulse } from './surfaceDrag.js';
 import { createGyro } from './gyro.js';
 import { driveDisplayState, enterDriveDisplay, leaveDriveDisplay } from './driveDisplay.js';
 import { createWaitingRoom } from './waitingRoom.js';
+import { readPlayerName, savePlayerName } from './playerName.js';
 import {
   drawSpeedLines,
   kartAtStrokeSpeed,
@@ -592,7 +593,27 @@ function syncWaitingVisibility() {
 const GARAGE_SPAWN = { x: 3.2, z: 4.4 };
 const CIRCUIT_SPAWN = { x: 207.5, z: 178.8 };
 
+function openNameBooth() {
+  state.mode = 'inspect';
+  ui.setMode('inspect');
+  ui.openNameEntry({
+    name: waitingRoom.playerName() || readPlayerName(),
+    onSave(value) {
+      const saved = savePlayerName(value);
+      if (!saved.ok) return saved;
+      waitingRoom.setPlayerName(saved.name);
+      closeSheet();
+      ui.toast(`Name saved: ${saved.name}`);
+      return saved;
+    },
+  });
+}
+
 function leaveWaitingRoom(destination) {
+  if (!waitingRoom.playerName()) {
+    ui.toast('Enter a name at the booth');
+    return;
+  }
   if (!waitingRoom.isLoaded()) {
     ui.toast('Still loading');
     return;
@@ -608,7 +629,8 @@ function leaveWaitingRoom(destination) {
 function useItem(item) {
   ui.hideHint();
   if (waiting) {
-    if (item.id === 'look') look.open();
+    if (item.id === 'booth') openNameBooth();
+    else if (item.id === 'look') look.open();
     else if (item.id === 'room') roomPanel.open();
     else if (item.id === 'garage') leaveWaitingRoom('garage');
     else if (item.id === 'circuit') leaveWaitingRoom('circuit');
