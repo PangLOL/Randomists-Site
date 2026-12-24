@@ -589,7 +589,10 @@ function syncWaitingVisibility() {
   }
 }
 
-function leaveWaitingRoom() {
+const GARAGE_SPAWN = { x: 3.2, z: 4.4 };
+const CIRCUIT_SPAWN = { x: 207.5, z: 178.8 };
+
+function leaveWaitingRoom(destination) {
   if (!waitingRoom.isLoaded()) {
     ui.toast('Still loading');
     return;
@@ -597,7 +600,8 @@ function leaveWaitingRoom() {
   waiting = false;
   waitingRoom.hide();
   syncWaitingVisibility();
-  avatar.position.set(spawn.x, surfaceY(spawn.x, spawn.z), spawn.z);
+  const dest = destination === 'circuit' ? CIRCUIT_SPAWN : GARAGE_SPAWN;
+  avatar.position.set(dest.x, surfaceY(dest.x, dest.z), dest.z);
   cam.yaw = avatar.rotation.y;
 }
 
@@ -606,7 +610,8 @@ function useItem(item) {
   if (waiting) {
     if (item.id === 'look') look.open();
     else if (item.id === 'room') roomPanel.open();
-    else if (item.id === 'exit') leaveWaitingRoom();
+    else if (item.id === 'garage') leaveWaitingRoom('garage');
+    else if (item.id === 'circuit') leaveWaitingRoom('circuit');
     return;
   }
   if (item.kind === 'menu') {
@@ -1402,6 +1407,7 @@ function frame() {
   remotes.update(dt);
   syncSpeedLines();
   syncWaitingVisibility();
+  if (waiting) waitingRoom.tick(clock.elapsedTime);
   composer.render();
 }
 
