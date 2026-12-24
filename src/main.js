@@ -40,6 +40,23 @@ import {
   speedLineFrameIndex,
   speedLineHold,
 } from './speedLines.js';
+import { BOOT_FILES, createLoadProgress, installLoadTracking, paintLoadProgress } from './loadProgress.js';
+
+const loadProgress = createLoadProgress();
+const bootPath = /^\/circuit\/?$/.test(location.pathname) ? '/circuit' : '/';
+// Seed known first-visit files before progress is published, including the
+// waiting-room meshes. Otherwise finished HTML/JS can pin the bar at 99%.
+loadProgress.seed(BOOT_FILES.filter(([id]) => id !== '/' && id !== '/circuit'));
+loadProgress.seed([
+  ['/assets/waiting/room.glb', 8276],
+  ['/assets/waiting/frame.glb', 4028],
+  ['/assets/waiting/mirror.glb', 14604],
+  ['/assets/waiting/pc.glb', 24264],
+  ['/assets/waiting/neon.glb', 3816],
+  ['/assets/waiting/button.glb', 15980],
+]);
+loadProgress.ensure(bootPath, 7533);
+installLoadTracking(loadProgress);
 
 const rootStyle = document.documentElement.style;
 rootStyle.setProperty('--brand-hash-magenta', BRAND.hashMagenta);
@@ -191,22 +208,28 @@ const loadingScreen = document.getElementById('loading-screen');
 const loadingFill = document.getElementById('loading-fill');
 const loadingPercent = document.getElementById('loading-percent');
 const loadingLabel = document.getElementById('loading-label');
-const loadingStages = ['ground', 'grass', 'city', 'cad', 'curbs', 'kart', 'cars'];
-const loadingSeen = new Set();
-
-function setLoadingProgress(stage, label) {
-  if (stage) loadingSeen.add(stage);
-  const pct = Math.min(100, Math.round((loadingSeen.size / loadingStages.length) * 100));
-  if (loadingFill) loadingFill.style.width = `${pct}%`;
-  if (loadingPercent) loadingPercent.textContent = `${pct}%`;
-  if (loadingLabel && label) loadingLabel.textContent = label;
-  waitingRoom.setProgress(loadingSeen.size / loadingStages.length);
+function paintLoading(label) {
+  paintLoadProgress(loadProgress, {
+    fill: loadingFill,
+    percent: loadingPercent,
+    label: loadingLabel,
+    labelText: label,
+  });
+  if (!loadProgress.finished) waitingRoom.setProgress(loadProgress.ratio());
 }
 
+function setLoadingProgress(_stage, label) {
+  paintLoading(label);
+}
+
+loadProgress.onChange(() => {
+  if (loadProgress.finished) return;
+  paintLoading();
+});
+
 function revealWorld() {
-  if (loadingFill) loadingFill.style.width = '100%';
-  if (loadingPercent) loadingPercent.textContent = '100%';
-  if (loadingLabel) loadingLabel.textContent = 'Ready';
+  loadProgress.markFinished();
+  paintLoading('Ready');
   // Loading finishing does not leave the waiting room. The player may still
   // be customising, so the red button is what exits.
   waitingRoom.setProgress(1);
