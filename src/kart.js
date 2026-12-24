@@ -4,7 +4,8 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 // Lighter and shorter than the private car, with a quicker wheel and a
 // lower top speed. Mass is relative to the car: the same surface impulse
-// changes the kart's velocity by 1/mass.
+// changes the kart's velocity by 1/mass. Top speed is the straight-line
+// cap; steering lowers it in kartDrive.js.
 export const KART_HANDLING = {
   id: 'kart',
   name: 'Go-kart',
