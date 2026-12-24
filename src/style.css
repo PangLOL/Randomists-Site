@@ -905,7 +905,41 @@ body[data-mode="drive"] .gb-slider {
   color: #111;
 }
 
-.position-prompt {
+.lap-timer {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 16;
+  min-width: 132px;
+  padding: 8px 14px 10px;
+  border-radius: 14px;
+  background: rgba(17, 17, 17, 0.82);
+  color: #fff;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.lap-timer[hidden] {
+  display: none;
+}
+
+.lap-timer-label,
+.lap-timer-last {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.lap-timer-value {
+  margin: 2px 0 0;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.lap-board {
   position: fixed;
   top: max(12px, env(safe-area-inset-top));
   right: max(12px, env(safe-area-inset-right));
@@ -918,32 +952,27 @@ body[data-mode="drive"] .gb-slider {
   pointer-events: auto;
 }
 
-.position-prompt[hidden] {
+.lap-board[hidden] {
   display: none;
 }
 
-.position-lead,
-.position-now {
-  margin: 0 0 8px;
-  font-size: 14px;
-  line-height: 1.35;
-}
-
-.position-now {
-  font-weight: 700;
-}
-
-.position-picks {
+.lap-board-head {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin-bottom: 8px;
 }
 
-.position-picks button,
-.position-cycle {
-  min-height: 36px;
-  padding: 6px 10px;
+.lap-board-head p {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.lap-board-head button {
+  min-height: 32px;
+  padding: 4px 10px;
   border: 2px solid #111;
   border-radius: 10px;
   background: #fff;
@@ -952,9 +981,33 @@ body[data-mode="drive"] .gb-slider {
   cursor: pointer;
 }
 
-.position-picks button.is-picked {
-  background: #111;
-  color: #fff;
+.lap-board-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lap-board-list li {
+  display: grid;
+  grid-template-columns: 36px 1fr auto;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 13px;
+}
+
+.lap-board-place {
+  font-weight: 800;
+}
+
+.lap-board-time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.lap-board-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 .toast {

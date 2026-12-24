@@ -40,13 +40,20 @@ import {
   speedLineHold,
 } from './speedLines.js';
 import {
-  clampPosition,
   createPositionMarker,
   loadPositionFont,
   updatePositionMarker,
 } from './positionMarker.js';
-import { mountPositionUi } from './positionUi.js';
 import { startLineCenter } from './startLine.js';
+import { createLapTimer } from './lapTiming.js';
+import { mountLapUi } from './lapUi.js';
+import {
+  fetchLeaderboard,
+  lapMakesBoard,
+  storedPlayerName,
+  submitLapTime,
+} from './leaderboardClient.js';
+import { entryForName, formatLapTime } from '../shared/leaderboard.js';
 import { BOOT_FILES, createLoadProgress, installLoadTracking, paintLoadProgress } from './loadProgress.js';
 
 const loadProgress = createLoadProgress();
@@ -238,7 +245,7 @@ Promise.allSettled([
 ]).then(() => {
   revealWorld();
   worldRevealed = true;
-  beginPositionScaffold();
+  revealLapBoard();
 });
 
 const state = {
@@ -340,22 +347,16 @@ const room = createRoomClient({
       remotes.welcome(message.peers || []);
       syncRoomPanel(true);
       ui.toast(remotes.count() ? 'Joined. They can see your look.' : 'Room ready. Share the code.');
-      if (!clampPosition(pageParams.get('pos'))) {
-        setLocalPosition(clampPosition(remotes.count() + 1) || localPosition || 1);
-      }
-      syncRemoteMarkers();
       return;
     }
     if (message.t === 'joined') {
       remotes.upsert(message);
       syncRoomPanel();
-      syncRemoteMarkers();
       return;
     }
     if (message.t === 'left') {
       remotes.remove(message.id);
       syncRoomPanel();
-      syncRemoteMarkers();
       return;
     }
     if (message.t === 'pose') {
@@ -409,83 +410,98 @@ const previewHost = (() => {
 const pageParams = new URLSearchParams(location.search);
 const topDownReview = previewHost && Boolean(pageParams.get('topdown'));
 let positionFont = null;
-let localPosition = clampPosition(pageParams.get('pos'));
-let positionPrompted = false;
 let worldRevealed = false;
-let positionUi = null;
+let charmPlace = null;
+let boardEntries = [];
+let boardShared = false;
+const lapTimer = createLapTimer();
 const localMarker = new THREE.Group();
 localMarker.name = 'local-position-marker';
 scene.add(localMarker);
-const remoteMarkers = new Map();
 
 function fillLocalMarker() {
   while (localMarker.children.length) {
     const child = localMarker.children[0];
     localMarker.remove(child);
   }
-  if (!localPosition) return;
-  localMarker.add(createPositionMarker(localPosition, positionFont));
+  if (!charmPlace) return;
+  localMarker.add(createPositionMarker(charmPlace, positionFont));
 }
 
-function setLocalPosition(next) {
-  localPosition = clampPosition(next);
+function setCharmPlace(next) {
+  charmPlace = next || null;
   fillLocalMarker();
-  positionUi?.setPosition(localPosition);
 }
 
-function cycleLocalPosition() {
-  const next = localPosition ? (localPosition % 5) + 1 : 1;
-  setLocalPosition(next);
+async function refreshBoard() {
+  const board = await fetchLeaderboard();
+  boardEntries = board.entries;
+  boardShared = board.shared;
+  lapUi.setBoard(boardEntries, boardShared);
+  return board;
 }
 
-positionUi = mountPositionUi({
-  onPick: (position) => setLocalPosition(position),
-  onCycle: () => cycleLocalPosition(),
-});
-fillLocalMarker();
+const lapUi = mountLapUi();
 
-function syncRemoteMarkers() {
-  const avatars = remotes.list();
-  const keep = new Set(avatars);
-  for (const [avatarNode, marker] of remoteMarkers) {
-    if (keep.has(avatarNode)) continue;
-    scene.remove(marker);
-    remoteMarkers.delete(avatarNode);
-  }
-  avatars.forEach((remoteAvatar, index) => {
-    const slot = clampPosition(index + (localPosition ? 2 : 1));
-    if (!slot) return;
-    let marker = remoteMarkers.get(remoteAvatar);
-    if (!marker || marker.userData.position !== slot) {
-      if (marker) scene.remove(marker);
-      marker = createPositionMarker(slot, positionFont);
-      scene.add(marker);
-      remoteMarkers.set(remoteAvatar, marker);
-    }
-  });
-}
-
-function beginPositionScaffold() {
-  if (!worldRevealed || !positionUi) return;
+function revealLapBoard() {
+  if (!worldRevealed) return;
   const onCircuit = circuitSpawn || zoneAt(avatar.position.x, avatar.position.z) === 'circuit';
-  if (!onCircuit && !localPosition) return;
-  if (!positionPrompted) {
-    positionPrompted = true;
-    positionUi.show();
-    ui.toast('You have a starting position to fill in.');
+  if (!onCircuit) {
+    lapUi.hideBoard();
+    return;
   }
-  if (!localPosition) setLocalPosition(1);
-  else positionUi.setPosition(localPosition);
+  lapUi.showBoard();
+  void refreshBoard();
+}
+
+let lastBoardPoll = 0;
+function pollLapBoard(now) {
+  if (!worldRevealed) return;
+  const onCircuit = circuitSpawn || zoneAt(avatar.position.x, avatar.position.z) === 'circuit';
+  if (!onCircuit) return;
+  if (now - lastBoardPoll < 8000) return;
+  lastBoardPoll = now;
+  void refreshBoard();
+}
+
+async function onLapCompleted(lapMs) {
+  await refreshBoard();
+  const name = storedPlayerName();
+  const held = name ? entryForName(boardEntries, name) : null;
+  if (!name) {
+    if (held) setCharmPlace(held.rank);
+    else setCharmPlace(null);
+    ui.toast(`Lap ${formatLapTime(lapMs)} was not posted. No participation name is stored.`);
+    return;
+  }
+  if (!lapMakesBoard(boardEntries, name, lapMs)) {
+    if (held) setCharmPlace(held.rank);
+    else setCharmPlace(null);
+    ui.toast(`Lap ${formatLapTime(lapMs)}: no new board place.`);
+    return;
+  }
+  const result = await submitLapTime({ name, timeMs: lapMs });
+  if (result.entries) {
+    boardEntries = result.entries;
+    boardShared = result.shared;
+    lapUi.setBoard(boardEntries, boardShared);
+  }
+  if (!result.ok) {
+    const again = entryForName(boardEntries, name);
+    setCharmPlace(again?.rank || null);
+    ui.toast(result.reason || 'That lap was not posted.');
+    return;
+  }
+  setCharmPlace(result.rank);
+  ui.toast(`${name} is ${result.rank} on the lap board.`);
 }
 
 void loadPositionFont().then((font) => {
   positionFont = font;
   fillLocalMarker();
-  syncRemoteMarkers();
 });
 
-if (worldRevealed) beginPositionScaffold();
-else if (circuitSpawn || localPosition) positionUi.show();
+if (worldRevealed) revealLapBoard();
 if (topDownReview) scene.fog = null;
 
 applyLinkedServer();
@@ -882,6 +898,7 @@ function driveVehicle(mesh, kind) {
   ui.setPrompt(null);
   ui.hideHint();
   ui.toast(kind === 'kart' ? 'Go-kart' : 'Coupe');
+  lapTimer.reset();
 }
 
 function exitCar() {
@@ -917,6 +934,7 @@ function exitCar() {
   state.mode = 'foot';
   ui.setMode('foot');
   syncGyroPrompt();
+  lapTimer.reset();
 }
 
 function sampleSurfaceContacts(x, z, y, patches, vx, vz, yawRate) {
@@ -1330,7 +1348,28 @@ function frame() {
 
   if (!uiLocked && state.mode !== 'drive') ui.setMode(state.mode);
   ui.setZone(placeName(actor.x, actor.z));
-  if (!positionPrompted && zoneAt(actor.x, actor.z) === 'circuit') beginPositionScaffold();
+  const kartingNow = state.mode === 'drive' && state.vehicle === 'kart';
+  const lapNow = performance.now();
+  const lapUpdate = lapTimer.update({
+    x: actor.x,
+    z: actor.z,
+    karting: kartingNow,
+    now: lapNow,
+  });
+  if (lapUpdate.event === 'start') ui.toast('Lap timer started.');
+  if (lapUpdate.event === 'lap') void onLapCompleted(lapUpdate.lapMs);
+  const onCircuitNow = circuitSpawn || zoneAt(actor.x, actor.z) === 'circuit';
+  if (worldRevealed && onCircuitNow) {
+    lapUi.showBoard();
+    pollLapBoard(lapNow);
+  } else if (worldRevealed) lapUi.hideBoard();
+  lapUi.setTimer({
+    visible: kartingNow,
+    running: lapUpdate.running,
+    lapCount: lapUpdate.lapCount,
+    currentMs: lapUpdate.currentMs,
+    lastLapMs: lapUpdate.lastLapMs,
+  });
 
   if (topDownReview) {
     const line = startLineCenter();
@@ -1446,13 +1485,6 @@ function frame() {
 
   remotes.update(dt);
   updatePositionMarker(localMarker, avatar, camera, time);
-  syncRemoteMarkers();
-  let remoteIndex = 0;
-  for (const remoteAvatar of remotes.list()) {
-    const marker = remoteMarkers.get(remoteAvatar);
-    if (marker) updatePositionMarker(marker, remoteAvatar, camera, time + remoteIndex);
-    remoteIndex += 1;
-  }
   syncSpeedLines();
   composer.render();
 }
@@ -1552,14 +1584,11 @@ if (import.meta.env.DEV) {
     get roomCode() {
       return room.code();
     },
-    setPosition(position) {
-      setLocalPosition(position);
+    get charmPlace() {
+      return charmPlace;
     },
-    cyclePosition() {
-      cycleLocalPosition();
-    },
-    get position() {
-      return localPosition;
+    get lap() {
+      return lapTimer.snapshot(performance.now());
     },
     startLine: startLineCenter(),
     show(id) {
