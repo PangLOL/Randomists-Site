@@ -180,13 +180,13 @@ function boothSignTexture(name) {
   ctx.fillStyle = ART_FG;
   ctx.textAlign = 'center';
   ctx.font = '700 42px Trebuchet MS, sans-serif';
-  ctx.fillText('PARTICIPATION', 384, 108);
-  ctx.font = '700 64px Trebuchet MS, sans-serif';
-  ctx.fillText('Sign your name', 384, 196);
+  ctx.fillText('NAME CHANGE', 384, 108);
+  ctx.font = '700 56px Trebuchet MS, sans-serif';
+  ctx.fillText('Change your name', 384, 196);
   ctx.font = '32px Trebuchet MS, sans-serif';
   ctx.fillText(name ? name : 'Walk up and press A', 384, 292);
   ctx.font = '26px Trebuchet MS, sans-serif';
-  ctx.fillText(name ? 'Press A to change it' : 'Needed before you leave', 384, 348);
+  ctx.fillText('Press A to change it', 384, 348);
   return canvasTexture(canvas);
 }
 
@@ -326,7 +326,7 @@ export function createWaitingRoom(scene) {
   });
 
   const stations = [
-    { id: 'booth', x: origin.x, z: origin.z + 1.55, prompt: 'A · Sign your name' },
+    { id: 'booth', x: origin.x, z: origin.z + 1.55, prompt: 'A · Change your name' },
     { id: 'look', x: origin.x + 2.3, z: origin.z, prompt: 'A · Look in the mirror' },
     { id: 'room', x: origin.x, z: origin.z - 2.2, prompt: 'A · Use the computer' },
     { id: 'garage', x: origin.x - 2.15, z: origin.z + 0.95, prompt: 'A · Garage' },
@@ -334,7 +334,7 @@ export function createWaitingRoom(scene) {
   ];
 
   function buttonsReady() {
-    return loaded && Boolean(playerName);
+    return loaded;
   }
 
   function paintBooth(name) {
@@ -429,7 +429,6 @@ export function createWaitingRoom(scene) {
     setPlayerName(name) {
       playerName = name || '';
       paintBooth(playerName);
-      if (!buttonsReady()) setButtonLit(false);
     },
     nearest(x, z) {
       let best = null;
@@ -444,11 +443,10 @@ export function createWaitingRoom(scene) {
       }
       if (!best) return null;
       if (best.id === 'booth') {
-        return { ...best, prompt: playerName ? 'A · Change your name' : 'A · Sign your name' };
+        return { ...best, prompt: 'A · Change your name' };
       }
-      if (best.id === 'garage' || best.id === 'circuit') {
-        if (!playerName) return { ...best, prompt: 'Enter a name at the booth' };
-        if (!loaded) return { ...best, prompt: 'Still loading' };
+      if ((best.id === 'garage' || best.id === 'circuit') && !loaded) {
+        return { ...best, prompt: 'Still loading' };
       }
       return best;
     },

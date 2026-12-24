@@ -1,4 +1,4 @@
-// The waiting-room booth stores the display name as a plain trimmed string.
+// The waiting room stores the display name as a plain trimmed string.
 // `randomists.playerName` is the key this branch was asked to write.
 // The lap-record branch reads `randomists.player.name` and accepts that same
 // plain string, so both keys are kept in step until the boards share one key.

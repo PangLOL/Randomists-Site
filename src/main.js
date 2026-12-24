@@ -494,6 +494,7 @@ ui.onExitCar = () => {
   if (state.mode === 'drive') exitCar();
 };
 ui.onSheetClose = () => closeSheet();
+if (nameGateActive()) openNameGate();
 
 const logoMenu = document.getElementById('logo-menu');
 function setLogoMenu(open) {
@@ -512,6 +513,7 @@ const mapPanel = document.getElementById('map-panel');
 const mapToggle = document.getElementById('map-toggle');
 
 function setMapOpen(open) {
+  if (open && nameGateActive()) return;
   mapPanel.hidden = !open;
   mapToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
@@ -557,7 +559,15 @@ function closeMenu() {
   ui.setMode('foot');
 }
 
+function nameGateActive() {
+  return waiting && !readPlayerName();
+}
+
 function closeSheet() {
+  if (nameGateActive()) {
+    openNameGate();
+    return;
+  }
   ui.closeSheet();
   if (state.mode === 'inspect') {
     state.mode = 'foot';
@@ -593,11 +603,12 @@ function syncWaitingVisibility() {
 const GARAGE_SPAWN = { x: 3.2, z: 4.4 };
 const CIRCUIT_SPAWN = { x: 207.5, z: 178.8 };
 
-function openNameBooth() {
+function openNameEntrySheet({ required }) {
   state.mode = 'inspect';
   ui.setMode('inspect');
   ui.openNameEntry({
     name: waitingRoom.playerName() || readPlayerName(),
+    required,
     onSave(value) {
       const saved = savePlayerName(value);
       if (!saved.ok) return saved;
@@ -609,11 +620,15 @@ function openNameBooth() {
   });
 }
 
+function openNameGate() {
+  openNameEntrySheet({ required: true });
+}
+
+function openNameBooth() {
+  openNameEntrySheet({ required: false });
+}
+
 function leaveWaitingRoom(destination) {
-  if (!waitingRoom.playerName()) {
-    ui.toast('Enter a name at the booth');
-    return;
-  }
   if (!waitingRoom.isLoaded()) {
     ui.toast('Still loading');
     return;
@@ -1126,7 +1141,8 @@ function frame() {
   }
   const press = input.consumePress();
   const look = input.consumeLook();
-  const uiLocked = state.mode === 'menu' || state.mode === 'inspect' || state.mode === 'place';
+  if (nameGateActive() && !ui.sheetOpen()) openNameGate();
+  const uiLocked = state.mode === 'menu' || state.mode === 'inspect' || state.mode === 'place' || nameGateActive();
 
   if (!uiLocked && (look.dx || look.dy)) {
     // The landscape hold turns the stage clockwise. A finger moving down

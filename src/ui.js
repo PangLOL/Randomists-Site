@@ -192,13 +192,14 @@ export function createUI() {
       menu.hidden = true;
     },
 
-    openNameEntry({ name, onSave }) {
-      sheetTitle.textContent = 'Participation';
+    openNameEntry({ name, onSave, required = false }) {
+      sheet.dataset.required = required ? '1' : '';
+      sheetTitle.textContent = required ? 'Your name' : 'Change name';
       sheetBody.replaceChildren();
       const copy = document.createElement('p');
-      copy.textContent = name
-        ? 'This name is saved on this device for lap records. You can change it here.'
-        : 'Enter the name lap records should use. The Garage and Circuit buttons stay locked until a name is saved.';
+      copy.textContent = required
+        ? 'Enter a name to walk around. An empty name does not count.'
+        : 'This name is saved on this device. You can change it here.';
       sheetBody.append(copy);
       const label = document.createElement('label');
       label.className = 'name-field';
@@ -221,11 +222,7 @@ export function createUI() {
       const save = document.createElement('button');
       save.type = 'button';
       save.className = 'primary';
-      save.textContent = 'Save name';
-      const close = document.createElement('button');
-      close.type = 'button';
-      close.className = 'secondary';
-      close.textContent = 'Close';
+      save.textContent = required ? 'Continue' : 'Save name';
       const submit = () => {
         const result = onSave?.(input.value);
         if (result && result.ok === false) {
@@ -236,18 +233,29 @@ export function createUI() {
         }
       };
       save.addEventListener('click', submit);
-      close.addEventListener('click', () => api.onSheetClose?.());
       input.addEventListener('keydown', (event) => {
         if (event.key === 'Enter') {
           event.preventDefault();
           submit();
         }
       });
-      sheetActions.append(save, close);
+      sheetActions.append(save);
+      if (!required) {
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'secondary';
+        close.textContent = 'Close';
+        close.addEventListener('click', () => api.onSheetClose?.());
+        sheetActions.append(close);
+      }
       sheet.hidden = false;
       document.body.dataset.mode = 'inspect';
       prompt.hidden = true;
       window.setTimeout(() => input.focus(), 0);
+    },
+
+    nameEntryRequired() {
+      return sheet.dataset.required === '1' && !sheet.hidden;
     },
 
     openSheet({ title, paragraphs, stats, actions }) {
@@ -276,6 +284,7 @@ export function createUI() {
 
     closeSheet() {
       sheet.hidden = true;
+      sheet.dataset.required = '';
     },
 
     menuOpen() {
@@ -295,7 +304,7 @@ export function createUI() {
     if (event.target === menu) api.onMenuClose?.();
   });
   sheet.addEventListener('click', (event) => {
-    if (event.target === sheet) api.onSheetClose?.();
+    if (event.target === sheet && sheet.dataset.required !== '1') api.onSheetClose?.();
   });
 
   return api;
