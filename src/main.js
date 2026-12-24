@@ -33,7 +33,8 @@ import { hillHeight, placeName, surfaceY, zoneAt } from './layout.js';
 import { surfaceContactImpulse } from './surfaceDrag.js';
 import { createGyro } from './gyro.js';
 import { driveDisplayState, enterDriveDisplay, leaveDriveDisplay } from './driveDisplay.js';
-import { createWaitingRoom, waitingCameraBlocked } from './waitingRoom.js';
+import { createWaitingRoom } from './waitingRoom.js';
+import { readPlayerName, savePlayerName } from './playerName.js';
 import {
   drawSpeedLines,
   kartAtStrokeSpeed,
@@ -493,6 +494,7 @@ ui.onExitCar = () => {
   if (state.mode === 'drive') exitCar();
 };
 ui.onSheetClose = () => closeSheet();
+if (nameGateActive()) openNameGate();
 
 const logoMenu = document.getElementById('logo-menu');
 function setLogoMenu(open) {
@@ -511,6 +513,7 @@ const mapPanel = document.getElementById('map-panel');
 const mapToggle = document.getElementById('map-toggle');
 
 function setMapOpen(open) {
+  if (open && nameGateActive()) return;
   mapPanel.hidden = !open;
   mapToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
@@ -556,7 +559,15 @@ function closeMenu() {
   ui.setMode('foot');
 }
 
+function nameGateActive() {
+  return waiting && !readPlayerName();
+}
+
 function closeSheet() {
+  if (nameGateActive()) {
+    openNameGate();
+    return;
+  }
   ui.closeSheet();
   if (state.mode === 'inspect') {
     state.mode = 'foot';
@@ -589,7 +600,35 @@ function syncWaitingVisibility() {
   }
 }
 
-function leaveWaitingRoom() {
+const GARAGE_SPAWN = { x: 3.2, z: 4.4 };
+const CIRCUIT_SPAWN = { x: 207.5, z: 178.8 };
+
+function openNameEntrySheet({ required }) {
+  state.mode = 'inspect';
+  ui.setMode('inspect');
+  ui.openNameEntry({
+    name: waitingRoom.playerName() || readPlayerName(),
+    required,
+    onSave(value) {
+      const saved = savePlayerName(value);
+      if (!saved.ok) return saved;
+      waitingRoom.setPlayerName(saved.name);
+      closeSheet();
+      ui.toast(`Name saved: ${saved.name}`);
+      return saved;
+    },
+  });
+}
+
+function openNameGate() {
+  openNameEntrySheet({ required: true });
+}
+
+function openNameBooth() {
+  openNameEntrySheet({ required: false });
+}
+
+function leaveWaitingRoom(destination) {
   if (!waitingRoom.isLoaded()) {
     ui.toast('Still loading');
     return;
@@ -597,16 +636,19 @@ function leaveWaitingRoom() {
   waiting = false;
   waitingRoom.hide();
   syncWaitingVisibility();
-  avatar.position.set(spawn.x, surfaceY(spawn.x, spawn.z), spawn.z);
+  const dest = destination === 'circuit' ? CIRCUIT_SPAWN : GARAGE_SPAWN;
+  avatar.position.set(dest.x, surfaceY(dest.x, dest.z), dest.z);
   cam.yaw = avatar.rotation.y;
 }
 
 function useItem(item) {
   ui.hideHint();
   if (waiting) {
-    if (item.id === 'look') look.open();
+    if (item.id === 'booth') openNameBooth();
+    else if (item.id === 'look') look.open();
     else if (item.id === 'room') roomPanel.open();
-    else if (item.id === 'exit') leaveWaitingRoom();
+    else if (item.id === 'garage') leaveWaitingRoom('garage');
+    else if (item.id === 'circuit') leaveWaitingRoom('circuit');
     return;
   }
   if (item.kind === 'menu') {
@@ -1099,7 +1141,8 @@ function frame() {
   }
   const press = input.consumePress();
   const look = input.consumeLook();
-  const uiLocked = state.mode === 'menu' || state.mode === 'inspect' || state.mode === 'place';
+  if (nameGateActive() && !ui.sheetOpen()) openNameGate();
+  const uiLocked = state.mode === 'menu' || state.mode === 'inspect' || state.mode === 'place' || nameGateActive();
 
   if (!uiLocked && (look.dx || look.dy)) {
     // The landscape hold turns the stage clockwise. A finger moving down
@@ -1343,7 +1386,7 @@ function frame() {
         break;
       }
     }
-  } else {
+  } else if (!waiting) {
     // Chosen zoom stays. Structure between the lens and the figure fades
     // instead of shoving the lens at the avatar.
     // City blocks and the map wall still shorten the boom, and only when
@@ -1352,7 +1395,7 @@ function frame() {
       const sx = actor.x + ox * sample;
       const sy = focusY + oy * sample;
       const sz = actor.z + oz * sample;
-      if (waiting ? waitingCameraBlocked(sx, sz) : world.cameraBlocked(sx, sy, sz, { ceilings: false, home: false })) {
+      if (world.cameraBlocked(sx, sy, sz, { ceilings: false, home: false })) {
         dist = Math.max(2.3, sample - 0.08);
         break;
       }
@@ -1402,6 +1445,7 @@ function frame() {
   remotes.update(dt);
   syncSpeedLines();
   syncWaitingVisibility();
+  if (waiting) waitingRoom.tick(clock.elapsedTime);
   composer.render();
 }
 

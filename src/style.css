@@ -905,6 +905,31 @@ body[data-mode="drive"] .gb-slider {
   color: #111;
 }
 
+.name-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.name-field input {
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 2px solid #d8d8d8;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.name-error {
+  margin: 0 0 8px;
+  color: #9b1c1c;
+  font-size: 14px;
+  font-weight: 700;
+}
+
 .toast {
   position: fixed;
   top: 46%;
