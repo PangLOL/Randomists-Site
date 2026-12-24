@@ -255,7 +255,6 @@ const state = {
   travel: 0,
   kartSteer: 0,
   driveSteer: 0,
-  driveThrottle: 0,
   rest: null,
 };
 
@@ -1088,7 +1087,6 @@ function syncSpeedLines() {
       speed: state.speed,
       topSpeed: KART_HANDLING.topSpeed,
       steer: drivingKart ? state.driveSteer : 0,
-      throttle: drivingKart ? state.driveThrottle : 0,
     }),
   );
   speedLineFullSince = hold.heldSince;
@@ -1228,7 +1226,6 @@ function frame() {
       );
       state.speed = stepped.speed;
       state.driveYaw = stepped.yaw;
-      state.driveThrottle = throttle;
       state.driveSteer = axis.x;
     } else {
       const maxSpeed = driveMax(build, zone);

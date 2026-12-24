@@ -15,19 +15,18 @@ import {
 } from '../src/speedLines.js';
 
 const top = KART_HANDLING.topSpeed;
-const kart = { mode: 'drive', vehicle: 'kart', topSpeed: top, steer: 0, throttle: 1 };
+const kart = { mode: 'drive', vehicle: 'kart', topSpeed: top, steer: 0 };
 
-test('kart speed strokes wait for straight-only acceleration', () => {
+test('kart speed strokes wait for a straight run at the straight-only speed', () => {
   assert.equal(KART_SPEED_LINE_RATIO, 0.95);
-  assert.equal(kartAtStrokeSpeed({ ...kart, speed: 4 }), true);
-  assert.equal(kartAtStrokeSpeed({ ...kart, speed: 0 }), false);
-  assert.equal(kartAtStrokeSpeed({ ...kart, speed: top, throttle: 0 }), true);
-  assert.equal(kartAtStrokeSpeed({ ...kart, speed: top * 0.95, throttle: 0 }), true);
-  assert.equal(kartAtStrokeSpeed({ ...kart, speed: top * 0.949, throttle: 0 }), false);
-  assert.equal(kartAtStrokeSpeed({ ...kart, speed: top * 0.9, throttle: 0 }), false);
-  assert.equal(kartAtStrokeSpeed({ ...kart, speed: -top, throttle: 0 }), true);
+  assert.equal(kartAtStrokeSpeed({ ...kart, speed: top }), true);
+  assert.equal(kartAtStrokeSpeed({ ...kart, speed: top * 0.95 }), true);
+  assert.equal(kartAtStrokeSpeed({ ...kart, speed: top * 0.949 }), false);
+  assert.equal(kartAtStrokeSpeed({ ...kart, speed: top * 0.9 }), false);
+  assert.equal(kartAtStrokeSpeed({ ...kart, speed: 4 }), false);
+  assert.equal(kartAtStrokeSpeed({ ...kart, speed: -top }), true);
   assert.equal(kartAtStrokeSpeed({ ...kart, speed: top, steer: 0.3 }), false);
-  assert.equal(kartAtStrokeSpeed({ ...kart, speed: 4, steer: 1 }), false);
+  assert.equal(kartAtStrokeSpeed({ ...kart, speed: top, steer: 1 }), false);
 });
 
 test('walking and the garage car do not count as kart stroke speed', () => {
@@ -48,7 +47,7 @@ test('strokes stay off until straight-only acceleration has lasted 2 seconds', (
 test('steering during the 2 second straight run resets the hold to zero', () => {
   const held = speedLineHold(1000, 2500, true);
   assert.equal(held.active, false);
-  const broken = speedLineHold(held.heldSince, 2500, kartAtStrokeSpeed({ ...kart, speed: 12, steer: 0.4 }));
+  const broken = speedLineHold(held.heldSince, 2500, kartAtStrokeSpeed({ ...kart, speed: top, steer: 0.4 }));
   assert.deepEqual(broken, { heldSince: 0, active: false });
   const restarted = speedLineHold(0, 2500, true);
   assert.equal(restarted.heldSince, 2500);

@@ -1,10 +1,9 @@
 // Manga speed strokes for the kart. Five drawings loop only after the kart
-// has spent 2 seconds in the straight-only acceleration: throttle on, wheel
-// straight, using the faster straight accel that steering cannot reach.
-// Walking and the garage cars stay clear. Steering during those 2 seconds
-// breaks the run: the hold resets to zero and the strokes hide. The hold
-// also resets if the kart leaves drive, lifts off the straight throttle
-// before the straight-only speed, or drops below that speed.
+// has spent 2 seconds in the straight-only speed: wheel straight, and at
+// the pace that only a straight-line acceleration can hold. Walking and
+// the garage cars stay clear. Steering during those 2 seconds breaks the
+// run: the hold resets to zero and the strokes hide. The hold also resets
+// if the kart leaves drive or drops below that straight-only speed.
 
 import { kartIsStraight } from './kartDrive.js';
 
@@ -14,15 +13,11 @@ export const KART_SPEED_LINE_HOLD_MS = 2000;
 export const KART_SPEED_LINE_RATIO = 0.95;
 export const SPEED_LINE_OPACITY = 0.25;
 
-export function kartAtStrokeSpeed({ mode, vehicle, speed, topSpeed, steer = 0, throttle = 0 }) {
+export function kartAtStrokeSpeed({ mode, vehicle, speed, topSpeed, steer = 0 }) {
   if (mode !== 'drive' || vehicle !== 'kart') return false;
   if (!(topSpeed > 0) || !Number.isFinite(speed)) return false;
   if (!kartIsStraight(steer)) return false;
-  // A parked kart with the throttle held is not a straight run yet.
-  if (!(Math.abs(speed) > 1)) return false;
-  const acceleratingStraight = Number(throttle) > 0.04;
-  const atStraightSpeed = Math.abs(speed) >= topSpeed * KART_SPEED_LINE_RATIO;
-  return acceleratingStraight || atStraightSpeed;
+  return Math.abs(speed) >= topSpeed * KART_SPEED_LINE_RATIO;
 }
 
 export function speedLineHold(heldSince, now, atFullSpeed) {
