@@ -33,7 +33,7 @@ import { hillHeight, placeName, surfaceY, zoneAt } from './layout.js';
 import { surfaceContactImpulse } from './surfaceDrag.js';
 import { createGyro } from './gyro.js';
 import { driveDisplayState, enterDriveDisplay, leaveDriveDisplay } from './driveDisplay.js';
-import { createWaitingRoom, waitingCameraBlocked } from './waitingRoom.js';
+import { createWaitingRoom } from './waitingRoom.js';
 import {
   drawSpeedLines,
   kartAtStrokeSpeed,
@@ -1348,7 +1348,7 @@ function frame() {
         break;
       }
     }
-  } else {
+  } else if (!waiting) {
     // Chosen zoom stays. Structure between the lens and the figure fades
     // instead of shoving the lens at the avatar.
     // City blocks and the map wall still shorten the boom, and only when
@@ -1357,10 +1357,8 @@ function frame() {
       const sx = actor.x + ox * sample;
       const sy = focusY + oy * sample;
       const sz = actor.z + oz * sample;
-      if (waiting ? waitingCameraBlocked(sx, sz) : world.cameraBlocked(sx, sy, sz, { ceilings: false, home: false })) {
-        // The waiting room is only 7.2 m across. Keeping a 2.3 m boom would
-        // push the lens through the far wall when the figure is near one.
-        dist = Math.max(waiting ? 0.9 : 2.3, sample - 0.08);
+      if (world.cameraBlocked(sx, sy, sz, { ceilings: false, home: false })) {
+        dist = Math.max(2.3, sample - 0.08);
         break;
       }
     }
@@ -1379,7 +1377,6 @@ function frame() {
     camera,
     _lookTarget,
     placement.walkFadeEnabled() && state.mode !== 'drive' && state.mode !== 'place',
-    waiting ? { origin: waitingRoom.origin, avatar: avatar.position } : null,
   );
 
   sun.position.set(actor.x + 26, actor.y + 44, actor.z + 16);

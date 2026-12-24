@@ -4,7 +4,6 @@ import { markStructure } from './occlusion.js';
 
 // The waiting room sits far from the map so the loading world stays out of view.
 export const WAITING_ORIGIN = { x: -90, z: -90 };
-const HALF = 3.45;
 const ART_BG = '#3a3d44';
 const ART_FG = '#f3f1ea';
 
@@ -184,12 +183,6 @@ export function waitingSolids(origin = WAITING_ORIGIN) {
     solid(x + 3.55, x + 3.9, z - 3.9, z + 3.9),
     solid(x - 3.9, x - 3.55, z - 3.9, z + 3.9),
   ];
-}
-
-export function waitingCameraBlocked(x, z, origin = WAITING_ORIGIN) {
-  // Stay inside the inner wall faces at ±3.60 so a shortened boom does not
-  // park the lens inside the plaster.
-  return Math.abs(x - origin.x) > HALF || Math.abs(z - origin.z) > HALF;
 }
 
 export function createWaitingRoom(scene) {
