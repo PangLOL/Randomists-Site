@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { landscapeHoldMotion, rollFromGravity, screenGravity, steerFromGravity } from '../src/gyro.js';
+import {
+  landscapeAngleFromTilt,
+  landscapeHoldMotion,
+  resolveScreenAngle,
+  rollFromGravity,
+  screenGravity,
+  steerFromGravity,
+} from '../src/gyro.js';
 
 test('a level phone does not steer, and a right tilt steers right', () => {
   const level = screenGravity(60, 0, 0);
@@ -86,6 +93,43 @@ test('a held landscape pose stays level, and real landscape stays at full lock p
   assert.equal(steerFromGravity(landscapeFull), 1);
   const landscapeOther = screenGravity(60, -90, -90);
   assert.equal(steerFromGravity(landscapeOther), 1);
+});
+
+test('matching landscape angles stay level, and the opposite angle is corrected from tilt', () => {
+  assert.equal(landscapeAngleFromTilt(0, 90), 90);
+  assert.equal(landscapeAngleFromTilt(0, -90), -90);
+  assert.equal(resolveScreenAngle({ reported: 90, landscape: true, betaDeg: 0, gammaDeg: 90 }), 90);
+  assert.equal(resolveScreenAngle({ reported: 270, landscape: true, betaDeg: 0, gammaDeg: -90 }), 270);
+  assert.equal(resolveScreenAngle({ reported: -90, landscape: true, betaDeg: 0, gammaDeg: -90 }), -90);
+
+  const flippedRight = resolveScreenAngle({ reported: 270, landscape: true, betaDeg: 0, gammaDeg: 90 });
+  const flippedLeft = resolveScreenAngle({ reported: 90, landscape: true, betaDeg: 0, gammaDeg: -90 });
+  assert.equal(flippedRight, 90);
+  assert.equal(flippedLeft, -90);
+
+  const rightGravity = screenGravity(0, 90, flippedRight);
+  const leftGravity = screenGravity(0, -90, flippedLeft);
+  assert.ok(Math.abs(rollFromGravity(rightGravity)) < 0.05, `right roll ${rollFromGravity(rightGravity)}`);
+  assert.ok(Math.abs(rollFromGravity(leftGravity)) < 0.05, `left roll ${rollFromGravity(leftGravity)}`);
+  assert.equal(steerFromGravity(rightGravity), 0);
+  assert.equal(steerFromGravity(leftGravity), 0);
+
+  const uncorrected = screenGravity(0, 90, 270);
+  assert.ok(Math.abs(rollFromGravity(uncorrected)) > 3, `uncorrected roll ${rollFromGravity(uncorrected)}`);
+});
+
+test('a corrected opposite landscape still steers and rolls with the same tilt', () => {
+  const angle = resolveScreenAngle({ reported: 270, landscape: true, betaDeg: -25, gammaDeg: 90 });
+  assert.equal(angle, 90);
+  const gravity = screenGravity(-25, 90, angle);
+  assert.ok(steerFromGravity(gravity) > 0.3, `steer ${steerFromGravity(gravity)}`);
+  assert.ok(rollFromGravity(gravity) < -0.2, `roll ${rollFromGravity(gravity)}`);
+
+  const other = resolveScreenAngle({ reported: 90, landscape: true, betaDeg: 25, gammaDeg: -90 });
+  assert.equal(other, -90);
+  const otherGravity = screenGravity(25, -90, other);
+  assert.ok(steerFromGravity(otherGravity) > 0.3, `other steer ${steerFromGravity(otherGravity)}`);
+  assert.ok(rollFromGravity(otherGravity) < -0.2, `other roll ${rollFromGravity(otherGravity)}`);
 });
 
 test('a right-side-down tilt rolls the camera opposite the old horizon drop', () => {
