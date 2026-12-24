@@ -1358,7 +1358,9 @@ function frame() {
       const sy = focusY + oy * sample;
       const sz = actor.z + oz * sample;
       if (waiting ? waitingCameraBlocked(sx, sz) : world.cameraBlocked(sx, sy, sz, { ceilings: false, home: false })) {
-        dist = Math.max(2.3, sample - 0.08);
+        // The waiting room is only 7.2 m across. Keeping a 2.3 m boom would
+        // push the lens through the far wall when the figure is near one.
+        dist = Math.max(waiting ? 0.9 : 2.3, sample - 0.08);
         break;
       }
     }
@@ -1377,6 +1379,7 @@ function frame() {
     camera,
     _lookTarget,
     placement.walkFadeEnabled() && state.mode !== 'drive' && state.mode !== 'place',
+    waiting ? { origin: waitingRoom.origin, avatar: avatar.position } : null,
   );
 
   sun.position.set(actor.x + 26, actor.y + 44, actor.z + 16);

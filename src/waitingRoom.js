@@ -187,6 +187,8 @@ export function waitingSolids(origin = WAITING_ORIGIN) {
 }
 
 export function waitingCameraBlocked(x, z, origin = WAITING_ORIGIN) {
+  // Stay inside the inner wall faces at ±3.60 so a shortened boom does not
+  // park the lens inside the plaster.
   return Math.abs(x - origin.x) > HALF || Math.abs(z - origin.z) > HALF;
 }
 
