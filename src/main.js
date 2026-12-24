@@ -47,6 +47,15 @@ import {
 } from './positionMarker.js';
 import { mountPositionUi } from './positionUi.js';
 import { startLineCenter } from './startLine.js';
+import { BOOT_FILES, createLoadProgress, installLoadTracking, paintLoadProgress } from './loadProgress.js';
+
+const loadProgress = createLoadProgress();
+const bootPath = /^\/circuit\/?$/.test(location.pathname) ? '/circuit' : '/';
+// Seed the known first-visit files before any progress is published.
+// Otherwise the already-finished HTML/JS can pin the bar at 99%.
+loadProgress.seed(BOOT_FILES.filter(([id]) => id !== '/' && id !== '/circuit'));
+loadProgress.ensure(bootPath, 7533);
+installLoadTracking(loadProgress);
 
 const rootStyle = document.documentElement.style;
 rootStyle.setProperty('--brand-hash-magenta', BRAND.hashMagenta);
@@ -147,6 +156,30 @@ const fill = new THREE.DirectionalLight(BRAND.atCyan, 0.22);
 fill.position.set(-6, 4, -4);
 scene.add(fill);
 
+const loadingScreen = document.getElementById('loading-screen');
+const loadingFill = document.getElementById('loading-fill');
+const loadingPercent = document.getElementById('loading-percent');
+const loadingLabel = document.getElementById('loading-label');
+
+function paintLoading(label) {
+  paintLoadProgress(loadProgress, {
+    fill: loadingFill,
+    percent: loadingPercent,
+    label: loadingLabel,
+    labelText: label,
+  });
+}
+
+function setLoadingProgress(label) {
+  paintLoading(label);
+}
+
+loadProgress.onChange(() => {
+  if (loadProgress.finished) return;
+  paintLoading();
+});
+paintLoading();
+
 const world = createWorld(scene, renderer.capabilities.getMaxAnisotropy());
 const surfaceRay = new THREE.Raycaster();
 const surfaceOrigin = new THREE.Vector3();
@@ -187,25 +220,10 @@ carRig.add(carBody);
 carRig.userData.activeMesh = carBody;
 const streetReady = loadStreetPrelude();
 const kartReady = loadGoKart();
-const loadingScreen = document.getElementById('loading-screen');
-const loadingFill = document.getElementById('loading-fill');
-const loadingPercent = document.getElementById('loading-percent');
-const loadingLabel = document.getElementById('loading-label');
-let loadingDone = 0;
-const loadingTotal = 3;
-
-function setLoadingProgress(label) {
-  loadingDone += 1;
-  const pct = Math.min(100, Math.round((loadingDone / loadingTotal) * 100));
-  if (loadingFill) loadingFill.style.width = `${pct}%`;
-  if (loadingPercent) loadingPercent.textContent = `${pct}%`;
-  if (loadingLabel && label) loadingLabel.textContent = label;
-}
 
 function revealWorld() {
-  if (loadingFill) loadingFill.style.width = '100%';
-  if (loadingPercent) loadingPercent.textContent = '100%';
-  if (loadingLabel) loadingLabel.textContent = 'Ready';
+  loadProgress.markFinished();
+  paintLoading('Ready');
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       if (loadingScreen) loadingScreen.hidden = true;
@@ -1449,6 +1467,7 @@ if (import.meta.env.DEV) {
     driveDisplay: driveDisplayState,
     carRig,
     world,
+    loadProgress,
     placement,
     teleport(x, z) {
       state.mode = 'foot';
