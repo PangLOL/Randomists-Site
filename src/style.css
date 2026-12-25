@@ -301,12 +301,8 @@ body.logo-menu-open[data-mode="drive"] .speedo {
 
 .peer-compass {
   position: fixed;
-  top: max(10px, env(safe-area-inset-top));
-  left: 50%;
-  z-index: 11;
-  width: 64px;
-  height: 64px;
-  margin-left: -32px;
+  inset: 0;
+  z-index: 17;
   pointer-events: none;
 }
 
@@ -314,35 +310,15 @@ body.logo-menu-open[data-mode="drive"] .speedo {
   display: none;
 }
 
-.peer-compass-ring {
-  position: relative;
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  background: rgba(17, 17, 17, 0.38);
-  box-shadow: 0 4px 14px rgba(17, 17, 17, 0.18);
-}
-
-.peer-compass-you,
 .peer-compass-icon {
   position: absolute;
-  left: 50%;
-  top: 50%;
+  left: 0;
+  top: 0;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
   border-radius: 50%;
-}
-
-.peer-compass-you {
-  width: 8px;
-  height: 8px;
-  margin: -4px 0 0 -4px;
-  background: #fff;
-}
-
-.peer-compass-icon {
-  width: 10px;
-  height: 10px;
-  margin: -5px 0 0 -5px;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
 }
 
 .map-toggle {

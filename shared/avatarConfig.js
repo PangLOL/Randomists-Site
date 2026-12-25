@@ -33,6 +33,18 @@ export const HATS = [
   { id: 'bow', label: 'Bow' },
 ];
 
+export const KART_COLORS = [
+  { id: 'blue', label: 'Blue', color: '#2f6fe0' },
+  { id: 'red', label: 'Red', color: '#e23b2f' },
+  { id: 'yellow', label: 'Yellow', color: '#f0c14a' },
+  { id: 'green', label: 'Green', color: '#3ddc84' },
+  { id: 'white', label: 'White', color: '#f4efe6' },
+  { id: 'black', label: 'Black', color: '#1c1c1c' },
+];
+
+const KART_COLOR_SET = new Set(KART_COLORS.map((entry) => entry.color));
+export const DEFAULT_KART_COLOR = '#2f6fe0';
+
 const HAT_IDS = new Set(HATS.map((hat) => hat.id));
 
 export function defaultConfig() {
@@ -43,6 +55,8 @@ export function defaultConfig() {
     sliders,
     hat: 'none',
     paint: '',
+    kartColor: DEFAULT_KART_COLOR,
+    kartPaint: '',
   };
 }
 
@@ -64,6 +78,10 @@ export function normalizeConfig(input) {
   for (const key of SLIDER_KEYS) config.sliders[key] = clampSlider(key, sliders[key]);
   config.hat = typeof source.hat === 'string' && HAT_IDS.has(source.hat) ? source.hat : 'none';
   config.paint = typeof source.paint === 'string' && source.paint.length <= MAX_PAINT_CHARS ? source.paint : '';
+  config.kartColor = typeof source.kartColor === 'string' && KART_COLOR_SET.has(source.kartColor)
+    ? source.kartColor
+    : DEFAULT_KART_COLOR;
+  config.kartPaint = typeof source.kartPaint === 'string' && source.kartPaint.length <= MAX_PAINT_CHARS ? source.kartPaint : '';
   return config;
 }
 
@@ -95,6 +113,8 @@ export function canonicalConfig(config) {
     },
     hat: normal.hat,
     paint: normal.paint,
+    kartColor: normal.kartColor,
+    kartPaint: normal.kartPaint,
   });
 }
 
@@ -117,6 +137,8 @@ export function diffConfig(prev, next) {
   if (Object.keys(sliders).length) patch.sliders = sliders;
   if (before.hat !== after.hat) patch.hat = after.hat;
   if (before.paint !== after.paint) patch.paint = after.paint;
+  if (before.kartColor !== after.kartColor) patch.kartColor = after.kartColor;
+  if (before.kartPaint !== after.kartPaint) patch.kartPaint = after.kartPaint;
   return patch;
 }
 
@@ -132,6 +154,8 @@ export function applyPatch(config, patch) {
   }
   if (typeof patch.hat === 'string' && HAT_IDS.has(patch.hat)) next.hat = patch.hat;
   if (typeof patch.paint === 'string' && patch.paint.length <= MAX_PAINT_CHARS) next.paint = patch.paint;
+  if (typeof patch.kartColor === 'string' && KART_COLOR_SET.has(patch.kartColor)) next.kartColor = patch.kartColor;
+  if (typeof patch.kartPaint === 'string' && patch.kartPaint.length <= MAX_PAINT_CHARS) next.kartPaint = patch.kartPaint;
   return next;
 }
 

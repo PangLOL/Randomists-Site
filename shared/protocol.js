@@ -1,7 +1,7 @@
 // Wire format for one room.
 //
 // hello / joined / config  — full character JSON, once
-// delta                     — later slider, hat, or paint changes
+// delta                     — later slider, hat, suit paint, or kart paint changes
 // pose                      — position stream plus the config hash, never the paint
 
 import { POSE_MIN_GAP_MS } from './pose.js';
@@ -9,12 +9,12 @@ import { POSE_MIN_GAP_MS } from './pose.js';
 export const ROOM_LIMIT = 16;
 export const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const CODE_LENGTH = 4;
-export const MAX_MESSAGE_CHARS = 96_000;
+export const MAX_MESSAGE_CHARS = 180_000;
 export { POSE_MIN_GAP_MS };
 
 const POSE_KEYS = ['t', 'id', 'x', 'y', 'z', 'yaw', 'speed', 'sitting', 'vx', 'vz', 'ride', 'rideId', 'hash', 'seq'];
 const RIDE_KINDS = new Set(['kart', 'car']);
-const RIDE_IDS = new Set(['kart-red', 'kart-yellow', 'kart-blue', 'street', 'rally', 'timeattack']);
+const RIDE_IDS = new Set(['personal', 'kart-red', 'kart-yellow', 'kart-blue', 'street', 'rally', 'timeattack']);
 
 function round3(value) {
   return Math.round(value * 1000) / 1000;

@@ -1,23 +1,173 @@
 import { BRAND } from './brand.js';
-import { HATS, SLIDER_KEYS, SLIDERS, clampSlider, normalizeConfig } from '../shared/avatarConfig.js';
+import { HATS, KART_COLORS, SLIDER_KEYS, SLIDERS, clampSlider, normalizeConfig } from '../shared/avatarConfig.js';
 import { downloadAvatarBackup, readAvatarFile } from './avatarStore.js';
-
-const PAINT_COLORS = [
-  '#1c1c1c',
-  '#f4efe6',
-  BRAND.atCyan,
-  BRAND.hashMagenta,
-  BRAND.figureGold,
-  BRAND.questionPink,
-  BRAND.bangGreen,
-  '#ffffff',
-];
+import { PAINT_COLORS, PAINT_PAD_SIZE, exportPaint, fillPaintPad } from './paintPad.js';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text != null) node.textContent = text;
   return node;
+}
+
+// Kart bay and Look share this: base colour, then a suit-style pad whose
+// strokes map onto the kart body.
+export function mountKartCustomiser(host, { getConfig, onChange }) {
+  let brush = BRAND.atCyan;
+  const colorRow = el('div', 'paint-swatches');
+  colorRow.setAttribute('role', 'group');
+  colorRow.setAttribute('aria-label', 'Kart colour');
+  const colorButtons = new Map();
+  for (const entry of KART_COLORS) {
+    const button = el('button', 'paint-swatch');
+    button.type = 'button';
+    button.style.background = entry.color;
+    button.setAttribute('aria-label', `Kart ${entry.label}`);
+    button.addEventListener('click', () => {
+      onChange({ kartColor: entry.color });
+      refresh();
+    });
+    colorButtons.set(entry.color, button);
+    colorRow.append(button);
+  }
+
+  const overlay = document.createElement('canvas');
+  overlay.width = PAINT_PAD_SIZE;
+  overlay.height = PAINT_PAD_SIZE;
+  const overlayCtx = overlay.getContext('2d');
+
+  const pad = document.createElement('canvas');
+  pad.className = 'paint-pad';
+  pad.width = PAINT_PAD_SIZE;
+  pad.height = PAINT_PAD_SIZE;
+  pad.id = host.id === 'kart-customiser' ? 'kart-paint-pad' : 'look-kart-paint-pad';
+  pad.setAttribute('aria-label', 'Draw kart graphics');
+  const padCtx = pad.getContext('2d');
+
+  const swatches = el('div', 'paint-swatches');
+  swatches.setAttribute('role', 'group');
+  swatches.setAttribute('aria-label', 'Kart graphic colour');
+  for (const color of PAINT_COLORS) {
+    const button = el('button', 'paint-swatch');
+    button.type = 'button';
+    button.style.background = color;
+    button.setAttribute('aria-label', `Kart graphic ${color}`);
+    button.setAttribute('aria-pressed', color === brush ? 'true' : 'false');
+    button.addEventListener('click', () => {
+      brush = color;
+      for (const swatch of swatches.children) swatch.setAttribute('aria-pressed', 'false');
+      button.setAttribute('aria-pressed', 'true');
+    });
+    swatches.append(button);
+  }
+
+  function redraw() {
+    const config = normalizeConfig(getConfig());
+    padCtx.fillStyle = config.kartColor;
+    padCtx.fillRect(0, 0, pad.width, pad.height);
+    padCtx.drawImage(overlay, 0, 0);
+    for (const [color, button] of colorButtons) {
+      button.setAttribute('aria-pressed', color === config.kartColor ? 'true' : 'false');
+    }
+  }
+
+  function loadOverlay(url) {
+    overlayCtx.clearRect(0, 0, overlay.width, overlay.height);
+    if (!url) {
+      redraw();
+      return;
+    }
+    void fillPaintPad(overlayCtx, overlay, url, null).then(redraw);
+  }
+
+  bindKartOverlay(pad, overlayCtx, {
+    getBrush: () => brush,
+    onStroke: redraw,
+    onStrokeEnd() {
+      onChange({ kartPaint: exportPaint(overlay, { alpha: true }) });
+      redraw();
+    },
+  });
+
+  const clear = el('button', 'presence-secondary', 'Clear kart graphics');
+  clear.type = 'button';
+  clear.addEventListener('click', () => {
+    overlayCtx.clearRect(0, 0, overlay.width, overlay.height);
+    onChange({ kartPaint: '' });
+    redraw();
+  });
+
+  host.append(
+    el('p', 'presence-label', 'Kart colour'),
+    colorRow,
+    el('p', 'presence-label', 'Kart graphics'),
+    swatches,
+    pad,
+    clear,
+  );
+
+  function refresh() {
+    loadOverlay(normalizeConfig(getConfig()).kartPaint);
+  }
+  refresh();
+  return { refresh };
+}
+
+function bindKartOverlay(pad, overlayCtx, { getBrush, onStroke, onStrokeEnd }) {
+  let drawing = false;
+  let lastPoint = null;
+
+  function point(event) {
+    const rect = pad.getBoundingClientRect();
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * pad.width,
+      y: ((event.clientY - rect.top) / rect.height) * pad.height,
+    };
+  }
+
+  function stroke(to) {
+    const brush = getBrush();
+    overlayCtx.strokeStyle = brush;
+    overlayCtx.fillStyle = brush;
+    overlayCtx.lineWidth = 5;
+    overlayCtx.lineCap = 'round';
+    overlayCtx.beginPath();
+    if (lastPoint) {
+      overlayCtx.moveTo(lastPoint.x, lastPoint.y);
+      overlayCtx.lineTo(to.x, to.y);
+      overlayCtx.stroke();
+    } else {
+      overlayCtx.arc(to.x, to.y, 2.5, 0, Math.PI * 2);
+      overlayCtx.fill();
+    }
+    lastPoint = to;
+    onStroke?.();
+  }
+
+  pad.addEventListener('pointerdown', (event) => {
+    drawing = true;
+    pad.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    event.stopPropagation();
+    lastPoint = null;
+    stroke(point(event));
+  });
+  pad.addEventListener('pointermove', (event) => {
+    if (!drawing) return;
+    event.preventDefault();
+    stroke(point(event));
+  });
+  const endStroke = (event) => {
+    if (!drawing) return;
+    drawing = false;
+    lastPoint = null;
+    if (event?.pointerId != null && pad.hasPointerCapture?.(event.pointerId)) {
+      pad.releasePointerCapture(event.pointerId);
+    }
+    onStrokeEnd?.();
+  };
+  pad.addEventListener('pointerup', endStroke);
+  pad.addEventListener('pointercancel', endStroke);
 }
 
 export function mountLook({ initial, hasSave, backupDismissed, onEdit, onDismissBackup, onToast }) {
@@ -356,5 +506,8 @@ export function mountLook({ initial, hasSave, backupDismissed, onEdit, onDismiss
       return !panel.hidden;
     },
     showBackup,
+    sync(next) {
+      applyExternal(next);
+    },
   };
 }

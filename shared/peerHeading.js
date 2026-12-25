@@ -18,3 +18,22 @@ export function headingOffset(relative, radius) {
     y: -Math.cos(relative) * radius,
   };
 }
+
+// Place a heading on the viewport rectangle. 0 is the top-edge centre.
+export function headingOnScreenEdge(relative, width, height, inset = 18) {
+  const left = inset;
+  const right = Math.max(inset, width - inset);
+  const top = inset;
+  const bottom = Math.max(inset, height - inset);
+  const cx = width / 2;
+  const cy = height / 2;
+  const dx = Math.sin(relative);
+  const dy = -Math.cos(relative);
+  const tx = dx > 0 ? (right - cx) / dx : dx < 0 ? (left - cx) / dx : Infinity;
+  const ty = dy > 0 ? (bottom - cy) / dy : dy < 0 ? (top - cy) / dy : Infinity;
+  const t = Math.min(tx, ty);
+  return {
+    x: cx + dx * t,
+    y: cy + dy * t,
+  };
+}

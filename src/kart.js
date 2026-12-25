@@ -95,7 +95,14 @@ async function fetchKart() {
   loader.setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.loadAsync(GO_KART_URL);
   template = prepareTemplate(gltf.scene);
-  for (const slot of waiting) mountKart(slot.group, slot.color);
+  for (const slot of waiting) {
+    mountKart(slot.group, slot.group.userData.paint || slot.color);
+    paintKart(
+      slot.group,
+      slot.group.userData.paint || slot.color,
+      slot.group.userData.kartPaint || slot.paint || '',
+    );
+  }
   waiting.length = 0;
 }
 
@@ -293,14 +300,117 @@ function mountKart(group, color) {
   group.userData.grip = template.userData.grip;
 }
 
-export function createKart(color) {
+function isBodyPanel(node) {
+  if (!node.isMesh || underSteerWheel(node)) return false;
+  const kind = partKind(node);
+  return kind === 'body' || node.material?.name === BODY_MATERIAL;
+}
+
+function bodyPanels(group) {
+  const meshes = [];
+  group.traverse((node) => {
+    if (isBodyPanel(node)) meshes.push(node);
+  });
+  return meshes;
+}
+
+function recolorSteerGrips(group, color) {
+  for (const name of ['steer-rim-left', 'steer-rim-right']) {
+    const mesh = group.getObjectByName(name);
+    if (mesh?.material?.color) mesh.material.color.set(color);
+  }
+}
+
+function clearKartMaps(group) {
+  const seen = new Set();
+  for (const node of bodyPanels(group)) {
+    const material = node.material;
+    if (!material || seen.has(material)) continue;
+    seen.add(material);
+    if (material.map && material.map !== group.userData.kartTexture) material.map.dispose();
+    material.map = null;
+    material.needsUpdate = true;
+  }
+  if (group.userData.kartTexture) {
+    group.userData.kartTexture.dispose();
+    group.userData.kartTexture = null;
+  }
+}
+
+function applyKartColor(group, color) {
+  for (const node of bodyPanels(group)) node.material.color.set(color);
+  recolorSteerGrips(group, color);
+}
+
+function kartPaintTexture(color, image) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, 64, 64);
+  if (image) ctx.drawImage(image, 0, 0, 64, 64);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+// Body panels take the base colour. Drawn graphics composite onto that
+// colour and map through the kart UVs, the same way suit paint maps onto
+// the avatar. Tyres, frame, seat, and engine stay as modelled.
+export function paintKart(group, color, paint = '') {
+  if (!group) return;
+  const nextColor = color || '#2f6fe0';
+  const nextPaint = typeof paint === 'string' ? paint : '';
+  group.userData.paint = nextColor;
+  group.userData.kartPaint = nextPaint;
+  const slot = waiting.find((entry) => entry.group === group);
+  if (slot) {
+    slot.color = nextColor;
+    slot.paint = nextPaint;
+  }
+  if (!group.children.length) return;
+
+  const generation = (group.userData.paintGeneration || 0) + 1;
+  group.userData.paintGeneration = generation;
+  clearKartMaps(group);
+  applyKartColor(group, nextColor);
+  if (!nextPaint) return;
+
+  const image = new Image();
+  image.onload = () => {
+    if (group.userData.paintGeneration !== generation) return;
+    const texture = kartPaintTexture(nextColor, image);
+    group.userData.kartTexture = texture;
+    const seen = new Set();
+    for (const node of bodyPanels(group)) {
+      const material = node.material;
+      if (!material || seen.has(material)) continue;
+      seen.add(material);
+      material.map = texture;
+      material.color.set('#ffffff');
+      material.needsUpdate = true;
+    }
+  };
+  image.src = nextPaint;
+}
+
+export function createKart(color, paint = '') {
   const group = new THREE.Group();
   group.name = 'go-kart';
   group.userData.vehicleKind = 'kart';
   group.userData.spec = { ...KART_SPEC };
   group.userData.wheels = [];
   group.userData.paint = color;
-  if (template) mountKart(group, color);
-  else waiting.push({ group, color });
+  group.userData.kartPaint = paint || '';
+  if (template) {
+    mountKart(group, color);
+    paintKart(group, color, paint);
+  } else waiting.push({ group, color, paint: paint || '' });
   return group;
+}
+
+export function recolorKart(group, color, paint) {
+  paintKart(group, color, paint ?? group?.userData?.kartPaint ?? '');
 }

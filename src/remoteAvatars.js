@@ -2,13 +2,11 @@ import * as THREE from 'three';
 import { applyPatch, configHash, normalizeConfig } from '../shared/avatarConfig.js';
 import { samplePoses } from '../shared/pose.js';
 import { vehicleBumpRadius } from '../shared/vehicleBump.js';
-import { applyAvatarConfig, clearKartDriverPose, createAvatar, updateAvatar } from './avatar.js';
+import { applyAvatarConfig, clearKartDriverPose, createAvatar, poseKartDriver, updateAvatar } from './avatar.js';
 import { BUILD_BY_ID, createCoupe, spinWheels } from './car.js';
 import { COUPE_NOSE_YAW, damp, dampAngle } from './facing.js';
-import { createKart, KART_PADDOCK } from './kart.js';
+import { createKart, paintKart } from './kart.js';
 import { STREET_NOSE_YAW } from './prelude.js';
-
-const KART_COLOR = Object.fromEntries(KART_PADDOCK.map((spot) => [spot.id, spot.color]));
 const KART_DRIVER_FIT = 0.5;
 const _seat = new THREE.Vector3();
 
@@ -45,10 +43,9 @@ function poseSample(pose, hash) {
   };
 }
 
-function makeKart(rideId) {
-  const color = KART_COLOR[rideId] || KART_COLOR['kart-blue'];
-  const mesh = createKart(color);
-  mesh.userData.rideId = rideId || 'kart-blue';
+function makeKart(config) {
+  const mesh = createKart(config?.kartColor || '#2f6fe0', config?.kartPaint || '');
+  mesh.userData.rideId = 'personal';
   return mesh;
 }
 
@@ -81,7 +78,7 @@ export function createRemoteAvatars(scene, { onNeed }) {
     const rig = new THREE.Group();
     rig.name = `remote-vehicle-${ride}`;
     rig.rotation.order = 'YXZ';
-    const mesh = ride === 'kart' ? makeKart(rideId) : makeCar(rideId);
+    const mesh = ride === 'kart' ? makeKart(entry.config) : makeCar(rideId);
     rig.add(mesh);
     rig.userData.mesh = mesh;
     scene.add(rig);
@@ -125,6 +122,9 @@ export function createRemoteAvatars(scene, { onNeed }) {
       entry.config = config;
       entry.hash = peer.hash;
       applyAvatarConfig(entry.avatar, config);
+      if (entry.vehicle?.userData.mesh && entry.shown?.ride === 'kart') {
+        paintKart(entry.vehicle.userData.mesh, config.kartColor, config.kartPaint);
+      }
     }
     if (peer.pose && entry.samples.length === 0) {
       const sample = poseSample(peer.pose, peer.hash);
@@ -150,7 +150,7 @@ export function createRemoteAvatars(scene, { onNeed }) {
       entry.avatar.position.set(entry.shown.x, entry.shown.y + 0.18, entry.shown.z);
     }
     entry.avatar.rotation.set(0, yaw, 0);
-    updateAvatar(entry.avatar, 0, 0, true);
+    poseKartDriver(entry.avatar, 0);
   }
 
   function restoreWalker(entry) {
@@ -194,6 +194,9 @@ export function createRemoteAvatars(scene, { onNeed }) {
       entry.config = next;
       entry.hash = hash;
       applyAvatarConfig(entry.avatar, next);
+      if (entry.vehicle?.userData.mesh && entry.shown?.ride === 'kart') {
+        paintKart(entry.vehicle.userData.mesh, next.kartColor, next.kartPaint);
+      }
     },
     async config(message) {
       const config = normalizeConfig(message.config);

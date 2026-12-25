@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { applyAvatarConfig, createAvatar } from '../src/avatar.js';
+import { applyAvatarConfig, createAvatar, poseKartDriver } from '../src/avatar.js';
 import { defaultConfig } from '../shared/avatarConfig.js';
 
 const HEIGHT_SCALE = 1.75 / 1.22;
@@ -40,4 +40,18 @@ test('the same config changes the local mesh a remote player would use', () => {
   const remote = createAvatar(config);
   assert.equal(remote.scale.x, avatar.scale.x);
   assert.equal(remote.userData.hatPivot.children.length, avatar.userData.hatPivot.children.length);
+});
+
+test('kart driver legs point toward the kart nose', () => {
+  const avatar = createAvatar();
+  poseKartDriver(avatar, 0);
+  avatar.updateWorldMatrix(true, true);
+  const foot = new THREE.Vector3();
+  const leg = avatar.userData.limbs.leftLeg;
+  foot.set(0, -(leg.userData.reach || 0.5), 0);
+  leg.localToWorld(foot);
+  avatar.worldToLocal(foot);
+  // Avatar and kart face local −Z. Forward legs sit in front of the hips.
+  assert.ok(foot.z < -0.2, `foot z ${foot.z}`);
+  assert.ok(foot.z < leg.position.z);
 });

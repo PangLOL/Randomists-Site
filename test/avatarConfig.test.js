@@ -21,6 +21,8 @@ test('default height stays 1.75 m and the storage key is stable', () => {
   assert.equal(defaultConfig().sliders.height, 1.75);
   assert.equal(defaultConfig().hat, 'none');
   assert.equal(defaultConfig().paint, '');
+  assert.equal(defaultConfig().kartColor, '#2f6fe0');
+  assert.equal(defaultConfig().kartPaint, '');
 });
 
 test('every slider extreme still fits a 0.78 m door', () => {
@@ -59,9 +61,13 @@ test('deltas carry only changed fields, including paint when it changes', () => 
   const painted = normalizeConfig(before);
   painted.paint = 'data:image/webp;base64,cccc';
   painted.hat = 'bow';
+  painted.kartColor = '#e23b2f';
+  painted.kartPaint = 'data:image/png;base64,kart';
   const patch = diffConfig(before, painted);
   assert.equal(patch.paint, painted.paint);
   assert.equal(patch.hat, 'bow');
+  assert.equal(patch.kartColor, '#e23b2f');
+  assert.equal(patch.kartPaint, painted.kartPaint);
   assert.equal(patch.sliders, undefined);
   assert.deepEqual(applyPatch(before, patch), normalizeConfig(painted));
 });
