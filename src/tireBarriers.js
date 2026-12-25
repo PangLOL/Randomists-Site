@@ -186,9 +186,7 @@ function orderRuns(centers) {
   return runs.filter((run) => run.length > 0);
 }
 
-const _ray = new THREE.Raycaster();
-const _down = new THREE.Vector3(0, -1, 0);
-const _origin = new THREE.Vector3();
+const _world = new THREE.Vector3();
 
 // The CAD tire centres sit halfway up the original tire, and that original
 // tire already stood above the track. The replacement stack uses its own
@@ -197,26 +195,50 @@ const _origin = new THREE.Vector3();
 function groundMeshes(scene) {
   const meshes = [];
   scene.traverse((object) => {
-    if (object.isMesh && object.visible && object.name !== 'tire-barrier') meshes.push(object);
+    if (!object.isMesh || object.name === 'tire-barrier') return;
+    const surface = object.userData.driveSurface;
+    if (surface === 'grass' || surface === 'asphalt' || surface === 'curb' || surface === 'ground') meshes.push(object);
   });
   return meshes;
 }
 
-function groundHeight(meshes, x, z) {
-  _origin.set(x, 4, z);
-  _ray.set(_origin, _down);
-  _ray.far = 8;
-  const hits = _ray.intersectObjects(meshes, false);
-  let ground = null;
-  for (const hit of hits) {
-    const object = hit.object;
-    const surface = object.userData.driveSurface;
-    const onTrack = surface === 'grass' || surface === 'asphalt' || surface === 'curb';
-    const onWorld = hit.point.y <= 0.08;
-    if (!onTrack && !onWorld) continue;
-    if (ground == null || hit.point.y > ground) ground = hit.point.y;
+function yieldToMain() {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
+    else setTimeout(resolve, 0);
+  });
+}
+
+async function buildGroundHeights(meshes) {
+  const cell = 0.75;
+  const grid = new Map();
+  let seen = 0;
+  for (const mesh of meshes) {
+    mesh.updateWorldMatrix(true, false);
+    const pos = mesh.geometry?.attributes?.position;
+    if (!pos) continue;
+    for (let i = 0; i < pos.count; i += 1) {
+      _world.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      const id = `${Math.round(_world.x / cell)},${Math.round(_world.z / cell)}`;
+      const prev = grid.get(id);
+      if (prev == null || _world.y > prev) grid.set(id, _world.y);
+      seen += 1;
+      if (seen % 2500 === 0) await yieldToMain();
+    }
   }
-  return ground ?? 0;
+  return (x, z) => {
+    const cx = Math.round(x / cell);
+    const cz = Math.round(z / cell);
+    let best = null;
+    for (let dx = -1; dx <= 1; dx += 1) {
+      for (let dz = -1; dz <= 1; dz += 1) {
+        const y = grid.get(`${cx + dx},${cz + dz}`);
+        if (y == null) continue;
+        if (best == null || y > best) best = y;
+      }
+    }
+    return best ?? 0;
+  };
 }
 
 function runTangent(centers, run, index) {
@@ -233,7 +255,7 @@ function runTangent(centers, run, index) {
   return { x: dx / len, z: dz / len, y: here.y };
 }
 
-export function replaceTireBarriers(root, scene, solids) {
+export async function replaceTireBarriers(root, scene, solids) {
   const raw = [];
   for (const name of TIRE_NAMES) {
     const mesh = root.getObjectByName(name);
@@ -246,8 +268,8 @@ export function replaceTireBarriers(root, scene, solids) {
   }
   const centers = mergeCenters(raw);
   scene.updateMatrixWorld(true);
-  const meshes = groundMeshes(scene);
-  for (const tire of centers) tire.y = groundHeight(meshes, tire.x, tire.z);
+  const groundHeight = await buildGroundHeights(groundMeshes(scene));
+  for (const tire of centers) tire.y = groundHeight(tire.x, tire.z);
   const runs = orderRuns(centers);
   const placements = [];
   for (const run of runs) {

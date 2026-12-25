@@ -1,0 +1,8 @@
+pedestal = cyl(0.28, 0.7, segs=24) | move(0, 0, 0.35) | mat("pedestal", color=(0.18, 0.18, 0.2), roughness=0.5)
+rim = cyl(0.34, 0.08, segs=24) | move(0, 0, 0.74) | mat("rim", color=(0.25, 0.25, 0.28), metallic=0.4)
+cap = cyl(0.26, 0.12, segs=24) | move(0, 0, 0.82) | mat("button", color=(0.75, 0.08, 0.1), roughness=0.35)
+button = pedestal | add(rim) | add(cap)
+del("pedestal")
+del("rim")
+del("cap")
+button

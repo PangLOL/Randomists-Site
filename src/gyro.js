@@ -21,21 +21,67 @@ function reportedAngle() {
   return Number.isFinite(window.orientation) ? window.orientation : 0;
 }
 
-function screenAngle(gammaDeg = 0) {
-  if (presentationAngle != null) return presentationAngle;
-  const reported = reportedAngle();
-  const landscape = window.innerWidth > window.innerHeight;
-  const reportedLandscape = Math.abs(reported) === 90 || reported === 270 || reported === -90;
+function normalizeAngle(angle) {
+  if (!Number.isFinite(angle)) return 0;
+  const wrapped = ((angle % 360) + 360) % 360;
+  if (wrapped === 270) return -90;
+  if (wrapped === 180) return 180;
+  if (wrapped === 90) return 90;
+  return wrapped === 0 ? 0 : angle;
+}
+
+function isLandscapeAngle(angle) {
+  const normalized = normalizeAngle(angle);
+  return normalized === 90 || normalized === -90;
+}
+
+// Device-frame gravity tells which landscape the phone is actually held in.
+// screen.orientation.angle can report the opposite landscape on some Android
+// Chrome builds, and pairing that angle with an otherwise correct tilt rolls
+// the driving camera 180 degrees and reverses steering.
+export function landscapeAngleFromTilt(betaDeg, gammaDeg) {
+  const device = screenGravity(betaDeg, gammaDeg, 0);
+  if (Math.abs(device.x) <= Math.abs(device.y) + 0.05) return null;
+  return device.x >= 0 ? 90 : -90;
+}
+
+export function resolveScreenAngle({
+  presentation = presentationAngle,
+  reported = 0,
+  landscape = false,
+  windowOrientation = 0,
+  betaDeg = 0,
+  gammaDeg = 0,
+} = {}) {
+  if (presentation != null) return presentation;
+  const reportedNorm = normalizeAngle(reported);
+  const reportedLandscape = isLandscapeAngle(reportedNorm);
+  const implied = landscapeAngleFromTilt(betaDeg, gammaDeg);
   // iPhone can rotate the page before screen.orientation.angle catches up.
   // A portrait angle on a landscape page reads a sideways hold as full steer
   // and rolls the camera off the real ground.
   if (landscape && !reportedLandscape) {
-    if (window.orientation === -90 || window.orientation === 270) return -90;
-    if (window.orientation === 90) return 90;
+    if (implied != null) return implied;
+    if (windowOrientation === -90 || windowOrientation === 270) return -90;
+    if (windowOrientation === 90) return 90;
     return gammaDeg < 0 ? -90 : 90;
   }
   if (!landscape && reportedLandscape) return 0;
+  if (landscape && reportedLandscape && implied != null && implied !== reportedNorm) {
+    return implied;
+  }
   return reported;
+}
+
+function screenAngle(betaDeg = 0, gammaDeg = 0) {
+  return resolveScreenAngle({
+    presentation: presentationAngle,
+    reported: reportedAngle(),
+    landscape: window.innerWidth > window.innerHeight,
+    windowOrientation: window.orientation,
+    betaDeg,
+    gammaDeg,
+  });
 }
 
 function wrapAngle(radians) {
@@ -122,6 +168,7 @@ export function createGyro(onChange) {
   let baselineAlpha = null;
   let holdNeutral = null;
   let listening = false;
+  let enabled = true;
 
   const permissionApi = window.DeviceOrientationEvent;
   const touchDevice = navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches;
@@ -130,6 +177,7 @@ export function createGyro(onChange) {
   }
 
   function onOrientation(event) {
+    if (!enabled) return;
     if (!Number.isFinite(event.beta) || !Number.isFinite(event.gamma)) return;
     if (presentationAngle != null) {
       const motion = landscapeHoldMotion(event.beta, event.gamma, holdNeutral);
@@ -138,7 +186,7 @@ export function createGyro(onChange) {
       state.roll = motion.roll;
     } else {
       holdNeutral = null;
-      const gravity = screenGravity(event.beta, event.gamma, screenAngle(event.gamma));
+      const gravity = screenGravity(event.beta, event.gamma, screenAngle(event.beta, event.gamma));
       state.steer = steerFromGravity(gravity);
       state.roll = rollFromGravity(gravity);
     }
@@ -158,7 +206,20 @@ export function createGyro(onChange) {
     window.addEventListener('deviceorientation', onOrientation);
   }
 
+  function disable() {
+    enabled = false;
+    state.active = false;
+    state.steer = 0;
+    state.yaw = 0;
+    state.roll = 0;
+    baselineAlpha = null;
+    holdNeutral = null;
+    onChange?.();
+    return false;
+  }
+
   async function requestFromTap() {
+    enabled = true;
     if (state.active) return state.active;
     if (permissionApi && typeof permissionApi.requestPermission === 'function') {
       try {
@@ -184,5 +245,6 @@ export function createGyro(onChange) {
   return {
     state,
     requestFromTap,
+    disable,
   };
 }

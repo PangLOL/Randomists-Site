@@ -349,6 +349,9 @@ export function mountLook({ initial, hasSave, backupDismissed, onEdit, onDismiss
     close() {
       setOpen(false);
     },
+    open() {
+      setOpen(true);
+    },
     isOpen() {
       return !panel.hidden;
     },

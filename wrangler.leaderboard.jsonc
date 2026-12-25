@@ -1,0 +1,26 @@
+{
+  // Preview lap leaderboard only. Do not add a route, zone, or custom domain.
+  // Deploy: npx wrangler deploy --config wrangler.leaderboard.jsonc
+  // That publishes randomists-leaderboard-preview on workers.dev.
+  // It does not deploy the Pages site and it does not change randomists.com.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "randomists-leaderboard-preview",
+  "main": "worker/leaderboard.js",
+  "compatibility_date": "2026-12-15",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "vars": {
+    "SERVICE_NAME": "randomists-leaderboard-preview"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "LEADERBOARD",
+      "id": "85b981cbc80d452b98b5efe890dcb59d"
+    }
+  ]
+}

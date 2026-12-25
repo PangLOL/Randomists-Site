@@ -1,0 +1,26 @@
+{
+  // Production lap leaderboard for randomists.com.
+  // Deploy: npx wrangler deploy --config wrangler.leaderboard.production.jsonc
+  // That publishes randomists-leaderboard on workers.dev.
+  // It does not deploy the Pages site. Preview keeps wrangler.leaderboard.jsonc.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "randomists-leaderboard",
+  "main": "worker/leaderboard.js",
+  "compatibility_date": "2026-12-25",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "vars": {
+    "SERVICE_NAME": "randomists-leaderboard"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "LEADERBOARD",
+      "id": "666cb7a483734626bd6eec0c7abd7ffe"
+    }
+  ]
+}
