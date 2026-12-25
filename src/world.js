@@ -31,6 +31,7 @@ import {
 } from './shajingCad.js';
 import { addOutsideTrees } from './shajingTrees.js';
 import { replaceTireBarriers } from './tireBarriers.js';
+import { createStartLine, startLineCenter } from './startLine.js';
 import {
   SHAJING_BAR_WIDTH_M,
   SHAJING_BARS,
@@ -688,6 +689,7 @@ export function createWorld(scene, anisotropy = 8) {
   addBoundary(scene, solids);
   addBuildings(scene, solids);
   addTrack(scene, solids);
+  scene.add(createStartLine());
   const rooms = addHome(scene, solids);
   addRocks(scene, solids);
   const trackKm = scene.userData.trackKm;
@@ -893,7 +895,7 @@ export function createWorld(scene, anisotropy = 8) {
     markerY: 0.5,
     prompt: 'A · Start line',
     title: 'Start line',
-    paragraphs: [`${trackKm} km, counterclockwise, flat. The start is on the pit straight. The hills are the other way.`],
+    paragraphs: [`${trackKm} km, counterclockwise, flat. The start/finish line is painted across the main pit straight. The hills are the other way.`],
   });
   addItem({
     id: 'home-sign',
@@ -1076,7 +1078,7 @@ function addTrack(scene, solids) {
   scene.userData.trackLength = SHAJING_LAP_M;
   scene.userData.trackKm = km;
   scene.userData.trackSurfaces = [];
-  scene.userData.gantryPoint = { x: 196.6, z: 180.9 };
+  scene.userData.gantryPoint = startLineCenter();
   const group = new THREE.Group();
   group.name = 'shajing-cad';
   group.rotation.y = CAD_YAW;

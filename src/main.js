@@ -39,6 +39,31 @@ import {
   speedLineFrameIndex,
   speedLineHold,
 } from './speedLines.js';
+import {
+  createPositionMarker,
+  loadPositionFont,
+  updatePositionMarker,
+} from './positionMarker.js';
+import { startLineCenter } from './startLine.js';
+import { createLapTimer } from './lapTiming.js';
+import { mountLapUi } from './lapUi.js';
+import { createTrackBoard } from './trackBoard.js';
+import {
+  fetchLeaderboard,
+  lapMakesBoard,
+  storedPlayerName,
+  submitLapTime,
+} from './leaderboardClient.js';
+import { entryForName, formatLapTime } from '../shared/leaderboard.js';
+import { BOOT_FILES, createLoadProgress, installLoadTracking, paintLoadProgress } from './loadProgress.js';
+
+const loadProgress = createLoadProgress();
+const bootPath = /^\/circuit\/?$/.test(location.pathname) ? '/circuit' : '/';
+// Seed the known first-visit files before any progress is published.
+// Otherwise the already-finished HTML/JS can pin the bar at 99%.
+loadProgress.seed(BOOT_FILES.filter(([id]) => id !== '/' && id !== '/circuit'));
+loadProgress.ensure(bootPath, 7533);
+installLoadTracking(loadProgress);
 
 const rootStyle = document.documentElement.style;
 rootStyle.setProperty('--brand-hash-magenta', BRAND.hashMagenta);
@@ -57,7 +82,12 @@ const gyroPrompt = document.getElementById('gyro-prompt');
 function syncGyroPrompt() {
   if (!gyroPrompt) return;
   const driving = document.body.dataset.mode === 'drive';
-  gyroPrompt.hidden = !driving || gyro.state.active;
+  gyroPrompt.hidden = !driving;
+  if (!driving) return;
+  const active = Boolean(gyro.state.active);
+  gyroPrompt.textContent = active ? 'Motion off' : 'Motion control';
+  gyroPrompt.setAttribute('aria-pressed', active ? 'true' : 'false');
+  gyroPrompt.setAttribute('aria-label', active ? 'Disable motion control' : 'Motion control');
 }
 const gyro = createGyro(syncGyroPrompt);
 syncGyroPrompt();
@@ -66,6 +96,11 @@ syncGyroPrompt();
 // made there fails and tilt steering never starts.
 gyroPrompt?.addEventListener('click', (event) => {
   event.stopPropagation();
+  if (gyro.state.active) {
+    gyro.disable();
+    syncGyroPrompt();
+    return;
+  }
   gyro.requestFromTap().finally(syncGyroPrompt);
 });
 window.addEventListener('keydown', (event) => {
@@ -129,6 +164,30 @@ const fill = new THREE.DirectionalLight(BRAND.atCyan, 0.22);
 fill.position.set(-6, 4, -4);
 scene.add(fill);
 
+const loadingScreen = document.getElementById('loading-screen');
+const loadingFill = document.getElementById('loading-fill');
+const loadingPercent = document.getElementById('loading-percent');
+const loadingLabel = document.getElementById('loading-label');
+
+function paintLoading(label) {
+  paintLoadProgress(loadProgress, {
+    fill: loadingFill,
+    percent: loadingPercent,
+    label: loadingLabel,
+    labelText: label,
+  });
+}
+
+function setLoadingProgress(label) {
+  paintLoading(label);
+}
+
+loadProgress.onChange(() => {
+  if (loadProgress.finished) return;
+  paintLoading();
+});
+paintLoading();
+
 const world = createWorld(scene, renderer.capabilities.getMaxAnisotropy());
 const surfaceRay = new THREE.Raycaster();
 const surfaceOrigin = new THREE.Vector3();
@@ -169,25 +228,10 @@ carRig.add(carBody);
 carRig.userData.activeMesh = carBody;
 const streetReady = loadStreetPrelude();
 const kartReady = loadGoKart();
-const loadingScreen = document.getElementById('loading-screen');
-const loadingFill = document.getElementById('loading-fill');
-const loadingPercent = document.getElementById('loading-percent');
-const loadingLabel = document.getElementById('loading-label');
-let loadingDone = 0;
-const loadingTotal = 3;
-
-function setLoadingProgress(label) {
-  loadingDone += 1;
-  const pct = Math.min(100, Math.round((loadingDone / loadingTotal) * 100));
-  if (loadingFill) loadingFill.style.width = `${pct}%`;
-  if (loadingPercent) loadingPercent.textContent = `${pct}%`;
-  if (loadingLabel && label) loadingLabel.textContent = label;
-}
 
 function revealWorld() {
-  if (loadingFill) loadingFill.style.width = '100%';
-  if (loadingPercent) loadingPercent.textContent = '100%';
-  if (loadingLabel) loadingLabel.textContent = 'Ready';
+  loadProgress.markFinished();
+  paintLoading('Ready');
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       if (loadingScreen) loadingScreen.hidden = true;
@@ -199,7 +243,11 @@ Promise.allSettled([
   (world.whenReady || Promise.resolve()).then(() => setLoadingProgress('Track ready')),
   kartReady.then(() => setLoadingProgress('Karts ready')),
   streetReady.then(() => setLoadingProgress('Cars ready')),
-]).then(revealWorld);
+]).then(() => {
+  revealWorld();
+  worldRevealed = true;
+  revealLapBoard();
+});
 
 const state = {
   mode: 'foot',
@@ -355,6 +403,103 @@ const roomPanel = mountRoom({
 // with the rest of the page buttons.
 const appRoot = document.getElementById('app');
 for (const button of document.querySelectorAll('.look-toggle, .room-toggle')) appRoot.append(button);
+
+const previewHost = (() => {
+  const host = location.hostname;
+  return host === 'localhost' || host === '127.0.0.1' || host.endsWith('.pages.dev');
+})();
+const pageParams = new URLSearchParams(location.search);
+const topDownReview = previewHost && Boolean(pageParams.get('topdown'));
+let positionFont = null;
+let worldRevealed = false;
+let charmPlace = null;
+let boardEntries = [];
+let boardShared = false;
+const lapTimer = createLapTimer();
+const localMarker = new THREE.Group();
+localMarker.name = 'local-position-marker';
+scene.add(localMarker);
+
+function fillLocalMarker() {
+  while (localMarker.children.length) {
+    const child = localMarker.children[0];
+    localMarker.remove(child);
+  }
+  if (!charmPlace) return;
+  localMarker.add(createPositionMarker(charmPlace, positionFont));
+}
+
+function setCharmPlace(next) {
+  charmPlace = next || null;
+  fillLocalMarker();
+}
+
+async function refreshBoard() {
+  const board = await fetchLeaderboard();
+  boardEntries = board.entries;
+  boardShared = board.shared;
+  trackBoard.setEntries(boardEntries);
+  return board;
+}
+
+const trackBoard = createTrackBoard(scene, world.solids);
+
+const lapUi = mountLapUi();
+
+function revealLapBoard() {
+  if (!worldRevealed) return;
+  void refreshBoard();
+}
+
+let lastBoardPoll = 0;
+function pollLapBoard(now) {
+  if (!worldRevealed) return;
+  const onCircuit = circuitSpawn || zoneAt(avatar.position.x, avatar.position.z) === 'circuit';
+  if (!onCircuit) return;
+  if (now - lastBoardPoll < 8000) return;
+  lastBoardPoll = now;
+  void refreshBoard();
+}
+
+async function onLapCompleted(lapMs) {
+  await refreshBoard();
+  const name = storedPlayerName();
+  const held = name ? entryForName(boardEntries, name) : null;
+  if (!name) {
+    if (held) setCharmPlace(held.rank);
+    else setCharmPlace(null);
+    ui.toast(`Lap ${formatLapTime(lapMs)} was not posted. No participation name is stored.`, { low: true });
+    return;
+  }
+  if (!lapMakesBoard(boardEntries, name, lapMs)) {
+    if (held) setCharmPlace(held.rank);
+    else setCharmPlace(null);
+    ui.toast(`Lap ${formatLapTime(lapMs)}: no new board place.`, { low: true });
+    return;
+  }
+  const result = await submitLapTime({ name, timeMs: lapMs });
+  if (result.entries) {
+    boardEntries = result.entries;
+    boardShared = result.shared;
+    trackBoard.setEntries(boardEntries);
+  }
+  if (!result.ok) {
+    const again = entryForName(boardEntries, name);
+    setCharmPlace(again?.rank || null);
+    ui.toast(result.reason || 'That lap was not posted.', { low: true });
+    return;
+  }
+  setCharmPlace(result.rank);
+  ui.toast(`${name} is ${result.rank} on the lap board.`, { low: true });
+}
+
+void loadPositionFont().then((font) => {
+  positionFont = font;
+  fillLocalMarker();
+});
+
+if (worldRevealed) revealLapBoard();
+if (topDownReview) scene.fog = null;
 
 applyLinkedServer();
 const linkedRoom = normalizeRoomCode(new URLSearchParams(location.search).get('room') || '');
@@ -750,6 +895,7 @@ function driveVehicle(mesh, kind) {
   ui.setPrompt(null);
   ui.hideHint();
   ui.toast(kind === 'kart' ? 'Go-kart' : 'Coupe');
+  lapTimer.reset();
 }
 
 function exitCar() {
@@ -785,6 +931,7 @@ function exitCar() {
   state.mode = 'foot';
   ui.setMode('foot');
   syncGyroPrompt();
+  lapTimer.reset();
 }
 
 function sampleSurfaceContacts(x, z, y, patches, vx, vz, yawRate) {
@@ -1198,8 +1345,43 @@ function frame() {
 
   if (!uiLocked && state.mode !== 'drive') ui.setMode(state.mode);
   ui.setZone(placeName(actor.x, actor.z));
+  const kartingNow = state.mode === 'drive' && state.vehicle === 'kart';
+  const lapNow = performance.now();
+  const lapUpdate = lapTimer.update({
+    x: actor.x,
+    z: actor.z,
+    karting: kartingNow,
+    now: lapNow,
+  });
+  if (lapUpdate.event === 'start') ui.toast('Lap timer started.', { low: true });
+  if (lapUpdate.event === 'lap') void onLapCompleted(lapUpdate.lapMs);
+  const onCircuitNow = circuitSpawn || zoneAt(actor.x, actor.z) === 'circuit';
+  if (worldRevealed && onCircuitNow) pollLapBoard(lapNow);
+  lapUi.setTimer({
+    visible: kartingNow,
+    running: lapUpdate.running,
+    lapCount: lapUpdate.lapCount,
+    currentMs: lapUpdate.currentMs,
+    lastLapMs: lapUpdate.lastLapMs,
+  });
 
-  if (state.mode === 'place') {
+  if (topDownReview) {
+    const line = startLineCenter();
+    const close = pageParams.get('topdown') === 'line';
+    camera.up.set(0, 0, -1);
+    if (close) {
+      camera.position.set(line.x, 36, line.z);
+      camera.lookAt(line.x, 0, line.z);
+      camera.fov = 38;
+    } else {
+      camera.position.set(220, 310, 215);
+      camera.lookAt(220, 0, 215);
+      camera.fov = 48;
+    }
+    camera.near = 0.5;
+    camera.far = 1400;
+    camera.updateProjectionMatrix();
+  } else if (state.mode === 'place') {
     placement.writeCamera(camera);
   } else if (cam.firstPerson && (state.mode === 'foot' || state.mode === 'drive')) {
     placeFirstPersonCamera();
@@ -1296,6 +1478,7 @@ function frame() {
   }
 
   remotes.update(dt);
+  updatePositionMarker(localMarker, avatar, camera, time);
   syncSpeedLines();
   composer.render();
 }
@@ -1310,6 +1493,7 @@ if (import.meta.env.DEV) {
     driveDisplay: driveDisplayState,
     carRig,
     world,
+    loadProgress,
     placement,
     teleport(x, z) {
       state.mode = 'foot';
@@ -1325,6 +1509,10 @@ if (import.meta.env.DEV) {
       ui.setMode('foot');
     },
     look(yaw, pitch) {
+      cam.yaw = yaw;
+      if (pitch != null) cam.pitch = Math.max(0.16, Math.min(1.2, pitch));
+    },
+    aim(yaw, pitch) {
       cam.yaw = yaw;
       if (pitch != null) cam.pitch = Math.max(0.16, Math.min(1.2, pitch));
     },
@@ -1390,6 +1578,13 @@ if (import.meta.env.DEV) {
     get roomCode() {
       return room.code();
     },
+    get charmPlace() {
+      return charmPlace;
+    },
+    get lap() {
+      return lapTimer.snapshot(performance.now());
+    },
+    startLine: startLineCenter(),
     show(id) {
       showBuild(id);
     },

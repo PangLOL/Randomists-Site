@@ -104,6 +104,9 @@ export function createRemoteAvatars(scene, { onNeed }) {
     count() {
       return people.size;
     },
+    list() {
+      return [...people.values()].map((entry) => entry.avatar);
+    },
     update(dt) {
       const now = performance.now();
       for (const entry of people.values()) {

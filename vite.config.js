@@ -75,6 +75,10 @@ export default defineConfig({
         ws: true,
         changeOrigin: true,
       },
+      '/leaderboard': {
+        target: 'http://127.0.0.1:8788',
+        changeOrigin: true,
+      },
     },
   },
   build: {
