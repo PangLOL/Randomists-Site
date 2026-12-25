@@ -16,6 +16,8 @@ import { mountLook } from './lookUi.js';
 import { applyLinkedServer, createRoomClient } from './roomClient.js';
 import { mountRoom } from './roomUi.js';
 import { createRemoteAvatars } from './remoteAvatars.js';
+import { mountPeerCompass } from './peerCompass.js';
+import { bounceVehicles, vehicleBumpRadius } from '../shared/vehicleBump.js';
 import { createInput } from './input.js';
 import { createUI } from './ui.js';
 import { updateOcclusion } from './occlusion.js';
@@ -310,6 +312,7 @@ const state = {
   equippedId: null,
   selectedId: 'street',
   vehicle: 'car',
+  rideId: '',
   driveYaw: 0,
   speed: 0,
   lateral: 0,
@@ -380,17 +383,28 @@ function syncRoomPanel(open = false) {
 }
 
 const roomStatus = { connecting: false, connected: false };
+const lastMove = { x: 0, z: 0 };
+const peerCompass = mountPeerCompass();
 const room = createRoomClient({
   getPose() {
     const driving = state.mode === 'drive';
     const actor = driving ? carRig : avatar;
+    const heading = driving ? state.driveYaw : avatar.rotation.y;
+    const forward = forwardFromYaw(heading);
+    const side = rightFromYaw(heading);
+    const vx = driving ? forward.x * state.speed + side.x * state.lateral : lastMove.x;
+    const vz = driving ? forward.z * state.speed + side.z * state.lateral : lastMove.z;
     return {
       x: actor.position.x,
       y: actor.position.y,
       z: actor.position.z,
-      yaw: driving ? state.driveYaw : avatar.rotation.y,
+      yaw: heading,
       speed: driving ? Math.abs(state.speed) : motionSpeed,
       sitting: state.mode === 'rest' || driving,
+      vx,
+      vz,
+      ride: driving ? state.vehicle : '',
+      rideId: driving ? state.rideId : '',
     };
   },
   getConfig: () => avatarConfig,
@@ -1002,6 +1016,9 @@ function placeFirstPersonCamera() {
 function driveVehicle(mesh, kind) {
   mountMesh(mesh);
   state.vehicle = kind;
+  state.rideId = kind === 'kart'
+    ? (world.karts.find((kart) => kart.mesh === mesh)?.id || 'kart-blue')
+    : (state.equippedId || state.visualId || 'street');
   state.mode = 'drive';
   state.speed = 0;
   state.lateral = 0;
@@ -1058,6 +1075,7 @@ function exitCar() {
   state.lateral = 0;
   state.yawRate = 0;
   state.mode = 'foot';
+  state.rideId = '';
   ui.setMode('foot');
   syncGyroPrompt();
   lapTimer.reset();
@@ -1324,6 +1342,8 @@ function frame() {
     const rz = right.z;
     const vx = (fx * axis.y + rx * axis.x) * speed;
     const vz = (fz * axis.y + rz * axis.x) * speed;
+    lastMove.x = vx;
+    lastMove.z = vz;
     motionSpeed = Math.hypot(vx, vz);
     moving = motionSpeed > 0.2;
     if (moving) avatar.rotation.y = yawFromForward(vx, vz);
@@ -1472,6 +1492,25 @@ function frame() {
       // Follow the steer axis, and ease back to centre when it is released.
       state.kartSteer = damp(state.kartSteer, axis.x, 12, dt);
       seatKartDriver(state.kartSteer);
+    }
+    const bump = bounceVehicles(
+      {
+        x: carRig.position.x,
+        z: carRig.position.z,
+        vx: headed.x * state.speed + sided.x * state.lateral,
+        vz: headed.z * state.speed + sided.z * state.lateral,
+        radius: vehicleBumpRadius(state.vehicle),
+      },
+      remotes.peers(),
+    );
+    if (bump.hit) {
+      carRig.position.x = bump.x;
+      carRig.position.z = bump.z;
+      const bounceForward = forwardFromYaw(state.driveYaw);
+      const bounceSide = rightFromYaw(state.driveYaw);
+      state.speed = bump.vx * bounceForward.x + bump.vz * bounceForward.z;
+      state.lateral = bump.vx * bounceSide.x + bump.vz * bounceSide.z;
+      if (karting) seatKartDriver(state.kartSteer);
     }
     state.travel += state.speed * dt;
     spinWheels(karting ? carRig.userData.activeMesh : cars[state.visualId], state.travel);
@@ -1629,6 +1668,14 @@ function frame() {
   }
 
   remotes.update(dt);
+  const viewYaw = state.mode === 'drive' ? state.driveYaw + cam.lookYaw : cam.yaw + cam.lookYaw;
+  peerCompass.update({
+    visible: !waiting && remotes.count() > 0,
+    fromX: actor.x,
+    fromZ: actor.z,
+    viewYaw,
+    peers: remotes.peers(),
+  });
   updatePositionMarker(localMarker, avatar, camera, time);
   syncSpeedLines();
   syncWaitingVisibility();
@@ -1693,6 +1740,8 @@ if (import.meta.env.DEV) {
       state.mode = 'drive';
       state.equippedId = 'street';
       state.visualId = 'street';
+      state.vehicle = 'car';
+      state.rideId = 'street';
       state.driveYaw = yaw;
       state.speed = 0;
       state.lateral = 0;
