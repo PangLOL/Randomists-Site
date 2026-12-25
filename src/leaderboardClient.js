@@ -10,7 +10,9 @@ import {
 import { PREVIEW_WORKER_ORIGIN, workerOrigin } from './roomClient.js';
 
 export const PREVIEW_LEADERBOARD_ORIGIN = 'https://randomists-leaderboard-preview.randomist.workers.dev';
+export const PRODUCTION_LEADERBOARD_ORIGIN = 'https://randomists-leaderboard.randomist.workers.dev';
 const LOCAL_KEY = 'randomists.lap-board.local';
+const WAITING_ROOM_NAME_KEY = 'randomists.playerName';
 
 function localBoard() {
   try {
@@ -30,14 +32,21 @@ function saveLocalBoard(entries) {
 
 export function storedPlayerName() {
   try {
-    return parseStoredPlayerName(localStorage.getItem(PLAYER_NAME_KEY));
+    return parseStoredPlayerName(localStorage.getItem(PLAYER_NAME_KEY))
+      || parseStoredPlayerName(localStorage.getItem(WAITING_ROOM_NAME_KEY));
   } catch {
     return '';
   }
 }
 
+function productionHost() {
+  const host = location.hostname;
+  return host === 'randomists.com' || host === 'www.randomists.com' || host === 'randomists-site.pages.dev';
+}
+
 export function leaderboardOrigin() {
   if (import.meta.env.DEV) return '';
+  if (productionHost()) return PRODUCTION_LEADERBOARD_ORIGIN;
   const room = workerOrigin();
   if (room && room !== PREVIEW_WORKER_ORIGIN) return room;
   return PREVIEW_LEADERBOARD_ORIGIN;

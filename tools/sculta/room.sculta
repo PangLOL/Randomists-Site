@@ -1,0 +1,6 @@
+# Waiting room shell. Interior is 7.2 m square, walls 3.2 m tall.
+floor = box(7.6, 7.6, 0.12) | move(0, 0, -0.06) | mat("floor", color=(0.16, 0.17, 0.2), roughness=0.8)
+wall_n = box(7.6, 0.18, 3.2) | move(0, 3.69, 1.6) | mat("wall", color=(0.78, 0.8, 0.84), roughness=0.7)
+wall_s = box(7.6, 0.18, 3.2) | move(0, -3.69, 1.6) | mat("wall", color=(0.74, 0.76, 0.8), roughness=0.7)
+wall_e = box(0.18, 7.6, 3.2) | move(3.69, 0, 1.6) | mat("wall", color=(0.76, 0.78, 0.82), roughness=0.7)
+wall_w = box(0.18, 7.6, 3.2) | move(-3.69, 0, 1.6) | mat("wall", color=(0.72, 0.74, 0.78), roughness=0.7)

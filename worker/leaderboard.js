@@ -1,7 +1,8 @@
-// Preview-only lap leaderboard. Deploy with:
+// Shared lap leaderboard. Preview deploy:
 //   npx wrangler deploy --config wrangler.leaderboard.jsonc
-// Worker name: randomists-leaderboard-preview
-// No route on randomists.com. Does not change Pages or production settings.
+// Production deploy:
+//   npx wrangler deploy --config wrangler.leaderboard.production.jsonc
+// Neither config adds a route on randomists.com. Pages stays a static site.
 
 import {
   BOARD_KEY,
@@ -45,7 +46,7 @@ export default {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (url.pathname === '/' && request.method === 'GET') {
-      return json({ service: 'randomists-leaderboard-preview', places: 10 });
+      return json({ service: env.SERVICE_NAME || 'randomists-leaderboard-preview', places: 10 });
     }
     if (url.pathname !== '/leaderboard') return json({ error: 'Not found' }, 404);
 

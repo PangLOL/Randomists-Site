@@ -175,6 +175,9 @@ export function mountRoom({ onCreate, onJoin, onLeave, onToast }) {
     close() {
       setOpen(false);
     },
+    open() {
+      setOpen(true);
+    },
     isOpen() {
       return !panel.hidden;
     },

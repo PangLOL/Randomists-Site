@@ -34,6 +34,8 @@ import { hillHeight, placeName, surfaceY, zoneAt } from './layout.js';
 import { surfaceContactImpulse } from './surfaceDrag.js';
 import { createGyro } from './gyro.js';
 import { driveDisplayState, enterDriveDisplay, leaveDriveDisplay } from './driveDisplay.js';
+import { createWaitingRoom } from './waitingRoom.js';
+import { readPlayerName, savePlayerName } from './playerName.js';
 import {
   drawSpeedLines,
   kartAtStrokeSpeed,
@@ -60,9 +62,17 @@ import { BOOT_FILES, createLoadProgress, installLoadTracking, paintLoadProgress 
 
 const loadProgress = createLoadProgress();
 const bootPath = /^\/circuit\/?$/.test(location.pathname) ? '/circuit' : '/';
-// Seed the known first-visit files before any progress is published.
-// Otherwise the already-finished HTML/JS can pin the bar at 99%.
+// Seed known first-visit files before progress is published, including the
+// waiting-room meshes. Otherwise finished HTML/JS can pin the bar at 99%.
 loadProgress.seed(BOOT_FILES.filter(([id]) => id !== '/' && id !== '/circuit'));
+loadProgress.seed([
+  ['/assets/waiting/room.glb', 8276],
+  ['/assets/waiting/frame.glb', 4028],
+  ['/assets/waiting/mirror.glb', 14604],
+  ['/assets/waiting/pc.glb', 24264],
+  ['/assets/waiting/neon.glb', 3816],
+  ['/assets/waiting/button.glb', 15980],
+]);
 loadProgress.ensure(bootPath, 7533);
 installLoadTracking(loadProgress);
 
@@ -165,31 +175,23 @@ const fill = new THREE.DirectionalLight(BRAND.atCyan, 0.22);
 fill.position.set(-6, 4, -4);
 scene.add(fill);
 
-const loadingScreen = document.getElementById('loading-screen');
-const loadingFill = document.getElementById('loading-fill');
-const loadingPercent = document.getElementById('loading-percent');
-const loadingLabel = document.getElementById('loading-label');
-
-function paintLoading(label) {
-  paintLoadProgress(loadProgress, {
-    fill: loadingFill,
-    percent: loadingPercent,
-    label: loadingLabel,
-    labelText: label,
-  });
+function pendingWorld() {
+  return {
+    solids: [],
+    doors: [],
+    markers: [],
+    items: [],
+    karts: [],
+    carSolid: { minX: 0, maxX: 0, minZ: 0, maxZ: 0, active: true, tall: false },
+    trackSurfaces: [],
+    whenReady: new Promise(() => {}),
+    updatePartKit() {},
+    cameraBlocked() {
+      return false;
+    },
+  };
 }
-
-function setLoadingProgress(label) {
-  paintLoading(label);
-}
-
-loadProgress.onChange(() => {
-  if (loadProgress.finished) return;
-  paintLoading();
-});
-paintLoading();
-
-const world = createWorld(scene, renderer.capabilities.getMaxAnisotropy());
+let world = pendingWorld();
 const surfaceRay = new THREE.Raycaster();
 const surfaceOrigin = new THREE.Vector3();
 const surfaceDown = new THREE.Vector3(0, -1, 0);
@@ -204,8 +206,11 @@ const avatar = createAvatar(avatarConfig);
 // starts in the garage. ?room= is unchanged and works on both paths.
 const circuitSpawn = /^\/circuit\/?$/.test(location.pathname);
 const spawn = circuitSpawn ? { x: 207.5, z: 178.8 } : { x: 3.2, z: 4.4 };
-avatar.position.set(spawn.x, surfaceY(spawn.x, spawn.z), spawn.z);
+const waitingRoom = createWaitingRoom(scene);
+let waiting = true;
+avatar.position.set(waitingRoom.spawn.x, 0.02, waitingRoom.spawn.z);
 scene.add(avatar);
+syncWaitingVisibility();
 
 const carRig = new THREE.Group();
 carRig.name = 'carRig';
@@ -227,28 +232,77 @@ for (const build of BUILDS) {
 }
 carRig.add(carBody);
 carRig.userData.activeMesh = carBody;
-const streetReady = loadStreetPrelude();
-const kartReady = loadGoKart();
+const loadingScreen = document.getElementById('loading-screen');
+const loadingFill = document.getElementById('loading-fill');
+const loadingPercent = document.getElementById('loading-percent');
+const loadingLabel = document.getElementById('loading-label');
+function paintLoading(label) {
+  paintLoadProgress(loadProgress, {
+    fill: loadingFill,
+    percent: loadingPercent,
+    label: loadingLabel,
+    labelText: label,
+  });
+  if (!loadProgress.finished) waitingRoom.setProgress(loadProgress.ratio());
+}
+
+function setLoadingProgress(_stage, label) {
+  paintLoading(label);
+}
+
+loadProgress.onChange(() => {
+  if (loadProgress.finished) return;
+  paintLoading();
+});
 
 function revealWorld() {
   loadProgress.markFinished();
   paintLoading('Ready');
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      if (loadingScreen) loadingScreen.hidden = true;
-    });
-  });
+  // Loading finishing does not leave the waiting room. The player may still
+  // be customising, so the red button is what exits.
+  waitingRoom.setProgress(1);
+  if (loadingScreen) loadingScreen.hidden = true;
 }
 
-Promise.allSettled([
-  (world.whenReady || Promise.resolve()).then(() => setLoadingProgress('Track ready')),
-  kartReady.then(() => setLoadingProgress('Karts ready')),
-  streetReady.then(() => setLoadingProgress('Cars ready')),
-]).then(() => {
+if (loadingScreen) loadingScreen.hidden = true;
+waitingRoom.setProgress(0);
+
+function nextFrame() {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+async function bootLevel() {
+  try {
+    await waitingRoom.ready;
+  } catch (error) {
+    console.error('Waiting room failed to load', error);
+  }
+  await nextFrame();
+  await nextFrame();
+  world = await createWorld(scene, renderer.capabilities.getMaxAnisotropy(), (stage) => {
+    const labels = {
+      ground: 'Ground ready',
+      grass: 'Grass ready',
+      city: 'City ready',
+      cad: 'Track ready',
+      curbs: 'Curbs ready',
+    };
+    setLoadingProgress(stage, labels[stage] || 'Loading the world');
+  });
+  world.updatePartKit(BUILD_BY_ID.street);
+  trackBoard = createTrackBoard(scene, world.solids);
+  syncWaitingVisibility();
+  const streetReady = loadStreetPrelude();
+  const kartReady = loadGoKart();
+  await Promise.allSettled([
+    (world.whenReady || Promise.resolve()).then(() => setLoadingProgress('cad', 'Track ready')),
+    kartReady.then(() => setLoadingProgress('kart', 'Karts ready')),
+    streetReady.then(() => setLoadingProgress('cars', 'Cars ready')),
+  ]);
   revealWorld();
   worldRevealed = true;
   revealLapBoard();
-});
+}
 
 const state = {
   mode: 'foot',
@@ -266,8 +320,8 @@ const state = {
   rest: null,
 };
 
-const startAimX = circuitSpawn ? 207.5 - avatar.position.x : carRig.position.x - avatar.position.x;
-const startAimZ = circuitSpawn ? 175.2 - avatar.position.z : carRig.position.z - avatar.position.z;
+const startAimX = 0;
+const startAimZ = 1;
 avatar.rotation.y = yawFromForward(startAimX, startAimZ);
 
 const cam = {
@@ -444,7 +498,9 @@ async function refreshBoard() {
   return board;
 }
 
-const trackBoard = createTrackBoard(scene, world.solids);
+let trackBoard = {
+  setEntries() {},
+};
 
 const lapUi = mountLapUi();
 
@@ -510,7 +566,6 @@ if (linkedRoom) {
   void room.join(linkedRoom);
 }
 
-world.updatePartKit(BUILD_BY_ID.street);
 ui.setMode('foot');
 ui.setZone('Garage');
 
@@ -569,6 +624,7 @@ ui.onExitCar = () => {
   if (state.mode === 'drive') exitCar();
 };
 ui.onSheetClose = () => closeSheet();
+if (nameGateActive()) openNameGate();
 
 const logoMenu = document.getElementById('logo-menu');
 function setLogoMenu(open) {
@@ -587,6 +643,7 @@ const mapPanel = document.getElementById('map-panel');
 const mapToggle = document.getElementById('map-toggle');
 
 function setMapOpen(open) {
+  if (open && nameGateActive()) return;
   mapPanel.hidden = !open;
   mapToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
@@ -632,7 +689,15 @@ function closeMenu() {
   ui.setMode('foot');
 }
 
+function nameGateActive() {
+  return waiting && !readPlayerName();
+}
+
 function closeSheet() {
+  if (nameGateActive()) {
+    openNameGate();
+    return;
+  }
   ui.closeSheet();
   if (state.mode === 'inspect') {
     state.mode = 'foot';
@@ -652,8 +717,70 @@ function equip(id) {
   ui.hideHint();
 }
 
+function syncWaitingVisibility() {
+  for (const child of scene.children) {
+    if (child === avatar || child.name === 'waiting-room' || child.isLight) continue;
+    if (waiting) {
+      if (child.userData.waitingWasVisible == null) child.userData.waitingWasVisible = child.visible;
+      child.visible = false;
+    } else if (child.userData.waitingWasVisible != null) {
+      child.visible = child.userData.waitingWasVisible;
+      delete child.userData.waitingWasVisible;
+    }
+  }
+}
+
+const GARAGE_SPAWN = { x: 3.2, z: 4.4 };
+const CIRCUIT_SPAWN = { x: 207.5, z: 178.8 };
+
+function openNameEntrySheet({ required }) {
+  state.mode = 'inspect';
+  ui.setMode('inspect');
+  ui.openNameEntry({
+    name: waitingRoom.playerName() || readPlayerName(),
+    required,
+    onSave(value) {
+      const saved = savePlayerName(value);
+      if (!saved.ok) return saved;
+      waitingRoom.setPlayerName(saved.name);
+      closeSheet();
+      ui.toast(`Name saved: ${saved.name}`);
+      return saved;
+    },
+  });
+}
+
+function openNameGate() {
+  openNameEntrySheet({ required: true });
+}
+
+function openNameBooth() {
+  openNameEntrySheet({ required: false });
+}
+
+function leaveWaitingRoom(destination) {
+  if (!waitingRoom.isLoaded()) {
+    ui.toast('Still loading');
+    return;
+  }
+  waiting = false;
+  waitingRoom.hide();
+  syncWaitingVisibility();
+  const dest = destination === 'circuit' ? CIRCUIT_SPAWN : GARAGE_SPAWN;
+  avatar.position.set(dest.x, surfaceY(dest.x, dest.z), dest.z);
+  cam.yaw = avatar.rotation.y;
+}
+
 function useItem(item) {
   ui.hideHint();
+  if (waiting) {
+    if (item.id === 'booth') openNameBooth();
+    else if (item.id === 'look') look.open();
+    else if (item.id === 'room') roomPanel.open();
+    else if (item.id === 'garage') leaveWaitingRoom('garage');
+    else if (item.id === 'circuit') leaveWaitingRoom('circuit');
+    return;
+  }
   if (item.kind === 'menu') {
     openMenu();
     return;
@@ -1017,6 +1144,7 @@ function placeVehicleItem(item, mesh, markerLift) {
 
 function updateCarItem() {
   const carItem = world.items.find((item) => item.id === 'car');
+  if (!carItem) return;
   placeVehicleItem(carItem, carBody, 0.35);
   const parkedAway = state.vehicle !== 'car';
   carItem.prompt = state.equippedId || parkedAway ? 'A · Enter coupe' : 'A · Equip a build';
@@ -1147,7 +1275,8 @@ function frame() {
   }
   const press = input.consumePress();
   const look = input.consumeLook();
-  const uiLocked = state.mode === 'menu' || state.mode === 'inspect' || state.mode === 'place';
+  if (nameGateActive() && !ui.sheetOpen()) openNameGate();
+  const uiLocked = state.mode === 'menu' || state.mode === 'inspect' || state.mode === 'place' || nameGateActive();
 
   if (!uiLocked && (look.dx || look.dy)) {
     // The landscape hold turns the stage clockwise. A finger moving down
@@ -1204,9 +1333,9 @@ function frame() {
       vx * dt,
       vz * dt,
       avatarRadius(),
-      world.solids,
+      waiting ? waitingRoom.solids : world.solids,
     );
-    avatar.position.set(solved.x, surfaceY(solved.x, solved.z), solved.z);
+    avatar.position.set(solved.x, waiting ? 0.02 : surfaceY(solved.x, solved.z), solved.z);
     updateAvatar(avatar, dt, motionSpeed, false);
     if (press.a && currentItem) useItem(currentItem);
   } else if (state.mode === 'rest') {
@@ -1358,14 +1487,15 @@ function frame() {
   }
 
   const actor = state.mode === 'drive' ? carRig.position : avatar.position;
-  currentItem = state.mode === 'foot' ? nearestItem(actor.x, actor.z, world.items) : null;
+  const waitingStation = waiting && state.mode === 'foot' ? waitingRoom.nearest(actor.x, actor.z) : null;
+  currentItem = waiting ? waitingStation : (state.mode === 'foot' ? nearestItem(actor.x, actor.z, world.items) : null);
 
   if (state.mode === 'rest') ui.setPrompt('A · Stand up');
   else if (state.mode === 'foot') ui.setPrompt(currentItem ? currentItem.prompt : null);
   else ui.setPrompt(null);
 
   if (!uiLocked && state.mode !== 'drive') ui.setMode(state.mode);
-  ui.setZone(placeName(actor.x, actor.z));
+  ui.setZone(waiting ? 'Waiting room' : placeName(actor.x, actor.z));
   const kartingNow = state.mode === 'drive' && state.vehicle === 'kart';
   const lapNow = performance.now();
   const lapUpdate = lapTimer.update({
@@ -1411,7 +1541,7 @@ function frame() {
   const driving = state.mode === 'drive';
   const pace = Math.min(1, Math.abs(state.speed) / 32);
   if (driving) cam.driveDist = Math.max(3.8, Math.min(40, cam.driveDist));
-  else cam.dist = Math.max(2.3, Math.min(34, cam.dist));
+  else cam.dist = Math.max(2.3, Math.min(waiting ? 2.8 : 34, cam.dist));
   const viewYaw = driving ? state.driveYaw + cam.lookYaw : cam.yaw;
   const pitch = driving ? DRIVE_PITCH + cam.lookPitch : cam.pitch;
   const offset = cameraOffset(viewYaw, pitch, 1);
@@ -1442,7 +1572,7 @@ function frame() {
         break;
       }
     }
-  } else {
+  } else if (!waiting) {
     // Chosen zoom stays. Structure between the lens and the figure fades
     // instead of shoving the lens at the avatar.
     // City blocks and the map wall still shorten the boom, and only when
@@ -1501,6 +1631,8 @@ function frame() {
   remotes.update(dt);
   updatePositionMarker(localMarker, avatar, camera, time);
   syncSpeedLines();
+  syncWaitingVisibility();
+  if (waiting) waitingRoom.tick(clock.elapsedTime);
   composer.render();
 }
 
@@ -1513,7 +1645,9 @@ if (import.meta.env.DEV) {
     gyro: gyro.state,
     driveDisplay: driveDisplayState,
     carRig,
-    world,
+    get world() {
+      return world;
+    },
     loadProgress,
     placement,
     teleport(x, z) {
@@ -1614,3 +1748,4 @@ if (import.meta.env.DEV) {
 
 onResize();
 frame();
+void bootLevel();
