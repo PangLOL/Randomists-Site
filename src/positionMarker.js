@@ -4,17 +4,25 @@ import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
 
 export const POSITION_FONT_URL = '/assets/fonts/helvetiker_bold.typeface.json';
 
+// Places 1-3 are trophy cups. Places 4-10 use the same floating 3D text.
+// 4TH and 5TH were specified; 6TH through 10TH follow that same style
+// because no separate charm was chosen for those places.
 export const PLACE_MARKS = {
   1: { kind: 'trophy', metal: 'gold', label: '1st', color: '#f5c518' },
   2: { kind: 'trophy', metal: 'silver', label: '2nd', color: '#d5dbe3' },
   3: { kind: 'trophy', metal: 'bronze', label: '3rd', color: '#c47a3a' },
   4: { kind: 'text', text: '4TH', label: '4th', color: '#f4efe6' },
   5: { kind: 'text', text: '5TH', label: '5th', color: '#f4efe6' },
+  6: { kind: 'text', text: '6TH', label: '6th', color: '#f4efe6' },
+  7: { kind: 'text', text: '7TH', label: '7th', color: '#f4efe6' },
+  8: { kind: 'text', text: '8TH', label: '8th', color: '#f4efe6' },
+  9: { kind: 'text', text: '9TH', label: '9th', color: '#f4efe6' },
+  10: { kind: 'text', text: '10TH', label: '10th', color: '#f4efe6' },
 };
 
 export function clampPosition(value) {
   const n = Number(value);
-  if (!Number.isInteger(n) || n < 1 || n > 5) return null;
+  if (!Number.isInteger(n) || n < 1 || n > 10) return null;
   return n;
 }
 
