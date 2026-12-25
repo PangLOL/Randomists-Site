@@ -6,6 +6,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BRAND } from './brand.js';
 import { BUILD_BY_ID, BUILDS, createCoupe, spinWheels } from './car.js';
 import { CAR_HANDLING, KART_HANDLING, loadGoKart } from './kart.js';
+import { stepKartDrive } from './kartDrive.js';
 import { loadStreetPrelude, STREET_NOSE_YAW } from './prelude.js';
 import { applyAvatarConfig, clearKartDriverPose, createAvatar, outdoorFocus, poseKartDriver, updateAvatar } from './avatar.js';
 import { collisionRadius, normalizeConfig } from '../shared/avatarConfig.js';
@@ -261,6 +262,7 @@ const state = {
   yawRate: 0,
   travel: 0,
   kartSteer: 0,
+  driveSteer: 0,
   rest: null,
 };
 
@@ -1090,6 +1092,7 @@ function onResize() {
 
 function syncSpeedLines() {
   if (!speedLines || !speedLineCtx) return;
+  const drivingKart = state.mode === 'drive' && state.vehicle === 'kart';
   const hold = speedLineHold(
     speedLineFullSince,
     performance.now(),
@@ -1098,6 +1101,7 @@ function syncSpeedLines() {
       vehicle: state.vehicle,
       speed: state.speed,
       topSpeed: KART_HANDLING.topSpeed,
+      steer: drivingKart ? state.driveSteer : 0,
     }),
   );
   speedLineFullSince = hold.heldSince;
@@ -1219,28 +1223,45 @@ function frame() {
     let throttle = axis.y;
     if (input.held.a) throttle = Math.max(throttle, 1);
     if (input.held.b) throttle = -1;
-    const maxSpeed = karting ? KART_HANDLING.topSpeed : driveMax(build, zone);
-    const reverse = karting ? KART_HANDLING.reverse : 0.32;
-    const target = throttle >= 0 ? throttle * maxSpeed : throttle * maxSpeed * reverse;
-    const rate = input.held.b && state.speed > 1
-      ? (karting ? KART_HANDLING.brake : CAR_HANDLING.brake)
-      : (karting ? KART_HANDLING.accel : CAR_HANDLING.accel);
-    const step = Math.min(rate * dt, Math.max(-rate * dt, target - state.speed));
-    state.speed += step;
-    const coast = karting ? KART_HANDLING.coast : CAR_HANDLING.coast;
-    if (Math.abs(throttle) < 0.04 && !input.held.a && !input.held.b) {
-      state.speed *= Math.max(0, 1 - coast * dt);
-    }
     const grip = karting ? KART_HANDLING.grip : build.stats.grip / 100;
-    // A stopped vehicle does not yaw. Turn rate rises with speed, and
-    // reaches the previous full rate once the vehicle is moving at 6 m/s.
-    const steerScale = Math.min(1, Math.abs(state.speed) / 6);
-    const steer = karting ? KART_HANDLING.steer : CAR_HANDLING.steerBase + grip;
-    // +yaw swings the nose toward −X (a left turn when facing −Z). Right on
-    // the pad is +axis.x, so the car subtracts that from yaw. Sign of speed
-    // keeps the same swap while reversing.
-    if (Math.abs(state.speed) > 0.05) {
-      state.driveYaw -= axis.x * steer * steerScale * dt * Math.sign(state.speed);
+    if (karting) {
+      // Straight throttle can reach top speed. Steering lowers the cap and
+      // the acceleration, then scrubs a little more speed. Yaw stays tight
+      // when the kart is slow and opens out as speed rises.
+      const coasting = Math.abs(throttle) < 0.04 && !input.held.a && !input.held.b;
+      const stepped = stepKartDrive(
+        { speed: state.speed, yaw: state.driveYaw },
+        {
+          throttle,
+          steer: axis.x,
+          braking: input.held.b && state.speed > 1,
+          coasting,
+        },
+        dt,
+      );
+      state.speed = stepped.speed;
+      state.driveYaw = stepped.yaw;
+      state.driveSteer = axis.x;
+    } else {
+      const maxSpeed = driveMax(build, zone);
+      const reverse = 0.32;
+      const target = throttle >= 0 ? throttle * maxSpeed : throttle * maxSpeed * reverse;
+      const rate = input.held.b && state.speed > 1 ? CAR_HANDLING.brake : CAR_HANDLING.accel;
+      const step = Math.min(rate * dt, Math.max(-rate * dt, target - state.speed));
+      state.speed += step;
+      if (Math.abs(throttle) < 0.04 && !input.held.a && !input.held.b) {
+        state.speed *= Math.max(0, 1 - CAR_HANDLING.coast * dt);
+      }
+      // A stopped vehicle does not yaw. Turn rate rises with speed, and
+      // reaches the previous full rate once the vehicle is moving at 6 m/s.
+      const steerScale = Math.min(1, Math.abs(state.speed) / 6);
+      const steer = CAR_HANDLING.steerBase + grip;
+      // +yaw swings the nose toward −X (a left turn when facing −Z). Right on
+      // the pad is +axis.x, so the car subtracts that from yaw. Sign of speed
+      // keeps the same swap while reversing.
+      if (Math.abs(state.speed) > 0.05) {
+        state.driveYaw -= axis.x * steer * steerScale * dt * Math.sign(state.speed);
+      }
     }
     const slide = Math.abs(axis.x) * (1 - grip) * Math.min(1, Math.abs(state.speed) / 14);
     state.speed *= 1 - slide * dt * 1.5;

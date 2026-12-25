@@ -1,17 +1,22 @@
 // Manga speed strokes for the kart. Five drawings loop only after the kart
-// has stayed at 95% or more of its top speed for more than 3 seconds.
-// Walking and the garage cars stay clear. Dropping below that speed hides
-// the strokes and starts the hold over. Steering keeps the kart a little
-// under top speed, so the hold uses 95% rather than an exact match.
+// has spent 2 seconds in the straight-only speed: wheel straight, and at
+// the pace that only a straight-line acceleration can hold. Walking and
+// the garage cars stay clear. Steering during those 2 seconds breaks the
+// run: the hold resets to zero and the strokes hide. The hold also resets
+// if the kart leaves drive or drops below that straight-only speed.
+
+import { kartIsStraight } from './kartDrive.js';
 
 export const SPEED_LINE_FRAME_COUNT = 5;
 export const SPEED_LINE_FRAME_MS = 90;
-export const KART_SPEED_LINE_HOLD_MS = 3000;
+export const KART_SPEED_LINE_HOLD_MS = 2000;
 export const KART_SPEED_LINE_RATIO = 0.95;
+export const SPEED_LINE_OPACITY = 0.25;
 
-export function kartAtStrokeSpeed({ mode, vehicle, speed, topSpeed }) {
+export function kartAtStrokeSpeed({ mode, vehicle, speed, topSpeed, steer = 0 }) {
   if (mode !== 'drive' || vehicle !== 'kart') return false;
   if (!(topSpeed > 0) || !Number.isFinite(speed)) return false;
+  if (!kartIsStraight(steer)) return false;
   return Math.abs(speed) >= topSpeed * KART_SPEED_LINE_RATIO;
 }
 
@@ -20,7 +25,7 @@ export function speedLineHold(heldSince, now, atFullSpeed) {
   const since = heldSince > 0 ? heldSince : now;
   return {
     heldSince: since,
-    active: now - since > KART_SPEED_LINE_HOLD_MS,
+    active: now - since >= KART_SPEED_LINE_HOLD_MS,
   };
 }
 
@@ -97,11 +102,11 @@ export function drawSpeedLines(ctx, frame, width, height) {
   const strokes = speedLineStrokes(frame, width, height);
   for (const stroke of strokes) {
     // Inner end is the second point. Fade that end out instead of stopping
-    // on a hard edge. The body of the stroke stays white at 50% opacity.
+    // on a hard edge. The body of the stroke stays white at 25% opacity.
     const gradient = ctx.createLinearGradient(stroke.x2, stroke.y2, stroke.x1, stroke.y1);
     gradient.addColorStop(0, 'rgba(255, 255, 255, 0)');
-    gradient.addColorStop(0.42, 'rgba(255, 255, 255, 0.5)');
-    gradient.addColorStop(1, 'rgba(255, 255, 255, 0.5)');
+    gradient.addColorStop(0.42, `rgba(255, 255, 255, ${SPEED_LINE_OPACITY})`);
+    gradient.addColorStop(1, `rgba(255, 255, 255, ${SPEED_LINE_OPACITY})`);
     ctx.fillStyle = gradient;
     fillTaper(ctx, stroke, 0);
   }
