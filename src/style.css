@@ -939,77 +939,6 @@ body[data-mode="drive"] .gb-slider {
   line-height: 1;
 }
 
-.lap-board {
-  position: fixed;
-  top: max(12px, env(safe-area-inset-top));
-  right: max(12px, env(safe-area-inset-right));
-  z-index: 16;
-  width: min(280px, calc(100vw - 24px));
-  padding: 12px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 8px 28px rgba(17, 17, 17, 0.18);
-  pointer-events: auto;
-}
-
-.lap-board[hidden] {
-  display: none;
-}
-
-.lap-board-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.lap-board-head p {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 800;
-}
-
-.lap-board-head button {
-  min-height: 32px;
-  padding: 4px 10px;
-  border: 2px solid #111;
-  border-radius: 10px;
-  background: #fff;
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.lap-board-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.lap-board-list li {
-  display: grid;
-  grid-template-columns: 36px 1fr auto;
-  gap: 8px;
-  padding: 3px 0;
-  font-size: 13px;
-}
-
-.lap-board-place {
-  font-weight: 800;
-}
-
-.lap-board-time {
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
-}
-
-.lap-board-note {
-  margin: 8px 0 0;
-  font-size: 12px;
-  line-height: 1.35;
-}
-
 .toast {
   position: fixed;
   top: 46%;
@@ -1026,6 +955,12 @@ body[data-mode="drive"] .gb-slider {
   text-align: center;
   transform: translate(-50%, -50%);
   pointer-events: none;
+}
+
+.toast.is-low {
+  top: auto;
+  bottom: calc(168px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
 }
 
 .furnish-stack {

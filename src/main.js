@@ -47,6 +47,7 @@ import {
 import { startLineCenter } from './startLine.js';
 import { createLapTimer } from './lapTiming.js';
 import { mountLapUi } from './lapUi.js';
+import { createTrackBoard } from './trackBoard.js';
 import {
   fetchLeaderboard,
   lapMakesBoard,
@@ -437,20 +438,16 @@ async function refreshBoard() {
   const board = await fetchLeaderboard();
   boardEntries = board.entries;
   boardShared = board.shared;
-  lapUi.setBoard(boardEntries, boardShared);
+  trackBoard.setEntries(boardEntries);
   return board;
 }
+
+const trackBoard = createTrackBoard(scene, world.solids);
 
 const lapUi = mountLapUi();
 
 function revealLapBoard() {
   if (!worldRevealed) return;
-  const onCircuit = circuitSpawn || zoneAt(avatar.position.x, avatar.position.z) === 'circuit';
-  if (!onCircuit) {
-    lapUi.hideBoard();
-    return;
-  }
-  lapUi.showBoard();
   void refreshBoard();
 }
 
@@ -471,29 +468,29 @@ async function onLapCompleted(lapMs) {
   if (!name) {
     if (held) setCharmPlace(held.rank);
     else setCharmPlace(null);
-    ui.toast(`Lap ${formatLapTime(lapMs)} was not posted. No participation name is stored.`);
+    ui.toast(`Lap ${formatLapTime(lapMs)} was not posted. No participation name is stored.`, { low: true });
     return;
   }
   if (!lapMakesBoard(boardEntries, name, lapMs)) {
     if (held) setCharmPlace(held.rank);
     else setCharmPlace(null);
-    ui.toast(`Lap ${formatLapTime(lapMs)}: no new board place.`);
+    ui.toast(`Lap ${formatLapTime(lapMs)}: no new board place.`, { low: true });
     return;
   }
   const result = await submitLapTime({ name, timeMs: lapMs });
   if (result.entries) {
     boardEntries = result.entries;
     boardShared = result.shared;
-    lapUi.setBoard(boardEntries, boardShared);
+    trackBoard.setEntries(boardEntries);
   }
   if (!result.ok) {
     const again = entryForName(boardEntries, name);
     setCharmPlace(again?.rank || null);
-    ui.toast(result.reason || 'That lap was not posted.');
+    ui.toast(result.reason || 'That lap was not posted.', { low: true });
     return;
   }
   setCharmPlace(result.rank);
-  ui.toast(`${name} is ${result.rank} on the lap board.`);
+  ui.toast(`${name} is ${result.rank} on the lap board.`, { low: true });
 }
 
 void loadPositionFont().then((font) => {
@@ -1356,13 +1353,10 @@ function frame() {
     karting: kartingNow,
     now: lapNow,
   });
-  if (lapUpdate.event === 'start') ui.toast('Lap timer started.');
+  if (lapUpdate.event === 'start') ui.toast('Lap timer started.', { low: true });
   if (lapUpdate.event === 'lap') void onLapCompleted(lapUpdate.lapMs);
   const onCircuitNow = circuitSpawn || zoneAt(actor.x, actor.z) === 'circuit';
-  if (worldRevealed && onCircuitNow) {
-    lapUi.showBoard();
-    pollLapBoard(lapNow);
-  } else if (worldRevealed) lapUi.hideBoard();
+  if (worldRevealed && onCircuitNow) pollLapBoard(lapNow);
   lapUi.setTimer({
     visible: kartingNow,
     running: lapUpdate.running,

@@ -160,12 +160,14 @@ export function createUI() {
       setHintCollapsed(true);
     },
 
-    toast(text) {
+    toast(text, options = {}) {
       toast.textContent = text;
+      toast.classList.toggle('is-low', Boolean(options.low));
       toast.hidden = false;
       window.clearTimeout(toastTimer);
       toastTimer = window.setTimeout(() => {
         toast.hidden = true;
+        toast.classList.remove('is-low');
       }, 1600);
     },
 
