@@ -292,7 +292,7 @@ async function bootLevel() {
     setLoadingProgress(stage, labels[stage] || 'Loading the world');
   });
   world.updatePartKit(BUILD_BY_ID.street);
-  if (world.karts[0]?.mesh) paintKart(world.karts[0].mesh, avatarConfig.kartColor, avatarConfig.kartPaint);
+  if (world.karts[0]?.mesh) paintKart(world.karts[0].mesh, avatarConfig.kartColor, avatarConfig);
   trackBoard = createTrackBoard(scene, world.solids);
   syncWaitingVisibility();
   const streetReady = loadStreetPrelude();
@@ -365,7 +365,7 @@ function editAvatar(next, meta = {}) {
   avatarConfig = normalizeConfig(next);
   applyAvatarConfig(avatar, avatarConfig);
   const personalKart = world.karts?.[0]?.mesh;
-  if (personalKart) paintKart(personalKart, avatarConfig.kartColor, avatarConfig.kartPaint);
+  if (personalKart) paintKart(personalKart, avatarConfig.kartColor, avatarConfig);
   avatarSaved = true;
   saveAvatarStore(avatarConfig, backupDismissed);
   if (meta.network) void room.publish(previous, avatarConfig);
@@ -1780,17 +1780,12 @@ function frame() {
   const viewYaw = state.mode === 'drive' ? state.driveYaw + cam.lookYaw : cam.yaw + cam.lookYaw;
   const lapTimerEl = document.getElementById('lap-timer');
   peerCompass.update({
-    visible: !waiting && remotes.count() > 0,
+    visible: !waiting && (remotes.count() > 0 || (lapTimerEl && !lapTimerEl.hidden)),
+    showTrack: Boolean(lapTimerEl && !lapTimerEl.hidden) || remotes.count() > 0,
     fromX: actor.x,
     fromZ: actor.z,
     viewYaw,
     peers: remotes.peers(),
-    insets: {
-      top: lapTimerEl && !lapTimerEl.hidden ? 96 : 28,
-      bottom: state.mode === 'drive' ? 128 : 112,
-      left: 22,
-      right: 22,
-    },
   });
   updatePositionMarker(localMarker, avatar, camera, time);
   syncSpeedLines();

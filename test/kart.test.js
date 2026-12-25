@@ -25,6 +25,21 @@ test('kart graphics map onto the body panels only', () => {
   assert.match(source, /export function paintKart/);
   assert.match(source, /kind === 'body' \|\| node.material\?\.name === BODY_MATERIAL/);
   assert.match(source, /material.map = texture/);
+  assert.match(source, /body_sheet_front/);
+  assert.match(source, /body_sheet_side/);
+  assert.match(source, /body_sheet_rare/);
+  assert.match(source, /kartPaintMask/);
+  assert.match(source, /bakeMirroredSide/);
+  assert.match(source, /isLiveryPanel/);
+  assert.match(source, /WenQuanYi Micro Hei/);
+  assert.match(source, /ctx.rotate\(spot.angle\)/);
+  assert.match(source, /measureText\(number\)/);
+  assert.match(source, /islandBand/);
+  assert.match(source, /stampKartNumber/);
+  assert.match(source, /syncKartTextDecals/);
+  assert.match(source, /kart-text-front/);
+  assert.match(source, /kart-text-rear/);
+  assert.match(source, /KART_PAINT_SIZE = 320/);
 });
 
 test('the steering column keeps the wheel scale that cancels its mesh scale', () => {

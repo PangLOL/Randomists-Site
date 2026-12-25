@@ -44,7 +44,7 @@ function poseSample(pose, hash) {
 }
 
 function makeKart(config) {
-  const mesh = createKart(config?.kartColor || '#2f6fe0', config?.kartPaint || '');
+  const mesh = createKart(config?.kartColor || '#2f6fe0', config || '');
   mesh.userData.rideId = 'personal';
   return mesh;
 }
@@ -123,7 +123,7 @@ export function createRemoteAvatars(scene, { onNeed }) {
       entry.hash = peer.hash;
       applyAvatarConfig(entry.avatar, config);
       if (entry.vehicle?.userData.mesh && entry.shown?.ride === 'kart') {
-        paintKart(entry.vehicle.userData.mesh, config.kartColor, config.kartPaint);
+        paintKart(entry.vehicle.userData.mesh, config.kartColor, config);
       }
     }
     if (peer.pose && entry.samples.length === 0) {
@@ -195,7 +195,7 @@ export function createRemoteAvatars(scene, { onNeed }) {
       entry.hash = hash;
       applyAvatarConfig(entry.avatar, next);
       if (entry.vehicle?.userData.mesh && entry.shown?.ride === 'kart') {
-        paintKart(entry.vehicle.userData.mesh, next.kartColor, next.kartPaint);
+        paintKart(entry.vehicle.userData.mesh, next.kartColor, next);
       }
     },
     async config(message) {

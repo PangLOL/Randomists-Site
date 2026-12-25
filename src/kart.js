@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { normalizeKartNumber as normalizeKartText } from '../shared/avatarConfig.js';
 
 // Lighter and shorter than the private car, with a quicker wheel and a
 // lower top speed. Mass is relative to the car: the same surface impulse
@@ -95,12 +96,13 @@ async function fetchKart() {
   loader.setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.loadAsync(GO_KART_URL);
   template = prepareTemplate(gltf.scene);
+  buildPaintMasks(template);
   for (const slot of waiting) {
     mountKart(slot.group, slot.group.userData.paint || slot.color);
     paintKart(
       slot.group,
       slot.group.userData.paint || slot.color,
-      slot.group.userData.kartPaint || slot.paint || '',
+      slot.group.userData.kartPaints || slot.paint || '',
     );
   }
   waiting.length = 0;
@@ -300,10 +302,40 @@ function mountKart(group, color) {
   group.userData.grip = template.userData.grip;
 }
 
+export const KART_PAINT_SIZE = 320;
+export const KART_PAINT_PARTS = [
+  { id: 'front', label: 'Front bumper', field: 'kartPaintFront' },
+  { id: 'side', label: 'Side bumper', field: 'kartPaintSide' },
+  { id: 'rear', label: 'Rear bumper', field: 'kartPaintRear' },
+];
+
+const paintMasks = { front: null, side: null, sideRight: null, rear: null };
+const numberSpots = { front: null, rear: null, left: null, right: null };
+let sideBake = null;
+
 function isBodyPanel(node) {
   if (!node.isMesh || underSteerWheel(node)) return false;
   const kind = partKind(node);
   return kind === 'body' || node.material?.name === BODY_MATERIAL;
+}
+
+export function bumperPart(node) {
+  for (let current = node; current; current = current.parent) {
+    const name = current.name || '';
+    if (/body_sheet_front/i.test(name)) return 'front';
+    if (/body_sheet_side/i.test(name)) return 'side';
+    if (/body_sheet_rare|body_sheet_rear/i.test(name)) return 'rear';
+  }
+  return '';
+}
+
+export function bumperSide(node) {
+  for (let current = node; current; current = current.parent) {
+    const name = current.name || '';
+    if (/body_sheet_side_left/i.test(name)) return 'left';
+    if (/body_sheet_side_ryt|body_sheet_side_right/i.test(name)) return 'right';
+  }
+  return '';
 }
 
 function bodyPanels(group) {
@@ -312,6 +344,388 @@ function bodyPanels(group) {
     if (isBodyPanel(node)) meshes.push(node);
   });
   return meshes;
+}
+
+function isLiveryPanel(node) {
+  return isBodyPanel(node) && node.material?.name === BODY_MATERIAL;
+}
+
+function rasterizeMask(meshes, size) {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, size, size);
+  ctx.fillStyle = '#ffffff';
+  for (const mesh of meshes) {
+    const uv = mesh.geometry?.attributes?.uv;
+    if (!uv) continue;
+    const index = mesh.geometry.index;
+    const triCount = index ? index.count / 3 : uv.count / 3;
+    for (let tri = 0; tri < triCount; tri += 1) {
+      ctx.beginPath();
+      for (let corner = 0; corner < 3; corner += 1) {
+        const id = index ? index.getX(tri * 3 + corner) : tri * 3 + corner;
+        const x = uv.getX(id) * size;
+        // CanvasTexture flipY is on, so canvas top is v = 1.
+        const y = (1 - uv.getY(id)) * size;
+        if (corner === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  return canvas;
+}
+
+function meshWorldPoints(mesh) {
+  mesh.updateMatrixWorld(true);
+  const pos = mesh.geometry.attributes.position;
+  const uv = mesh.geometry.attributes.uv;
+  const normal = mesh.geometry.attributes.normal;
+  const normalMatrix = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
+  const points = [];
+  for (let i = 0; i < pos.count; i += 1) {
+    const world = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    const n = normal
+      ? new THREE.Vector3().fromBufferAttribute(normal, i).applyMatrix3(normalMatrix).normalize()
+      : new THREE.Vector3();
+    points.push({ x: world.x, y: world.y, z: world.z, u: uv.getX(i), v: uv.getY(i), nx: n.x, ny: n.y, nz: n.z });
+  }
+  const index = mesh.geometry.index;
+  const ids = [];
+  if (index) {
+    for (let i = 0; i < index.count; i += 1) ids.push(index.getX(i));
+  } else {
+    for (let i = 0; i < pos.count; i += 1) ids.push(i);
+  }
+  return { points, ids };
+}
+
+function findBodyMesh(root, test) {
+  let found = null;
+  root.traverse((node) => {
+    if (found || !node.isMesh || !isLiveryPanel(node)) return;
+    for (let current = node; current; current = current.parent) {
+      if (test(current.name || '')) {
+        found = node;
+        return;
+      }
+    }
+  });
+  return found;
+}
+
+function maskIslands(mask) {
+  const size = mask.width;
+  const alpha = mask.getContext('2d').getImageData(0, 0, size, size).data;
+  const labels = new Int32Array(size * size);
+  labels.fill(-1);
+  const islands = [];
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const start = y * size + x;
+      if (labels[start] >= 0 || alpha[start * 4 + 3] < 20) continue;
+      const id = islands.length;
+      const stack = [[x, y]];
+      labels[start] = id;
+      let count = 0;
+      let sx = 0;
+      let sy = 0;
+      let minX = size;
+      let maxX = 0;
+      let minY = size;
+      let maxY = 0;
+      while (stack.length) {
+        const [cx, cy] = stack.pop();
+        count += 1;
+        sx += cx;
+        sy += cy;
+        minX = Math.min(minX, cx);
+        maxX = Math.max(maxX, cx);
+        minY = Math.min(minY, cy);
+        maxY = Math.max(maxY, cy);
+        for (const [nx, ny] of [[cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]]) {
+          if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
+          const i = ny * size + nx;
+          if (labels[i] >= 0 || alpha[i * 4 + 3] < 20) continue;
+          labels[i] = id;
+          stack.push([nx, ny]);
+        }
+      }
+      islands.push({
+        id,
+        count,
+        x: sx / count,
+        y: sy / count,
+        minX,
+        maxX,
+        minY,
+        maxY,
+        hits: 0,
+        points: [],
+      });
+    }
+  }
+  return { size, labels, islands };
+}
+
+// The front bumper UV joins a narrow nose panel to the wide face. The
+// vertex centroid lands on that narrow join, so the overlay is placed on
+// the widest solid band of the chosen island instead.
+function islandBand(mask, labels, island) {
+  const size = mask.width;
+  const tall = (island.maxY - island.minY) > (island.maxX - island.minX) * 1.35;
+  const lines = [];
+  const limit = tall ? island.maxX : island.maxY;
+  const startAt = tall ? island.minX : island.minY;
+  for (let pos = startAt; pos <= limit; pos += 1) {
+    let best = null;
+    let runStart = -1;
+    const end = tall ? island.maxY : island.maxX;
+    const from = tall ? island.minY : island.minX;
+    for (let cursor = from; cursor <= end + 1; cursor += 1) {
+      const x = tall ? pos : cursor;
+      const y = tall ? cursor : pos;
+      const on = cursor <= end && labels[y * size + x] === island.id;
+      if (on && runStart < 0) runStart = cursor;
+      if (!on && runStart >= 0) {
+        const run = { a: runStart, b: cursor - 1, len: cursor - runStart };
+        if (!best || run.len > best.len) best = run;
+        runStart = -1;
+      }
+    }
+    if (best) lines.push({ pos, ...best });
+  }
+  if (!lines.length) return null;
+  const peak = lines.reduce((best, line) => (line.len > best.len ? line : best), lines[0]);
+  let bandMin = peak.pos;
+  let bandMax = peak.pos;
+  const wideEnough = (line) => line && line.len >= peak.len * 0.72;
+  const byPos = new Map(lines.map((line) => [line.pos, line]));
+  while (wideEnough(byPos.get(bandMin - 1))) bandMin -= 1;
+  while (wideEnough(byPos.get(bandMax + 1))) bandMax += 1;
+  const mid = byPos.get(Math.round((bandMin + bandMax) / 2)) || peak;
+  const along = mid.len;
+  const across = bandMax - bandMin + 1;
+  if (tall) {
+    return {
+      x: (bandMin + bandMax) / 2,
+      y: (mid.a + mid.b) / 2,
+      along,
+      across,
+      tall: true,
+    };
+  }
+  return {
+    x: (mid.a + mid.b) / 2,
+    y: (bandMin + bandMax) / 2,
+    along,
+    across,
+    tall: false,
+  };
+}
+
+function canvasSlope(points, axis, size) {
+  if (points.length < 3) return { x: 1, y: 0 };
+  let meanA = 0;
+  let meanX = 0;
+  let meanY = 0;
+  for (const point of points) {
+    meanA += axis(point);
+    meanX += point.u * size;
+    meanY += (1 - point.v) * size;
+  }
+  meanA /= points.length;
+  meanX /= points.length;
+  meanY /= points.length;
+  let covX = 0;
+  let covY = 0;
+  let varA = 0;
+  for (const point of points) {
+    const delta = axis(point) - meanA;
+    covX += delta * (point.u * size - meanX);
+    covY += delta * ((1 - point.v) * size - meanY);
+    varA += delta * delta;
+  }
+  if (varA < 1e-8) return { x: 1, y: 0 };
+  return { x: covX / varA, y: covY / varA };
+}
+
+function islandSpot(mesh, pred, screenRight, mask) {
+  if (!mask) return null;
+  const data = meshWorldPoints(mesh);
+  const face = data.points.filter(pred);
+  const samples = face.length ? face : data.points;
+  const { size, labels, islands } = maskIslands(mask);
+  if (!islands.length) return null;
+  for (const point of samples) {
+    const x = Math.max(0, Math.min(size - 1, Math.round(point.u * size)));
+    const y = Math.max(0, Math.min(size - 1, Math.round((1 - point.v) * size)));
+    const label = labels[y * size + x];
+    if (label < 0) continue;
+    islands[label].hits += 1;
+    islands[label].points.push(point);
+  }
+  const visible = islands.filter((island) => island.hits > 0);
+  const largest = islands.reduce((best, island) => (island.count > best.count ? island : best), islands[0]);
+  const faced = visible.length
+    ? visible.reduce((best, island) => (island.count > best.count ? island : best), visible[0])
+    : largest;
+  // The side pods keep their broad outer panel on the largest island. A
+  // stricter outward-normal test can land only on a thin lip, which hides
+  // the overlay. Prefer that broad panel when it dwarfs the lip.
+  const island = largest.count > faced.count * 2 ? largest : faced;
+  // Place the overlay on the outward skin of the chosen island. The rear
+  // bumper packs that skin into a narrow UV strip, and the inner lip would
+  // otherwise pull the text off the face players actually see.
+  const outward = [];
+  let minX = size;
+  let maxX = 0;
+  let minY = size;
+  let maxY = 0;
+  for (const point of data.points) {
+    if (!pred(point)) continue;
+    const x = point.u * size;
+    const y = (1 - point.v) * size;
+    const ix = Math.max(0, Math.min(size - 1, Math.round(x)));
+    const iy = Math.max(0, Math.min(size - 1, Math.round(y)));
+    if (labels[iy * size + ix] !== island.id) continue;
+    outward.push(point);
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+  }
+  const use = outward.length >= 3 ? outward : island.points;
+  if (!use.length) {
+    for (const point of data.points) {
+      const x = Math.max(0, Math.min(size - 1, Math.round(point.u * size)));
+      const y = Math.max(0, Math.min(size - 1, Math.round((1 - point.v) * size)));
+      if (labels[y * size + x] === island.id) use.push(point);
+    }
+  }
+  const right = canvasSlope(use, screenRight, size);
+  const up = canvasSlope(use, (point) => point.y, size);
+  const band = islandBand(mask, labels, island);
+  let angle = Math.atan2(right.y, right.x);
+  const width = Math.max(8, band ? (band.tall ? band.across : band.along) : (outward.length >= 3 ? maxX - minX : island.maxX - island.minX));
+  const height = Math.max(8, band ? (band.tall ? band.along : band.across) : (outward.length >= 3 ? maxY - minY : island.maxY - island.minY));
+  // A tall narrow skin, such as the rear bumper strip, reads across the kart
+  // only when the baseline follows the long UV axis.
+  if (height > width * 1.6) angle = right.y >= 0 ? Math.PI / 2 : -Math.PI / 2;
+  else if (width > height * 1.6) angle = right.x >= 0 ? 0 : Math.PI;
+  const textUpX = Math.sin(angle);
+  const textUpY = -Math.cos(angle);
+  const upLen = Math.hypot(up.x, up.y) || 1;
+  const flipX = textUpX * (up.x / upLen) + textUpY * (up.y / upLen) < 0;
+  const along = band ? band.along : Math.abs(Math.cos(angle)) * width + Math.abs(Math.sin(angle)) * height;
+  const across = band ? band.across : Math.abs(Math.sin(angle)) * width + Math.abs(Math.cos(angle)) * height;
+  return {
+    x: band ? band.x : (outward.length >= 3 ? (minX + maxX) / 2 : island.x),
+    y: band ? band.y : (outward.length >= 3 ? (minY + maxY) / 2 : island.y),
+    size: Math.max(12, Math.min(across * 0.78, along / 3.15, size * 0.28)),
+    along,
+    across,
+    angle,
+    flipX,
+  };
+}
+
+function pairMirroredSides(left, right) {
+  const leftData = meshWorldPoints(left);
+  const rightData = meshWorldPoints(right);
+  const leftForRight = rightData.points.map((point) => {
+    let best = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < leftData.points.length; i += 1) {
+      const other = leftData.points[i];
+      const dist = (point.x + other.x) ** 2 + (point.y - other.y) ** 2 + (point.z - other.z) ** 2;
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = i;
+      }
+    }
+    return best;
+  });
+  return { left: leftData, right: rightData, leftForRight };
+}
+
+function buildPaintMasks(root) {
+  root.updateMatrixWorld(true);
+  const groups = { front: [], side: [], sideRight: [], rear: [] };
+  root.traverse((node) => {
+    // Object_8 sits on the rear sheet but its UVs collapse to a point, and
+    // seam triangles would fill the rear pad. Livery uses the Body.001 sheets.
+    if (!isLiveryPanel(node)) return;
+    const part = bumperPart(node);
+    if (part === 'side') {
+      const side = bumperSide(node);
+      if (side === 'right') groups.sideRight.push(node);
+      else groups.side.push(node);
+      return;
+    }
+    if (part) groups[part].push(node);
+  });
+  for (const part of Object.keys(groups)) paintMasks[part] = rasterizeMask(groups[part], KART_PAINT_SIZE);
+
+  const front = findBodyMesh(root, (name) => /body_sheet_front/i.test(name));
+  const rear = findBodyMesh(root, (name) => /body_sheet_rare|body_sheet_rear/i.test(name));
+  const left = findBodyMesh(root, (name) => /body_sheet_side_left/i.test(name));
+  const right = findBodyMesh(root, (name) => /body_sheet_side_ryt|body_sheet_side_right/i.test(name));
+  const center = new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3());
+  const outward = (mesh) => {
+    const box = new THREE.Box3().setFromObject(mesh);
+    const mid = box.getCenter(new THREE.Vector3());
+    const dx = mid.x - center.x;
+    const dz = mid.z - center.z;
+    if (Math.abs(dx) >= Math.abs(dz)) {
+      const sign = Math.sign(dx) || 1;
+      return (p) => p.nx * sign > 0.25;
+    }
+    const sign = Math.sign(dz) || 1;
+    return (p) => p.nz * sign > 0.25;
+  };
+  // Viewing a face: screen-right is the kart axis that should read left-to-right.
+  // The template is rotated so the nose points toward local -Z.
+  if (front) numberSpots.front = islandSpot(front, outward(front), (p) => p.x, paintMasks.front);
+  // The front UV reads mirrored from the nose, so the overlay is flipped
+  // back to left-to-right for anyone standing in front of the kart.
+  if (numberSpots.front) numberSpots.front.flipX = !numberSpots.front.flipX;
+  if (rear) numberSpots.rear = islandSpot(rear, outward(rear), (p) => -p.x, paintMasks.rear);
+  if (left) numberSpots.left = islandSpot(left, outward(left), (p) => -p.z, paintMasks.side);
+  if (right) numberSpots.right = islandSpot(right, outward(right), (p) => p.z, paintMasks.sideRight);
+  sideBake = left && right ? pairMirroredSides(left, right) : null;
+}
+
+export function kartPaintMask(part) {
+  return paintMasks[part] || null;
+}
+
+export function kartNumberSpot(part) {
+  return numberSpots[part] || null;
+}
+
+function paintsFrom(input) {
+  if (!input || typeof input === 'string') {
+    return {
+      front: '',
+      side: '',
+      rear: '',
+      legacy: typeof input === 'string' ? input : '',
+      numberOn: false,
+      number: '',
+    };
+  }
+  return {
+    front: input.kartPaintFront || input.front || '',
+    side: input.kartPaintSide || input.side || '',
+    rear: input.kartPaintRear || input.rear || '',
+    legacy: input.kartPaint || '',
+    numberOn: input.kartNumberOn === true || input.numberOn === true,
+    number: normalizeKartText(input.kartNumber || input.number || ''),
+  };
 }
 
 function recolorSteerGrips(group, color) {
@@ -327,10 +741,12 @@ function clearKartMaps(group) {
     const material = node.material;
     if (!material || seen.has(material)) continue;
     seen.add(material);
-    if (material.map && material.map !== group.userData.kartTexture) material.map.dispose();
     material.map = null;
     material.needsUpdate = true;
   }
+  const textures = group.userData.kartTextures || {};
+  for (const texture of Object.values(textures)) texture?.dispose();
+  group.userData.kartTextures = {};
   if (group.userData.kartTexture) {
     group.userData.kartTexture.dispose();
     group.userData.kartTexture = null;
@@ -342,58 +758,347 @@ function applyKartColor(group, color) {
   recolorSteerGrips(group, color);
 }
 
-function kartPaintTexture(color, image) {
+function paintLayer(image, part) {
+  const size = KART_PAINT_SIZE;
+  const layer = document.createElement('canvas');
+  layer.width = size;
+  layer.height = size;
+  const layerCtx = layer.getContext('2d');
+  if (image) layerCtx.drawImage(image, 0, 0, size, size);
+  const mask = kartPaintMask(part);
+  if (mask) {
+    layerCtx.globalCompositeOperation = 'destination-in';
+    layerCtx.drawImage(mask, 0, 0, size, size);
+  }
+  return layer;
+}
+
+function sampleCanvas(data, size, u, v) {
+  const x = Math.max(0, Math.min(size - 1, u * size));
+  const y = Math.max(0, Math.min(size - 1, (1 - v) * size));
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const x1 = Math.min(size - 1, x0 + 1);
+  const y1 = Math.min(size - 1, y0 + 1);
+  const tx = x - x0;
+  const ty = y - y0;
+  const i = (px, py) => (py * size + px) * 4;
+  const mix = (a, b, t) => a + (b - a) * t;
+  const out = [0, 0, 0, 0];
+  for (let c = 0; c < 4; c += 1) {
+    const top = mix(data[i(x0, y0) + c], data[i(x1, y0) + c], tx);
+    const bot = mix(data[i(x0, y1) + c], data[i(x1, y1) + c], tx);
+    out[c] = mix(top, bot, ty);
+  }
+  return out;
+}
+
+function bakeMirroredSide(leftLayer) {
+  const size = KART_PAINT_SIZE;
   const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
+  canvas.width = size;
+  canvas.height = size;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = color;
-  ctx.fillRect(0, 0, 64, 64);
-  if (image) ctx.drawImage(image, 0, 0, 64, 64);
+  if (!sideBake) return canvas;
+  const source = leftLayer.getContext('2d').getImageData(0, 0, size, size).data;
+  const image = ctx.createImageData(size, size);
+  const { left, right, leftForRight } = sideBake;
+  for (let tri = 0; tri < right.ids.length; tri += 3) {
+    const rIds = [right.ids[tri], right.ids[tri + 1], right.ids[tri + 2]];
+    const dst = rIds.map((id) => ({
+      x: right.points[id].u * size,
+      y: (1 - right.points[id].v) * size,
+    }));
+    const src = rIds.map((id) => left.points[leftForRight[id]]);
+    const minX = Math.max(0, Math.floor(Math.min(dst[0].x, dst[1].x, dst[2].x)));
+    const maxX = Math.min(size - 1, Math.ceil(Math.max(dst[0].x, dst[1].x, dst[2].x)));
+    const minY = Math.max(0, Math.floor(Math.min(dst[0].y, dst[1].y, dst[2].y)));
+    const maxY = Math.min(size - 1, Math.ceil(Math.max(dst[0].y, dst[1].y, dst[2].y)));
+    const area = (dst[1].x - dst[0].x) * (dst[2].y - dst[0].y) - (dst[2].x - dst[0].x) * (dst[1].y - dst[0].y);
+    if (Math.abs(area) < 1e-6) continue;
+    for (let y = minY; y <= maxY; y += 1) {
+      for (let x = minX; x <= maxX; x += 1) {
+        const w0 = ((dst[1].x - x) * (dst[2].y - y) - (dst[2].x - x) * (dst[1].y - y)) / area;
+        const w1 = ((dst[2].x - x) * (dst[0].y - y) - (dst[0].x - x) * (dst[2].y - y)) / area;
+        const w2 = 1 - w0 - w1;
+        if (w0 < -0.01 || w1 < -0.01 || w2 < -0.01) continue;
+        const u = src[0].u * w0 + src[1].u * w1 + src[2].u * w2;
+        const v = src[0].v * w0 + src[1].v * w1 + src[2].v * w2;
+        const pixel = sampleCanvas(source, size, u, v);
+        const offset = (y * size + x) * 4;
+        image.data[offset] = pixel[0];
+        image.data[offset + 1] = pixel[1];
+        image.data[offset + 2] = pixel[2];
+        image.data[offset + 3] = pixel[3];
+      }
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  const mask = kartPaintMask('sideRight');
+  if (mask) {
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.drawImage(mask, 0, 0, size, size);
+  }
+  return canvas;
+}
+
+const KART_TEXT_FONT = '"WenQuanYi Micro Hei", "Noto Sans CJK SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Droid Sans Fallback", sans-serif';
+
+function fitKartText(ctx, number, maxAlong, maxAcross, startSize) {
+  let fontSize = startSize;
+  ctx.font = `800 ${fontSize}px ${KART_TEXT_FONT}`;
+  while (fontSize > 11 && (ctx.measureText(number).width > maxAlong || fontSize > maxAcross)) {
+    fontSize -= 1;
+    ctx.font = `800 ${fontSize}px ${KART_TEXT_FONT}`;
+  }
+  return fontSize;
+}
+
+function paintKartGlyphs(ctx, number, fontSize) {
+  ctx.font = `800 ${fontSize}px ${KART_TEXT_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = Math.max(3, fontSize * 0.16);
+  ctx.strokeStyle = '#111111';
+  ctx.strokeText(number, 0, 0);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(number, 0, 0);
+}
+
+export function drawKartNumber(ctx, spot, number) {
+  if (!spot || !number) return;
+  ctx.save();
+  ctx.translate(spot.x, spot.y);
+  if (spot.angle) ctx.rotate(spot.angle);
+  if (spot.flipX) ctx.scale(-1, 1);
+  const maxAlong = Math.max(12, (spot.along || spot.size * 3.2) * 0.9);
+  const maxAcross = Math.max(12, (spot.across || spot.size * 1.2) * 0.86);
+  const fontSize = fitKartText(ctx, number, maxAlong, maxAcross, spot.size);
+  paintKartGlyphs(ctx, number, fontSize);
+  ctx.restore();
+}
+
+// Front and rear bumper UVs are too thin to hold readable glyphs, so the
+// pad preview draws the text on the pad and the kart wears a face decal.
+function drawPadTextPreview(ctx, number) {
+  const size = ctx.canvas.width;
+  ctx.save();
+  ctx.translate(size / 2, size / 2);
+  const fontSize = fitKartText(ctx, number, size * 0.78, size * 0.28, Math.round(size * 0.22));
+  paintKartGlyphs(ctx, number, fontSize);
+  ctx.restore();
+}
+
+export function stampKartNumber(ctx, part, number) {
+  if (!number) return;
+  if (part === 'front' || part === 'rear') {
+    drawPadTextPreview(ctx, number);
+    return;
+  }
+  const spot = kartNumberSpot(part === 'side' ? 'left' : part === 'sideRight' ? 'right' : part);
+  drawKartNumber(ctx, spot, number);
+}
+
+function makeKartTextTexture(number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 160;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  const fontSize = fitKartText(ctx, number, canvas.width * 0.86, canvas.height * 0.78, 118);
+  paintKartGlyphs(ctx, number, fontSize);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.needsUpdate = true;
   return texture;
 }
 
-// Body panels take the base colour. Drawn graphics composite onto that
-// colour and map through the kart UVs, the same way suit paint maps onto
-// the avatar. Tyres, frame, seat, and engine stay as modelled.
+function panelBoxInGroup(group, match) {
+  group.updateMatrixWorld(true);
+  const inverse = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const box = new THREE.Box3();
+  const point = new THREE.Vector3();
+  let found = false;
+  group.traverse((node) => {
+    if (!node.isMesh || !isLiveryPanel(node) || !node.geometry?.attributes?.position) return;
+    let hit = false;
+    for (let current = node; current && current !== group.parent; current = current.parent) {
+      if (match(current.name || '')) {
+        hit = true;
+        break;
+      }
+    }
+    if (!hit) return;
+    const pos = node.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i += 1) {
+      point.fromBufferAttribute(pos, i).applyMatrix4(node.matrixWorld).applyMatrix4(inverse);
+      box.expandByPoint(point);
+    }
+    found = true;
+  });
+  return found ? box : null;
+}
+
+function clearKartTextDecals(group) {
+  const existing = group.getObjectByName('kart-text-overlay');
+  if (!existing) return;
+  const disposed = new Set();
+  existing.traverse((node) => {
+    node.geometry?.dispose?.();
+    const material = node.material;
+    if (!material || disposed.has(material)) return;
+    disposed.add(material);
+    material.map?.dispose?.();
+    material.dispose?.();
+  });
+  existing.removeFromParent();
+}
+
+function syncKartTextDecals(group, number) {
+  clearKartTextDecals(group);
+  if (!number || !group.children.length) return;
+  const front = panelBoxInGroup(group, (name) => /body_sheet_front/i.test(name));
+  const rear = panelBoxInGroup(group, (name) => /body_sheet_rare|body_sheet_rear/i.test(name));
+  if (!front && !rear) return;
+  const holder = new THREE.Group();
+  holder.name = 'kart-text-overlay';
+  const texture = makeKartTextTexture(number);
+  const material = new THREE.MeshBasicMaterial({
+    map: texture,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide,
+  });
+  if (front) {
+    const width = Math.max(0.32, Math.min(0.56, (front.max.x - front.min.x) * 0.52));
+    const height = width * (160 / 512);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
+    mesh.name = 'kart-text-front';
+    mesh.position.set(
+      (front.min.x + front.max.x) / 2,
+      front.min.y + Math.min(0.12, (front.max.y - front.min.y) * 0.28),
+      front.min.z - 0.02,
+    );
+    mesh.rotation.y = Math.PI;
+    mesh.renderOrder = 2;
+    holder.add(mesh);
+  }
+  if (rear) {
+    const width = Math.max(0.3, Math.min(0.52, (rear.max.x - rear.min.x) * 0.5));
+    const height = width * (160 / 512);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
+    mesh.name = 'kart-text-rear';
+    mesh.position.set(
+      (rear.min.x + rear.max.x) / 2,
+      (rear.min.y + rear.max.y) / 2,
+      rear.max.z + 0.02,
+    );
+    mesh.renderOrder = 2;
+    holder.add(mesh);
+  }
+  group.add(holder);
+}
+
+function kartPaintTexture(color, layer, part, number) {
+  const size = KART_PAINT_SIZE;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, size, size);
+  if (layer) ctx.drawImage(layer, 0, 0);
+  // Side pods have enough UV space for the stamp. Front and rear text is a
+  // decal, because those bumper UVs cannot hold a readable glyph.
+  if (number && part !== 'front' && part !== 'rear') {
+    const overlay = document.createElement('canvas');
+    overlay.width = size;
+    overlay.height = size;
+    const overlayCtx = overlay.getContext('2d');
+    stampKartNumber(overlayCtx, part, number);
+    const mask = kartPaintMask(part);
+    if (mask) {
+      overlayCtx.globalCompositeOperation = 'destination-in';
+      overlayCtx.drawImage(mask, 0, 0, size, size);
+    }
+    ctx.drawImage(overlay, 0, 0);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function loadPaintImage(url) {
+  return new Promise((resolve) => {
+    if (!url) {
+      resolve(null);
+      return;
+    }
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => resolve(null);
+    image.src = url;
+  });
+}
+
+// Body panels take the base colour. Each bumper keeps its own drawing,
+// clipped to the UV silhouette of the mesh that actually receives it.
 export function paintKart(group, color, paint = '') {
   if (!group) return;
   const nextColor = color || '#2f6fe0';
-  const nextPaint = typeof paint === 'string' ? paint : '';
+  const paints = paintsFrom(paint);
   group.userData.paint = nextColor;
-  group.userData.kartPaint = nextPaint;
+  group.userData.kartPaints = paints;
+  group.userData.kartPaint = paints.front || paints.legacy || '';
   const slot = waiting.find((entry) => entry.group === group);
   if (slot) {
     slot.color = nextColor;
-    slot.paint = nextPaint;
+    slot.paint = paints;
   }
   if (!group.children.length) return;
+  syncKartTextDecals(group, paints.numberOn ? paints.number : '');
 
   const generation = (group.userData.paintGeneration || 0) + 1;
   group.userData.paintGeneration = generation;
   clearKartMaps(group);
   applyKartColor(group, nextColor);
-  if (!nextPaint) return;
 
-  const image = new Image();
-  image.onload = () => {
+  const jobs = KART_PAINT_PARTS.map(async (part) => {
+    const url = paints[part.id] || (!paints.front && !paints.side && !paints.rear ? paints.legacy : '');
+    const image = await loadPaintImage(url);
+    return { part: part.id, image };
+  });
+  void Promise.all(jobs).then((loaded) => {
     if (group.userData.paintGeneration !== generation) return;
-    const texture = kartPaintTexture(nextColor, image);
-    group.userData.kartTexture = texture;
+    const images = Object.fromEntries(loaded.map((entry) => [entry.part, entry.image]));
+    const number = paints.numberOn ? paints.number : '';
+    const frontLayer = images.front ? paintLayer(images.front, 'front') : null;
+    const sideLayer = images.side ? paintLayer(images.side, 'side') : null;
+    const rearLayer = images.rear ? paintLayer(images.rear, 'rear') : null;
+    const rightLayer = sideLayer ? bakeMirroredSide(sideLayer) : null;
+    const textures = {};
+    if (frontLayer || number) textures.front = kartPaintTexture(nextColor, frontLayer, 'front', number);
+    if (sideLayer || number) textures.side = kartPaintTexture(nextColor, sideLayer, 'side', number);
+    if (rightLayer || number) textures.sideRight = kartPaintTexture(nextColor, rightLayer, 'sideRight', number);
+    if (rearLayer || number) textures.rear = kartPaintTexture(nextColor, rearLayer, 'rear', number);
+    group.userData.kartTextures = textures;
     const seen = new Set();
     for (const node of bodyPanels(group)) {
+      if (!isLiveryPanel(node)) continue;
+      const part = bumperPart(node);
+      const key = part === 'side' && bumperSide(node) === 'right' ? 'sideRight' : part;
+      const texture = textures[key];
       const material = node.material;
-      if (!material || seen.has(material)) continue;
+      if (!texture || !material || seen.has(material)) continue;
       seen.add(material);
       material.map = texture;
       material.color.set('#ffffff');
       material.needsUpdate = true;
     }
-  };
-  image.src = nextPaint;
+  });
 }
 
 export function createKart(color, paint = '') {
@@ -403,14 +1108,15 @@ export function createKart(color, paint = '') {
   group.userData.spec = { ...KART_SPEC };
   group.userData.wheels = [];
   group.userData.paint = color;
-  group.userData.kartPaint = paint || '';
+  group.userData.kartPaints = paintsFrom(paint);
+  group.userData.kartPaint = group.userData.kartPaints.front || group.userData.kartPaints.legacy || '';
   if (template) {
     mountKart(group, color);
     paintKart(group, color, paint);
-  } else waiting.push({ group, color, paint: paint || '' });
+  } else waiting.push({ group, color, paint });
   return group;
 }
 
 export function recolorKart(group, color, paint) {
-  paintKart(group, color, paint ?? group?.userData?.kartPaint ?? '');
+  paintKart(group, color, paint ?? group?.userData?.kartPaints ?? '');
 }

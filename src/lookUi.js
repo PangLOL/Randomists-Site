@@ -1,7 +1,8 @@
 import { BRAND } from './brand.js';
-import { HATS, KART_COLORS, SLIDER_KEYS, SLIDERS, clampSlider, normalizeConfig } from '../shared/avatarConfig.js';
+import { HATS, KART_COLORS, SLIDER_KEYS, SLIDERS, clampSlider, normalizeConfig, normalizeKartNumber } from '../shared/avatarConfig.js';
 import { downloadAvatarBackup, readAvatarFile } from './avatarStore.js';
-import { PAINT_COLORS, PAINT_PAD_SIZE, exportPaint, fillPaintPad } from './paintPad.js';
+import { PAINT_COLORS, exportPaint, fillPaintPad } from './paintPad.js';
+import { KART_PAINT_PARTS, KART_PAINT_SIZE, kartPaintMask, loadGoKart, stampKartNumber } from './kart.js';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -10,8 +11,43 @@ function el(tag, className, text) {
   return node;
 }
 
-// Kart bay and Look share this: base colour, then a suit-style pad whose
-// strokes map onto the kart body.
+function clipToMask(ctx, mask) {
+  if (!mask) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.drawImage(mask, 0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.restore();
+}
+
+function drawSilhouette(ctx, mask) {
+  if (!mask) return;
+  const size = mask.width;
+  const source = mask.getContext('2d').getImageData(0, 0, size, size);
+  const edge = ctx.createImageData(size, size);
+  for (let y = 1; y < size - 1; y += 1) {
+    for (let x = 1; x < size - 1; x += 1) {
+      const i = (y * size + x) * 4;
+      if (source.data[i + 3] < 20) continue;
+      const open = source.data[i - 4 + 3] < 20
+        || source.data[i + 4 + 3] < 20
+        || source.data[i - size * 4 + 3] < 20
+        || source.data[i + size * 4 + 3] < 20;
+      if (!open) continue;
+      edge.data[i] = 255;
+      edge.data[i + 1] = 255;
+      edge.data[i + 2] = 255;
+      edge.data[i + 3] = 230;
+    }
+  }
+  const outline = document.createElement('canvas');
+  outline.width = size;
+  outline.height = size;
+  outline.getContext('2d').putImageData(edge, 0, 0);
+  ctx.drawImage(outline, 0, 0, ctx.canvas.width, ctx.canvas.height);
+}
+
+// Kart bay: base colour, then one pad per bumper. Each pad shows the UV
+// silhouette of the mesh that receives those strokes.
 export function mountKartCustomiser(host, { getConfig, onChange }) {
   let brush = BRAND.atCyan;
   const colorRow = el('div', 'paint-swatches');
@@ -31,19 +67,6 @@ export function mountKartCustomiser(host, { getConfig, onChange }) {
     colorRow.append(button);
   }
 
-  const overlay = document.createElement('canvas');
-  overlay.width = PAINT_PAD_SIZE;
-  overlay.height = PAINT_PAD_SIZE;
-  const overlayCtx = overlay.getContext('2d');
-
-  const pad = document.createElement('canvas');
-  pad.className = 'paint-pad';
-  pad.width = PAINT_PAD_SIZE;
-  pad.height = PAINT_PAD_SIZE;
-  pad.id = host.id === 'kart-customiser' ? 'kart-paint-pad' : 'look-kart-paint-pad';
-  pad.setAttribute('aria-label', 'Draw kart graphics');
-  const padCtx = pad.getContext('2d');
-
   const swatches = el('div', 'paint-swatches');
   swatches.setAttribute('role', 'group');
   swatches.setAttribute('aria-label', 'Kart graphic colour');
@@ -61,40 +84,142 @@ export function mountKartCustomiser(host, { getConfig, onChange }) {
     swatches.append(button);
   }
 
+  const parts = KART_PAINT_PARTS.map((part) => {
+    const overlay = document.createElement('canvas');
+    overlay.width = KART_PAINT_SIZE;
+    overlay.height = KART_PAINT_SIZE;
+    const overlayCtx = overlay.getContext('2d');
+    const pad = document.createElement('canvas');
+    pad.className = 'paint-pad kart-paint-pad';
+    pad.width = KART_PAINT_SIZE;
+    pad.height = KART_PAINT_SIZE;
+    pad.id = `kart-paint-${part.id}`;
+    pad.setAttribute('aria-label', `Draw ${part.label.toLowerCase()}`);
+    const padCtx = pad.getContext('2d');
+    return { ...part, overlay, overlayCtx, pad, padCtx };
+  });
+
+  function redrawPart(part) {
+    const config = normalizeConfig(getConfig());
+    const mask = kartPaintMask(part.id);
+    part.padCtx.fillStyle = '#2a2a2a';
+    part.padCtx.fillRect(0, 0, part.pad.width, part.pad.height);
+    if (mask) {
+      part.padCtx.save();
+      part.padCtx.fillStyle = config.kartColor;
+      part.padCtx.fillRect(0, 0, part.pad.width, part.pad.height);
+      part.padCtx.globalCompositeOperation = 'destination-in';
+      part.padCtx.drawImage(mask, 0, 0, part.pad.width, part.pad.height);
+      part.padCtx.restore();
+    } else {
+      part.padCtx.fillStyle = config.kartColor;
+      part.padCtx.fillRect(0, 0, part.pad.width, part.pad.height);
+    }
+    part.padCtx.drawImage(part.overlay, 0, 0);
+    if (config.kartNumberOn && config.kartNumber) {
+      const overlay = document.createElement('canvas');
+      overlay.width = part.pad.width;
+      overlay.height = part.pad.height;
+      const overlayCtx = overlay.getContext('2d');
+      stampKartNumber(overlayCtx, part.id, config.kartNumber);
+      if (part.id !== 'front' && part.id !== 'rear') clipToMask(overlayCtx, mask);
+      part.padCtx.drawImage(overlay, 0, 0);
+    }
+    drawSilhouette(part.padCtx, mask);
+  }
+
   function redraw() {
     const config = normalizeConfig(getConfig());
-    padCtx.fillStyle = config.kartColor;
-    padCtx.fillRect(0, 0, pad.width, pad.height);
-    padCtx.drawImage(overlay, 0, 0);
     for (const [color, button] of colorButtons) {
       button.setAttribute('aria-pressed', color === config.kartColor ? 'true' : 'false');
     }
+    for (const part of parts) redrawPart(part);
   }
 
-  function loadOverlay(url) {
-    overlayCtx.clearRect(0, 0, overlay.width, overlay.height);
+  function loadPart(part) {
+    const url = normalizeConfig(getConfig())[part.field];
+    part.overlayCtx.clearRect(0, 0, part.overlay.width, part.overlay.height);
     if (!url) {
-      redraw();
+      redrawPart(part);
       return;
     }
-    void fillPaintPad(overlayCtx, overlay, url, null).then(redraw);
+    void fillPaintPad(part.overlayCtx, part.overlay, url, null).then(() => {
+      clipToMask(part.overlayCtx, kartPaintMask(part.id));
+      redrawPart(part);
+    });
   }
 
-  bindKartOverlay(pad, overlayCtx, {
-    getBrush: () => brush,
-    onStroke: redraw,
-    onStrokeEnd() {
-      onChange({ kartPaint: exportPaint(overlay, { alpha: true }) });
-      redraw();
-    },
-  });
+  for (const part of parts) {
+    bindKartOverlay(part.pad, part.overlayCtx, {
+      getBrush: () => brush,
+      onStroke() {
+        clipToMask(part.overlayCtx, kartPaintMask(part.id));
+        redrawPart(part);
+      },
+      onStrokeEnd() {
+        clipToMask(part.overlayCtx, kartPaintMask(part.id));
+        onChange({ [part.field]: exportPaint(part.overlay, { alpha: true }) });
+        redrawPart(part);
+      },
+    });
+  }
 
   const clear = el('button', 'presence-secondary', 'Clear kart graphics');
   clear.type = 'button';
   clear.addEventListener('click', () => {
-    overlayCtx.clearRect(0, 0, overlay.width, overlay.height);
-    onChange({ kartPaint: '' });
+    const patch = {};
+    for (const part of parts) {
+      part.overlayCtx.clearRect(0, 0, part.overlay.width, part.overlay.height);
+      patch[part.field] = '';
+    }
+    onChange(patch);
     redraw();
+  });
+
+  const numberToggle = el('button', 'kart-number-toggle', 'Kart text overlay');
+  numberToggle.type = 'button';
+  numberToggle.id = 'kart-number-toggle';
+  numberToggle.setAttribute('aria-pressed', 'false');
+  const numberInput = document.createElement('input');
+  numberInput.id = 'kart-number-input';
+  numberInput.className = 'kart-number-input';
+  numberInput.type = 'text';
+  numberInput.maxLength = 12;
+  numberInput.autocomplete = 'off';
+  numberInput.spellcheck = false;
+  numberInput.setAttribute('aria-label', 'Kart text, up to 3 characters');
+  numberInput.placeholder = 'A7车';
+
+  function syncNumberControls() {
+    const config = normalizeConfig(getConfig());
+    numberToggle.setAttribute('aria-pressed', config.kartNumberOn ? 'true' : 'false');
+    numberToggle.classList.toggle('is-on', config.kartNumberOn);
+    numberInput.disabled = !config.kartNumberOn;
+    if (document.activeElement !== numberInput) numberInput.value = config.kartNumber;
+  }
+
+  numberToggle.addEventListener('click', () => {
+    const config = normalizeConfig(getConfig());
+    onChange({ kartNumberOn: !config.kartNumberOn });
+    refresh();
+  });
+  let composingNumber = false;
+  function commitKartNumber() {
+    const next = normalizeKartNumber(numberInput.value);
+    if (numberInput.value !== next) numberInput.value = next;
+    onChange({ kartNumber: next });
+    redraw();
+  }
+  numberInput.addEventListener('compositionstart', () => {
+    composingNumber = true;
+  });
+  numberInput.addEventListener('compositionend', () => {
+    composingNumber = false;
+    commitKartNumber();
+  });
+  numberInput.addEventListener('input', () => {
+    if (composingNumber) return;
+    commitKartNumber();
   });
 
   host.append(
@@ -102,13 +227,23 @@ export function mountKartCustomiser(host, { getConfig, onChange }) {
     colorRow,
     el('p', 'presence-label', 'Kart graphics'),
     swatches,
-    pad,
+  );
+  for (const part of parts) {
+    const label = part.id === 'side' ? 'Side bumper, mirrored on the other side' : part.label;
+    host.append(el('p', 'presence-label', label), part.pad);
+  }
+  host.append(
+    el('p', 'presence-label', 'Kart text, up to 3 characters'),
+    numberToggle,
+    numberInput,
     clear,
   );
 
   function refresh() {
-    loadOverlay(normalizeConfig(getConfig()).kartPaint);
+    syncNumberControls();
+    for (const part of parts) loadPart(part);
   }
+  void loadGoKart().then(refresh).catch(refresh);
   refresh();
   return { refresh };
 }

@@ -14,7 +14,7 @@ export const BASE_BODY_WIDTH = 0.7;
 // Pedestrian doors in the house are 0.78 m. Girth stays inside that.
 export const DOOR_WIDTH = 0.78;
 
-export const MAX_PAINT_CHARS = 80_000;
+export const MAX_PAINT_CHARS = 240_000;
 
 export const SLIDERS = {
   height: { min: 1.55, max: 1.9, step: 0.01, default: DEFAULT_HEIGHT, label: 'Height', unit: 'm' },
@@ -57,6 +57,11 @@ export function defaultConfig() {
     paint: '',
     kartColor: DEFAULT_KART_COLOR,
     kartPaint: '',
+    kartPaintFront: '',
+    kartPaintSide: '',
+    kartPaintRear: '',
+    kartNumberOn: false,
+    kartNumber: '',
   };
 }
 
@@ -82,7 +87,32 @@ export function normalizeConfig(input) {
     ? source.kartColor
     : DEFAULT_KART_COLOR;
   config.kartPaint = typeof source.kartPaint === 'string' && source.kartPaint.length <= MAX_PAINT_CHARS ? source.kartPaint : '';
+  config.kartPaintFront = paintField(source.kartPaintFront);
+  config.kartPaintSide = paintField(source.kartPaintSide);
+  config.kartPaintRear = paintField(source.kartPaintRear);
+  config.kartNumberOn = source.kartNumberOn === true;
+  config.kartNumber = normalizeKartNumber(source.kartNumber);
   return config;
+}
+
+function paintField(value) {
+  return typeof value === 'string' && value.length <= MAX_PAINT_CHARS ? value : '';
+}
+
+// Up to 3 characters. Printable ASCII plus Chinese characters.
+// Count by Unicode characters so one Chinese character uses one slot.
+export function normalizeKartNumber(value) {
+  const chars = [];
+  for (const char of String(value ?? '')) {
+    if (chars.length >= 3) break;
+    const code = char.codePointAt(0);
+    const ascii = code >= 0x20 && code <= 0x7e;
+    const chinese = (code >= 0x3400 && code <= 0x4dbf)
+      || (code >= 0x4e00 && code <= 0x9fff)
+      || (code >= 0xf900 && code <= 0xfaff);
+    if (ascii || chinese) chars.push(char);
+  }
+  return chars.join('');
 }
 
 // Horizontal span after the girth slider. Height does not widen the body.
@@ -115,6 +145,11 @@ export function canonicalConfig(config) {
     paint: normal.paint,
     kartColor: normal.kartColor,
     kartPaint: normal.kartPaint,
+    kartPaintFront: normal.kartPaintFront,
+    kartPaintSide: normal.kartPaintSide,
+    kartPaintRear: normal.kartPaintRear,
+    kartNumberOn: normal.kartNumberOn,
+    kartNumber: normal.kartNumber,
   });
 }
 
@@ -139,6 +174,11 @@ export function diffConfig(prev, next) {
   if (before.paint !== after.paint) patch.paint = after.paint;
   if (before.kartColor !== after.kartColor) patch.kartColor = after.kartColor;
   if (before.kartPaint !== after.kartPaint) patch.kartPaint = after.kartPaint;
+  if (before.kartPaintFront !== after.kartPaintFront) patch.kartPaintFront = after.kartPaintFront;
+  if (before.kartPaintSide !== after.kartPaintSide) patch.kartPaintSide = after.kartPaintSide;
+  if (before.kartPaintRear !== after.kartPaintRear) patch.kartPaintRear = after.kartPaintRear;
+  if (before.kartNumberOn !== after.kartNumberOn) patch.kartNumberOn = after.kartNumberOn;
+  if (before.kartNumber !== after.kartNumber) patch.kartNumber = after.kartNumber;
   return patch;
 }
 
@@ -156,6 +196,13 @@ export function applyPatch(config, patch) {
   if (typeof patch.paint === 'string' && patch.paint.length <= MAX_PAINT_CHARS) next.paint = patch.paint;
   if (typeof patch.kartColor === 'string' && KART_COLOR_SET.has(patch.kartColor)) next.kartColor = patch.kartColor;
   if (typeof patch.kartPaint === 'string' && patch.kartPaint.length <= MAX_PAINT_CHARS) next.kartPaint = patch.kartPaint;
+  if (typeof patch.kartPaintFront === 'string' && patch.kartPaintFront.length <= MAX_PAINT_CHARS) next.kartPaintFront = patch.kartPaintFront;
+  if (typeof patch.kartPaintSide === 'string' && patch.kartPaintSide.length <= MAX_PAINT_CHARS) next.kartPaintSide = patch.kartPaintSide;
+  if (typeof patch.kartPaintRear === 'string' && patch.kartPaintRear.length <= MAX_PAINT_CHARS) next.kartPaintRear = patch.kartPaintRear;
+  if (typeof patch.kartNumberOn === 'boolean') next.kartNumberOn = patch.kartNumberOn;
+  if (typeof patch.kartNumber === 'string' || typeof patch.kartNumber === 'number') {
+    next.kartNumber = normalizeKartNumber(patch.kartNumber);
+  }
   return next;
 }
 

@@ -1,4 +1,4 @@
-import { headingOnScreenEdge, peerRelativeHeading } from '../shared/peerHeading.js';
+import { COMPASS_ORBIT, compassOrbitPoints, headingOnOrbit, peerRelativeHeading } from '../shared/peerHeading.js';
 
 const ICON_COLORS = ['#2f6fe0', '#e23b2f', '#f0c14a', '#3ddc84', '#d946ef', '#00b4e6'];
 
@@ -7,6 +7,13 @@ export function mountPeerCompass(root = document.getElementById('peer-compass'))
     return { update() {} };
   }
   const icons = new Map();
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.classList.add('peer-compass-orbit');
+  svg.setAttribute('aria-hidden', 'true');
+  const track = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  track.classList.add('peer-compass-track');
+  svg.append(track);
+  root.append(svg);
 
   function iconFor(id, index) {
     let icon = icons.get(id);
@@ -19,10 +26,19 @@ export function mountPeerCompass(root = document.getElementById('peer-compass'))
     return icon;
   }
 
+  function drawTrack(width, height) {
+    const points = compassOrbitPoints(width, height, COMPASS_ORBIT);
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    svg.setAttribute('width', String(width));
+    svg.setAttribute('height', String(height));
+    const d = points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ');
+    track.setAttribute('d', `${d} Z`);
+  }
+
   return {
-    update({ visible, fromX, fromZ, viewYaw, peers, insets }) {
+    update({ visible, showTrack, fromX, fromZ, viewYaw, peers }) {
       const list = Array.isArray(peers) ? peers : [];
-      const show = Boolean(visible) && list.length > 0;
+      const show = Boolean(visible) && (list.length > 0 || showTrack);
       root.hidden = !show;
       if (!show) {
         for (const icon of icons.values()) icon.remove();
@@ -38,12 +54,7 @@ export function mountPeerCompass(root = document.getElementById('peer-compass'))
       }
       const width = window.innerWidth;
       const height = window.innerHeight;
-      const inset = {
-        top: insets?.top ?? 22,
-        right: insets?.right ?? 22,
-        bottom: insets?.bottom ?? 22,
-        left: insets?.left ?? 22,
-      };
+      drawTrack(width, height);
       list.forEach((peer, index) => {
         const icon = iconFor(peer.id, index);
         const relative = peerRelativeHeading({
@@ -53,12 +64,8 @@ export function mountPeerCompass(root = document.getElementById('peer-compass'))
           toZ: peer.z,
           viewYaw,
         });
-        const edge = headingOnScreenEdge(relative, width, height, 22);
-        const x = Math.min(width - inset.right, Math.max(inset.left, edge.x));
-        let y = Math.min(height - inset.bottom, Math.max(inset.top, edge.y));
-        if (edge.y <= 22 + 1) y = Math.max(y, inset.top);
-        if (edge.y >= height - 22 - 1) y = Math.min(y, height - inset.bottom);
-        icon.style.transform = `translate(${x}px, ${y}px)`;
+        const point = headingOnOrbit(relative, width, height, COMPASS_ORBIT);
+        icon.style.transform = `translate(${point.x}px, ${point.y}px)`;
         icon.title = peer.ride === 'kart' || peer.ride === 'car' ? 'Driving' : 'On foot';
       });
     },
