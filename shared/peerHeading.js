@@ -20,8 +20,9 @@ export function headingOffset(relative, radius) {
 }
 
 // Tunable teammate orbit. Raise bulge to bow the diamond sides outward.
-// Raise fillet to round the top, right, bottom, and left points.
-// Insets and corner boxes keep the path inside the corner HUD buttons.
+// Raise fillet to round the diamond points and the corner-button dodges.
+// Insets pull the diamond in from the screen edges. Corner boxes and the
+// timer keep-out stay parameters so the track can be dialled in.
 export const COMPASS_ORBIT = {
   bulge: 0.34,
   fillet: 28,
@@ -33,14 +34,24 @@ export const COMPASS_ORBIT = {
   cornerTopRight: { width: 24, height: 24 },
   cornerBottomLeft: { width: 168, height: 176 },
   cornerBottomRight: { width: 188, height: 208 },
+  timerWidth: 148,
+  timerHeight: 74,
+  timerTop: 78,
+  timerClearance: 16,
   samplesPerSide: 18,
 };
 
 function orbitBox(width, height, orbit) {
+  const margin = Math.max(12, orbit.fillet * 0.45);
+  const bottomClear = Math.max(
+    orbit.insetBottom,
+    (orbit.cornerBottomLeft?.height || 0) + margin,
+    (orbit.cornerBottomRight?.height || 0) + margin,
+  );
   const left = orbit.insetLeft;
   const right = Math.max(left + 8, width - orbit.insetRight);
   const top = orbit.insetTop;
-  const bottom = Math.max(top + 8, height - orbit.insetBottom);
+  const bottom = Math.max(top + 96, height - bottomClear);
   return {
     left,
     right,
@@ -63,34 +74,153 @@ function quad(a, control, b, t) {
   };
 }
 
-function clearCorner(point, width, height, orbit) {
-  const boxes = [
-    { x: 0, y: 0, w: orbit.cornerTopLeft.width, h: orbit.cornerTopLeft.height, ix: 1, iy: 1 },
-    { x: width - orbit.cornerTopRight.width, y: 0, w: orbit.cornerTopRight.width, h: orbit.cornerTopRight.height, ix: -1, iy: 1 },
-    { x: 0, y: height - orbit.cornerBottomLeft.height, w: orbit.cornerBottomLeft.width, h: orbit.cornerBottomLeft.height, ix: 1, iy: -1 },
+function cornerRects(width, height, orbit) {
+  const pad = 8;
+  return [
     {
-      x: width - orbit.cornerBottomRight.width,
-      y: height - orbit.cornerBottomRight.height,
-      w: orbit.cornerBottomRight.width,
-      h: orbit.cornerBottomRight.height,
-      ix: -1,
-      iy: -1,
+      left: -pad,
+      top: -pad,
+      right: (orbit.cornerTopLeft?.width || 0) + pad,
+      bottom: (orbit.cornerTopLeft?.height || 0) + pad,
     },
-  ];
-  let next = { ...point };
-  for (const box of boxes) {
-    if (next.x < box.x || next.x > box.x + box.w || next.y < box.y || next.y > box.y + box.h) continue;
-    const innerX = box.ix > 0 ? box.x + box.w + 8 : box.x - 8;
-    const innerY = box.iy > 0 ? box.y + box.h + 8 : box.y - 8;
-    next = {
-      x: box.ix > 0 ? Math.max(next.x, innerX) : Math.min(next.x, innerX),
-      y: box.iy > 0 ? Math.max(next.y, innerY) : Math.min(next.y, innerY),
-    };
-  }
-  return next;
+    {
+      left: width - (orbit.cornerTopRight?.width || 0) - pad,
+      top: -pad,
+      right: width + pad,
+      bottom: (orbit.cornerTopRight?.height || 0) + pad,
+    },
+    {
+      left: -pad,
+      top: height - (orbit.cornerBottomLeft?.height || 0) - pad,
+      right: (orbit.cornerBottomLeft?.width || 0) + pad,
+      bottom: height + pad,
+    },
+    {
+      left: width - (orbit.cornerBottomRight?.width || 0) - pad,
+      top: height - (orbit.cornerBottomRight?.height || 0) - pad,
+      right: width + pad,
+      bottom: height + pad,
+    },
+  ].filter((box) => box.right - box.left > pad * 2 && box.bottom - box.top > pad * 2);
 }
 
-export function compassOrbitPoints(width, height, orbit = COMPASS_ORBIT) {
+function timerRect(width, orbit) {
+  const timerWidth = orbit.timerWidth || 0;
+  const timerHeight = orbit.timerHeight || 0;
+  if (timerWidth < 8 || timerHeight < 8) return null;
+  const clearance = orbit.timerClearance ?? 16;
+  const left = width / 2 - timerWidth / 2 - clearance;
+  return {
+    left,
+    right: left + timerWidth + clearance * 2,
+    top: (orbit.timerTop ?? 78) - clearance,
+    bottom: (orbit.timerTop ?? 78) + timerHeight + clearance,
+  };
+}
+
+function insideRect(point, box) {
+  return point.x > box.left && point.x < box.right && point.y > box.top && point.y < box.bottom;
+}
+
+function roundedRectPoint(box, radius, angle) {
+  const r = Math.max(4, Math.min(radius, (box.right - box.left) / 2 - 1, (box.bottom - box.top) / 2 - 1));
+  const cx = (box.left + box.right) / 2;
+  const cy = (box.top + box.bottom) / 2;
+  const hx = (box.right - box.left) / 2 - r;
+  const hy = (box.bottom - box.top) / 2 - r;
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  // Map the angle onto the rounded rectangle by clamping the ray to the
+  // outer rounded boundary.
+  const ax = Math.abs(c);
+  const ay = Math.abs(s);
+  let x;
+  let y;
+  if (ax * hy > ay * hx) {
+    x = Math.sign(c || 1) * (hx + r);
+    y = Math.sign(s || 1) * Math.min(hy + r, (ay / Math.max(ax, 1e-6)) * (hx + r));
+    if (Math.abs(y) > hy) {
+      const cornerX = Math.sign(c || 1) * hx;
+      const cornerY = Math.sign(s || 1) * hy;
+      const local = Math.atan2(s, c);
+      x = cornerX + Math.cos(local) * r;
+      y = cornerY + Math.sin(local) * r;
+    }
+  } else {
+    y = Math.sign(s || 1) * (hy + r);
+    x = Math.sign(c || 1) * Math.min(hx + r, (ax / Math.max(ay, 1e-6)) * (hy + r));
+    if (Math.abs(x) > hx) {
+      const cornerX = Math.sign(c || 1) * hx;
+      const cornerY = Math.sign(s || 1) * hy;
+      const local = Math.atan2(s, c);
+      x = cornerX + Math.cos(local) * r;
+      y = cornerY + Math.sin(local) * r;
+    }
+  }
+  return { x: cx + x, y: cy + y };
+}
+
+function angleOf(point, box) {
+  return Math.atan2(point.y - (box.top + box.bottom) / 2, point.x - (box.left + box.right) / 2);
+}
+
+function unwrapDelta(from, to) {
+  let delta = to - from;
+  while (delta > Math.PI) delta -= Math.PI * 2;
+  while (delta < -Math.PI) delta += Math.PI * 2;
+  return delta;
+}
+
+function arcAround(box, radius, from, to, prefer) {
+  const start = angleOf(from, box);
+  const end = angleOf(to, box);
+  const short = unwrapDelta(start, end);
+  const long = short > 0 ? short - Math.PI * 2 : short + Math.PI * 2;
+  const candidates = [short, long];
+  let best = short;
+  let bestScore = Infinity;
+  for (const delta of candidates) {
+    const steps = Math.max(6, Math.ceil(Math.abs(delta) * 8));
+    let score = 0;
+    for (let i = 1; i < steps; i += 1) {
+      const point = roundedRectPoint(box, radius, start + delta * (i / steps));
+      score += prefer(point);
+    }
+    if (score < bestScore) {
+      bestScore = score;
+      best = delta;
+    }
+  }
+  const steps = Math.max(8, Math.ceil(Math.abs(best) * 10));
+  const points = [];
+  for (let i = 1; i < steps; i += 1) {
+    points.push(roundedRectPoint(box, radius, start + best * (i / steps)));
+  }
+  return points;
+}
+
+function routeAround(points, box, radius, prefer) {
+  if (!box || points.length < 3) return points;
+  const routed = [];
+  let i = 0;
+  while (i < points.length) {
+    const point = points[i];
+    if (!insideRect(point, box)) {
+      routed.push(point);
+      i += 1;
+      continue;
+    }
+    const entry = routed.length ? routed[routed.length - 1] : points[(i + points.length - 1) % points.length];
+    let exitIndex = i;
+    while (exitIndex < points.length && insideRect(points[exitIndex], box)) exitIndex += 1;
+    const exit = exitIndex < points.length ? points[exitIndex] : points[0];
+    routed.push(...arcAround(box, radius, entry, exit, prefer));
+    i = exitIndex;
+  }
+  return routed;
+}
+
+function diamondPoints(width, height, orbit) {
   const box = orbitBox(width, height, orbit);
   const center = { x: box.cx, y: box.cy };
   const vertices = [
@@ -112,9 +242,9 @@ export function compassOrbitPoints(width, height, orbit = COMPASS_ORBIT) {
     const cutOut = Math.min(fillet, outLen * 0.42);
     const start = lerp(current, prev, cutIn / inLen);
     const end = lerp(current, next, cutOut / outLen);
-    if (i === 0) points.push(clearCorner(start, width, height, orbit));
-    for (let step = 1; step <= 6; step += 1) {
-      points.push(clearCorner(quad(start, current, end, step / 6), width, height, orbit));
+    if (i === 0) points.push(start);
+    for (let step = 1; step <= 8; step += 1) {
+      points.push(quad(start, current, end, step / 8));
     }
     const after = vertices[(i + 1) % 4];
     const nextCut = Math.min(fillet, outLen * 0.42);
@@ -125,8 +255,33 @@ export function compassOrbitPoints(width, height, orbit = COMPASS_ORBIT) {
       y: mid.y + (mid.y - center.y) * orbit.bulge,
     };
     for (let step = 1; step <= samples; step += 1) {
-      points.push(clearCorner(quad(end, control, sideEnd, step / samples), width, height, orbit));
+      points.push(quad(end, control, sideEnd, step / samples));
     }
+  }
+  return points;
+}
+
+export function compassOrbitPoints(width, height, orbit = COMPASS_ORBIT) {
+  const fillet = Math.max(8, orbit.fillet);
+  let points = diamondPoints(width, height, orbit);
+  const timer = timerRect(width, orbit);
+  if (timer) {
+    const timerCenterY = (timer.top + timer.bottom) / 2;
+    points = routeAround(points, timer, fillet, (point) => {
+      // Prefer the arc that passes over the timer, then the nearer side.
+      const over = point.y < timerCenterY ? 0 : 40;
+      const side = Math.min(Math.abs(point.x - timer.left), Math.abs(point.x - timer.right));
+      return over + side * 0.15 + Math.max(0, timer.top - point.y);
+    });
+  }
+  for (const box of cornerRects(width, height, orbit)) {
+    const cx = (box.left + box.right) / 2;
+    const cy = (box.top + box.bottom) / 2;
+    points = routeAround(points, box, fillet, (point) => {
+      const outward = Math.hypot(point.x - cx, point.y - cy);
+      const edge = Math.min(point.x, width - point.x, point.y, height - point.y);
+      return -outward + Math.max(0, 10 - edge) * 8;
+    });
   }
   return points;
 }

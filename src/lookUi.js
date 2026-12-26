@@ -122,7 +122,7 @@ export function mountKartCustomiser(host, { getConfig, onChange }) {
       overlay.height = part.pad.height;
       const overlayCtx = overlay.getContext('2d');
       stampKartNumber(overlayCtx, part.id, config.kartNumber);
-      if (part.id !== 'front' && part.id !== 'rear') clipToMask(overlayCtx, mask);
+      clipToMask(overlayCtx, mask);
       part.padCtx.drawImage(overlay, 0, 0);
     }
     drawSilhouette(part.padCtx, mask);

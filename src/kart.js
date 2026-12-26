@@ -350,6 +350,72 @@ function isLiveryPanel(node) {
   return isBodyPanel(node) && node.material?.name === BODY_MATERIAL;
 }
 
+const PAINT_UV_PAD = 0.07;
+
+function cloneMeshGeometry(mesh) {
+  if (!mesh.geometry || mesh.geometry.userData?.paintProjected) return;
+  mesh.geometry = mesh.geometry.clone();
+  mesh.geometry.userData.paintProjected = true;
+}
+
+function worldBounds(meshes) {
+  const box = new THREE.Box3();
+  for (const mesh of meshes) {
+    mesh.updateMatrixWorld(true);
+    box.expandByObject(mesh);
+  }
+  return box;
+}
+
+function writeProjectedUvs(mesh, mapPoint) {
+  cloneMeshGeometry(mesh);
+  const pos = mesh.geometry.attributes.position;
+  let uv = mesh.geometry.attributes.uv;
+  if (!uv || uv.count !== pos.count) {
+    uv = new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2);
+    mesh.geometry.setAttribute('uv', uv);
+  }
+  const point = new THREE.Vector3();
+  mesh.updateMatrixWorld(true);
+  for (let i = 0; i < pos.count; i += 1) {
+    point.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    const mapped = mapPoint(point);
+    uv.setXY(i, mapped.u, mapped.v);
+  }
+  uv.needsUpdate = true;
+}
+
+function axisSpan(min, max) {
+  return Math.max(1e-4, max - min);
+}
+
+// Rear and side bumper UVs collapse into scraps or outlines. Project the
+// mesh face onto the paint pad so the silhouette is the region that lands
+// back on that mesh.
+function projectRearUvs(meshes) {
+  if (!meshes.length) return;
+  const box = worldBounds(meshes);
+  const usable = 1 - PAINT_UV_PAD * 2;
+  for (const mesh of meshes) {
+    writeProjectedUvs(mesh, (point) => ({
+      u: PAINT_UV_PAD + usable * (1 - (point.x - box.min.x) / axisSpan(box.min.x, box.max.x)),
+      v: PAINT_UV_PAD + usable * ((point.y - box.min.y) / axisSpan(box.min.y, box.max.y)),
+    }));
+  }
+}
+
+function projectSideUvs(leftMeshes, rightMeshes) {
+  const meshes = [...leftMeshes, ...rightMeshes];
+  if (!meshes.length) return;
+  const box = worldBounds(meshes);
+  const usable = 1 - PAINT_UV_PAD * 2;
+  const mapPoint = (point) => ({
+    u: PAINT_UV_PAD + usable * (1 - (point.z - box.min.z) / axisSpan(box.min.z, box.max.z)),
+    v: PAINT_UV_PAD + usable * ((point.y - box.min.y) / axisSpan(box.min.y, box.max.y)),
+  });
+  for (const mesh of meshes) writeProjectedUvs(mesh, mapPoint);
+}
+
 function rasterizeMask(meshes, size) {
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -668,6 +734,8 @@ function buildPaintMasks(root) {
     }
     if (part) groups[part].push(node);
   });
+  projectSideUvs(groups.side, groups.sideRight);
+  projectRearUvs(groups.rear);
   for (const part of Object.keys(groups)) paintMasks[part] = rasterizeMask(groups[part], KART_PAINT_SIZE);
 
   const front = findBodyMesh(root, (name) => /body_sheet_front/i.test(name));
@@ -879,126 +947,12 @@ export function drawKartNumber(ctx, spot, number) {
   ctx.restore();
 }
 
-// Front and rear bumper UVs are too thin to hold readable glyphs, so the
-// pad preview draws the text on the pad and the kart wears a face decal.
-function drawPadTextPreview(ctx, number) {
-  const size = ctx.canvas.width;
-  ctx.save();
-  ctx.translate(size / 2, size / 2);
-  const fontSize = fitKartText(ctx, number, size * 0.78, size * 0.28, Math.round(size * 0.22));
-  paintKartGlyphs(ctx, number, fontSize);
-  ctx.restore();
-}
-
 export function stampKartNumber(ctx, part, number) {
   if (!number) return;
-  if (part === 'front' || part === 'rear') {
-    drawPadTextPreview(ctx, number);
-    return;
-  }
-  const spot = kartNumberSpot(part === 'side' ? 'left' : part === 'sideRight' ? 'right' : part);
+  const spot = kartNumberSpot(
+    part === 'side' ? 'left' : part === 'sideRight' ? 'right' : part,
+  );
   drawKartNumber(ctx, spot, number);
-}
-
-function makeKartTextTexture(number) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 160;
-  const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.translate(canvas.width / 2, canvas.height / 2);
-  const fontSize = fitKartText(ctx, number, canvas.width * 0.86, canvas.height * 0.78, 118);
-  paintKartGlyphs(ctx, number, fontSize);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.needsUpdate = true;
-  return texture;
-}
-
-function panelBoxInGroup(group, match) {
-  group.updateMatrixWorld(true);
-  const inverse = new THREE.Matrix4().copy(group.matrixWorld).invert();
-  const box = new THREE.Box3();
-  const point = new THREE.Vector3();
-  let found = false;
-  group.traverse((node) => {
-    if (!node.isMesh || !isLiveryPanel(node) || !node.geometry?.attributes?.position) return;
-    let hit = false;
-    for (let current = node; current && current !== group.parent; current = current.parent) {
-      if (match(current.name || '')) {
-        hit = true;
-        break;
-      }
-    }
-    if (!hit) return;
-    const pos = node.geometry.attributes.position;
-    for (let i = 0; i < pos.count; i += 1) {
-      point.fromBufferAttribute(pos, i).applyMatrix4(node.matrixWorld).applyMatrix4(inverse);
-      box.expandByPoint(point);
-    }
-    found = true;
-  });
-  return found ? box : null;
-}
-
-function clearKartTextDecals(group) {
-  const existing = group.getObjectByName('kart-text-overlay');
-  if (!existing) return;
-  const disposed = new Set();
-  existing.traverse((node) => {
-    node.geometry?.dispose?.();
-    const material = node.material;
-    if (!material || disposed.has(material)) return;
-    disposed.add(material);
-    material.map?.dispose?.();
-    material.dispose?.();
-  });
-  existing.removeFromParent();
-}
-
-function syncKartTextDecals(group, number) {
-  clearKartTextDecals(group);
-  if (!number || !group.children.length) return;
-  const front = panelBoxInGroup(group, (name) => /body_sheet_front/i.test(name));
-  const rear = panelBoxInGroup(group, (name) => /body_sheet_rare|body_sheet_rear/i.test(name));
-  if (!front && !rear) return;
-  const holder = new THREE.Group();
-  holder.name = 'kart-text-overlay';
-  const texture = makeKartTextTexture(number);
-  const material = new THREE.MeshBasicMaterial({
-    map: texture,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.FrontSide,
-  });
-  if (front) {
-    const width = Math.max(0.32, Math.min(0.56, (front.max.x - front.min.x) * 0.52));
-    const height = width * (160 / 512);
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
-    mesh.name = 'kart-text-front';
-    mesh.position.set(
-      (front.min.x + front.max.x) / 2,
-      front.min.y + Math.min(0.12, (front.max.y - front.min.y) * 0.28),
-      front.min.z - 0.02,
-    );
-    mesh.rotation.y = Math.PI;
-    mesh.renderOrder = 2;
-    holder.add(mesh);
-  }
-  if (rear) {
-    const width = Math.max(0.3, Math.min(0.52, (rear.max.x - rear.min.x) * 0.5));
-    const height = width * (160 / 512);
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
-    mesh.name = 'kart-text-rear';
-    mesh.position.set(
-      (rear.min.x + rear.max.x) / 2,
-      (rear.min.y + rear.max.y) / 2,
-      rear.max.z + 0.02,
-    );
-    mesh.renderOrder = 2;
-    holder.add(mesh);
-  }
-  group.add(holder);
 }
 
 function kartPaintTexture(color, layer, part, number) {
@@ -1010,9 +964,7 @@ function kartPaintTexture(color, layer, part, number) {
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, size, size);
   if (layer) ctx.drawImage(layer, 0, 0);
-  // Side pods have enough UV space for the stamp. Front and rear text is a
-  // decal, because those bumper UVs cannot hold a readable glyph.
-  if (number && part !== 'front' && part !== 'rear') {
+  if (number) {
     const overlay = document.createElement('canvas');
     overlay.width = size;
     overlay.height = size;
@@ -1059,7 +1011,6 @@ export function paintKart(group, color, paint = '') {
     slot.paint = paints;
   }
   if (!group.children.length) return;
-  syncKartTextDecals(group, paints.numberOn ? paints.number : '');
 
   const generation = (group.userData.paintGeneration || 0) + 1;
   group.userData.paintGeneration = generation;

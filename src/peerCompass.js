@@ -26,8 +26,34 @@ export function mountPeerCompass(root = document.getElementById('peer-compass'))
     return icon;
   }
 
-  function drawTrack(width, height) {
-    const points = compassOrbitPoints(width, height, COMPASS_ORBIT);
+  function stageSize() {
+    const held = document.body.classList.contains('drive-landscape');
+    const viewWidth = window.innerWidth;
+    const viewHeight = window.innerHeight;
+    // The portrait drive hold lays the stage out as landscape and rotates it.
+    if (held) return { width: viewHeight, height: viewWidth };
+    return { width: viewWidth, height: viewHeight };
+  }
+
+  function orbitNow() {
+    const timer = document.getElementById('lap-timer');
+    if (!timer || timer.hidden) return COMPASS_ORBIT;
+    // Layout offsets stay in the stage's own pixels when the drive hold
+    // rotates #app. Screen rects would swap the timer onto the wrong axis.
+    const timerWidth = timer.offsetWidth;
+    const timerHeight = timer.offsetHeight;
+    const timerTop = timer.offsetTop;
+    if (timerWidth < 8 || timerHeight < 8) return COMPASS_ORBIT;
+    return {
+      ...COMPASS_ORBIT,
+      timerWidth,
+      timerHeight,
+      timerTop,
+    };
+  }
+
+  function drawTrack(width, height, orbit) {
+    const points = compassOrbitPoints(width, height, orbit);
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     svg.setAttribute('width', String(width));
     svg.setAttribute('height', String(height));
@@ -52,9 +78,9 @@ export function mountPeerCompass(root = document.getElementById('peer-compass'))
           icons.delete(id);
         }
       }
-      const width = window.innerWidth;
-      const height = window.innerHeight;
-      drawTrack(width, height);
+      const { width, height } = stageSize();
+      const orbit = orbitNow();
+      drawTrack(width, height, orbit);
       list.forEach((peer, index) => {
         const icon = iconFor(peer.id, index);
         const relative = peerRelativeHeading({
@@ -64,7 +90,7 @@ export function mountPeerCompass(root = document.getElementById('peer-compass'))
           toZ: peer.z,
           viewYaw,
         });
-        const point = headingOnOrbit(relative, width, height, COMPASS_ORBIT);
+        const point = headingOnOrbit(relative, width, height, orbit);
         icon.style.transform = `translate(${point.x}px, ${point.y}px)`;
         icon.title = peer.ride === 'kart' || peer.ride === 'car' ? 'Driving' : 'On foot';
       });
