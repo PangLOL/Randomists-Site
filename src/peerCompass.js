@@ -35,6 +35,30 @@ export function mountPeerCompass(root = document.getElementById('peer-compass'))
     return { width: viewWidth, height: viewHeight };
   }
 
+  function stageBox(node) {
+    if (!node || node.hidden) return null;
+    const width = node.offsetWidth;
+    const height = node.offsetHeight;
+    if (width < 8 || height < 8) return null;
+    // Nested controls report offsets against their parent. Walk up to #app
+    // so the hold rotation still sees the stage's own pixels.
+    const root = document.getElementById('app');
+    let left = 0;
+    let top = 0;
+    let current = node;
+    while (current && current !== root) {
+      left += current.offsetLeft;
+      top += current.offsetTop;
+      current = current.offsetParent;
+    }
+    return {
+      left,
+      top,
+      right: left + width,
+      bottom: top + height,
+    };
+  }
+
   function orbitNow() {
     const timer = document.getElementById('lap-timer');
     if (!timer || timer.hidden) return COMPASS_ORBIT;
@@ -44,11 +68,26 @@ export function mountPeerCompass(root = document.getElementById('peer-compass'))
     const timerHeight = timer.offsetHeight;
     const timerTop = timer.offsetTop;
     if (timerWidth < 8 || timerHeight < 8) return COMPASS_ORBIT;
+    const stage = stageSize();
+    const obstacles = [
+      stageBox(document.getElementById('logo-menu')),
+      stageBox(document.querySelector('.speedo')),
+      stageBox(document.getElementById('drive-hud')),
+      stageBox(document.getElementById('btn-a')),
+      stageBox(document.getElementById('btn-b')),
+      stageBox(document.querySelector('.gb-dpad')),
+    ].filter(Boolean);
+    const controls = document.querySelector('.gb-controls');
+    const bottomBand = controls && controls.offsetHeight > 8
+      ? Math.max(COMPASS_ORBIT.insetBottom, stage.height - controls.offsetTop + COMPASS_ORBIT.insetBottom)
+      : COMPASS_ORBIT.bottomBand;
     return {
       ...COMPASS_ORBIT,
       timerWidth,
       timerHeight,
       timerTop,
+      bottomBand,
+      obstacles,
     };
   }
 

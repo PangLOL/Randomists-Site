@@ -390,30 +390,37 @@ function axisSpan(min, max) {
 }
 
 // Rear and side bumper UVs collapse into scraps or outlines. Project the
-// mesh face onto the paint pad so the silhouette is the region that lands
-// back on that mesh.
-function projectRearUvs(meshes) {
+// mesh face onto the paint pad with one scale, so the silhouette keeps the
+// bumper's proportions and every painted pixel lands back on that mesh.
+function projectFaceUvs(meshes, axisU, flipU) {
   if (!meshes.length) return;
   const box = worldBounds(meshes);
+  const minU = axisU === 'z' ? box.min.z : box.min.x;
+  const maxU = axisU === 'z' ? box.max.z : box.max.x;
+  const spanU = axisSpan(minU, maxU);
+  const spanV = axisSpan(box.min.y, box.max.y);
   const usable = 1 - PAINT_UV_PAD * 2;
+  const scale = usable / Math.max(spanU, spanV);
+  const originU = (1 - spanU * scale) / 2;
+  const originV = (1 - spanV * scale) / 2;
   for (const mesh of meshes) {
-    writeProjectedUvs(mesh, (point) => ({
-      u: PAINT_UV_PAD + usable * (1 - (point.x - box.min.x) / axisSpan(box.min.x, box.max.x)),
-      v: PAINT_UV_PAD + usable * ((point.y - box.min.y) / axisSpan(box.min.y, box.max.y)),
-    }));
+    writeProjectedUvs(mesh, (point) => {
+      const along = originU + ((axisU === 'z' ? point.z : point.x) - minU) * scale;
+      return {
+        u: flipU ? 1 - along : along,
+        v: originV + (point.y - box.min.y) * scale,
+      };
+    });
   }
 }
 
+function projectRearUvs(meshes) {
+  // flipU false keeps the pad left-to-right with the view from behind the kart.
+  projectFaceUvs(meshes, 'x', false);
+}
+
 function projectSideUvs(leftMeshes, rightMeshes) {
-  const meshes = [...leftMeshes, ...rightMeshes];
-  if (!meshes.length) return;
-  const box = worldBounds(meshes);
-  const usable = 1 - PAINT_UV_PAD * 2;
-  const mapPoint = (point) => ({
-    u: PAINT_UV_PAD + usable * (1 - (point.z - box.min.z) / axisSpan(box.min.z, box.max.z)),
-    v: PAINT_UV_PAD + usable * ((point.y - box.min.y) / axisSpan(box.min.y, box.max.y)),
-  });
-  for (const mesh of meshes) writeProjectedUvs(mesh, mapPoint);
+  projectFaceUvs([...leftMeshes, ...rightMeshes], 'z', true);
 }
 
 function rasterizeMask(meshes, size) {
@@ -688,12 +695,16 @@ function islandSpot(mesh, pred, screenRight, mask) {
   const flipX = textUpX * (up.x / upLen) + textUpY * (up.y / upLen) < 0;
   const along = band ? band.along : Math.abs(Math.cos(angle)) * width + Math.abs(Math.sin(angle)) * height;
   const across = band ? band.across : Math.abs(Math.sin(angle)) * width + Math.abs(Math.cos(angle)) * height;
+  // Thin rails, such as the rear bumper frame, still need a readable
+  // 3-character overlay. Fit the glyphs to the rail instead of shrinking
+  // them below the stroke that lands on that mesh.
+  const fitAcross = Math.max(across, 18);
   return {
     x: band ? band.x : (outward.length >= 3 ? (minX + maxX) / 2 : island.x),
     y: band ? band.y : (outward.length >= 3 ? (minY + maxY) / 2 : island.y),
-    size: Math.max(12, Math.min(across * 0.78, along / 3.15, size * 0.28)),
+    size: Math.max(16, Math.min(fitAcross * 0.92, along / 3.05, size * 0.28)),
     along,
-    across,
+    across: fitAcross,
     angle,
     flipX,
   };
@@ -716,6 +727,47 @@ function pairMirroredSides(left, right) {
     return best;
   });
   return { left: leftData, right: rightData, leftForRight };
+}
+
+// The rear frame's widest band is the lower rail. Centre the overlay there
+// so the glyphs sit on the rail instead of hanging off its lower edge.
+function rearRailSpot(mask, flipX) {
+  if (!mask) return null;
+  const size = mask.width;
+  const alpha = mask.getContext('2d').getImageData(0, 0, size, size).data;
+  const rows = [];
+  let peak = 0;
+  for (let y = 0; y < size; y += 1) {
+    let count = 0;
+    let minX = size;
+    let maxX = 0;
+    for (let x = 0; x < size; x += 1) {
+      if (alpha[(y * size + x) * 4 + 3] < 20) continue;
+      count += 1;
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+    }
+    peak = Math.max(peak, count);
+    rows.push({ y, count, minX, maxX });
+  }
+  if (peak < 8) return null;
+  let y1 = size - 1;
+  while (y1 >= 0 && rows[y1].count < peak * 0.55) y1 -= 1;
+  if (y1 < 0) return null;
+  let y0 = y1;
+  while (y0 > 0 && rows[y0 - 1].count >= peak * 0.55) y0 -= 1;
+  const mid = rows[Math.round((y0 + y1) / 2)];
+  const across = y1 - y0 + 1;
+  const along = Math.max(18, mid.maxX - mid.minX + 1);
+  return {
+    x: (mid.minX + mid.maxX) / 2,
+    y: (y0 + y1) / 2,
+    size: Math.max(14, Math.min(across * 0.72, along / 3.2, size * 0.22)),
+    along,
+    across,
+    angle: 0,
+    flipX,
+  };
 }
 
 function buildPaintMasks(root) {
@@ -758,12 +810,30 @@ function buildPaintMasks(root) {
   // Viewing a face: screen-right is the kart axis that should read left-to-right.
   // The template is rotated so the nose points toward local -Z.
   if (front) numberSpots.front = islandSpot(front, outward(front), (p) => p.x, paintMasks.front);
-  // The front UV reads mirrored from the nose, so the overlay is flipped
-  // back to left-to-right for anyone standing in front of the kart.
-  if (numberSpots.front) numberSpots.front.flipX = !numberSpots.front.flipX;
   if (rear) numberSpots.rear = islandSpot(rear, outward(rear), (p) => -p.x, paintMasks.rear);
   if (left) numberSpots.left = islandSpot(left, outward(left), (p) => -p.z, paintMasks.side);
   if (right) numberSpots.right = islandSpot(right, outward(right), (p) => p.z, paintMasks.sideRight);
+  // Each face is stamped on its own texture, so the overlay stays
+  // left-to-right for a viewer standing on that side. Side graphics still
+  // mirror through the baked right-hand paint map.
+  if (numberSpots.front) {
+    numberSpots.front.angle = 0;
+    numberSpots.front.flipX = true;
+  }
+  if (numberSpots.rear) {
+    const rail = rearRailSpot(paintMasks.rear, false);
+    numberSpots.rear = rail || numberSpots.rear;
+    numberSpots.rear.angle = 0;
+    numberSpots.rear.flipX = false;
+  }
+  if (numberSpots.left) {
+    numberSpots.left.angle = 0;
+    numberSpots.left.flipX = false;
+  }
+  if (numberSpots.right) {
+    numberSpots.right.angle = 0;
+    numberSpots.right.flipX = true;
+  }
   sideBake = left && right ? pairMirroredSides(left, right) : null;
 }
 
@@ -940,8 +1010,8 @@ export function drawKartNumber(ctx, spot, number) {
   ctx.translate(spot.x, spot.y);
   if (spot.angle) ctx.rotate(spot.angle);
   if (spot.flipX) ctx.scale(-1, 1);
-  const maxAlong = Math.max(12, (spot.along || spot.size * 3.2) * 0.9);
-  const maxAcross = Math.max(12, (spot.across || spot.size * 1.2) * 0.86);
+  const maxAlong = Math.max(12, (spot.along || spot.size * 3.2) * 0.92);
+  const maxAcross = Math.max(14, (spot.across || spot.size * 1.2) * 0.94);
   const fontSize = fitKartText(ctx, number, maxAlong, maxAcross, spot.size);
   paintKartGlyphs(ctx, number, fontSize);
   ctx.restore();
