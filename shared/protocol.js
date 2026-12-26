@@ -1,7 +1,7 @@
 // Wire format for one room.
 //
 // hello / joined / config  — full character JSON, once
-// delta                     — later slider, hat, or paint changes
+// delta                     — later slider, hat, suit paint, or kart paint changes
 // pose                      — position stream plus the config hash, never the paint
 
 import { POSE_MIN_GAP_MS } from './pose.js';
@@ -9,10 +9,12 @@ import { POSE_MIN_GAP_MS } from './pose.js';
 export const ROOM_LIMIT = 16;
 export const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const CODE_LENGTH = 4;
-export const MAX_MESSAGE_CHARS = 96_000;
+export const MAX_MESSAGE_CHARS = 180_000;
 export { POSE_MIN_GAP_MS };
 
-const POSE_KEYS = ['t', 'id', 'x', 'y', 'z', 'yaw', 'speed', 'sitting', 'hash', 'seq'];
+const POSE_KEYS = ['t', 'id', 'x', 'y', 'z', 'yaw', 'speed', 'sitting', 'vx', 'vz', 'ride', 'rideId', 'hash', 'seq'];
+const RIDE_KINDS = new Set(['kart', 'car']);
+const RIDE_IDS = new Set(['personal', 'kart-red', 'kart-yellow', 'kart-blue', 'street', 'rally', 'timeattack']);
 
 function round3(value) {
   return Math.round(value * 1000) / 1000;
@@ -102,6 +104,10 @@ export function randomRoomCode(bytes = crypto.getRandomValues(new Uint8Array(COD
   return code;
 }
 
+function clampSpeed(value) {
+  return Number.isFinite(value) ? round3(Math.min(80, Math.max(-80, value))) : 0;
+}
+
 export function sanitizePose(input) {
   if (!input || typeof input !== 'object') return null;
   const x = Number(input.x);
@@ -110,6 +116,8 @@ export function sanitizePose(input) {
   const yaw = Number(input.yaw);
   if (![x, y, z, yaw].every(Number.isFinite)) return null;
   const speed = Number(input.speed);
+  const ride = RIDE_KINDS.has(input.ride) ? input.ride : '';
+  const rideId = ride && RIDE_IDS.has(input.rideId) ? input.rideId : '';
   return {
     x: round3(x),
     y: round3(y),
@@ -117,6 +125,10 @@ export function sanitizePose(input) {
     yaw: round3(yaw),
     speed: Number.isFinite(speed) ? round3(Math.min(80, Math.max(0, speed))) : 0,
     sitting: input.sitting === true,
+    vx: clampSpeed(Number(input.vx)),
+    vz: clampSpeed(Number(input.vz)),
+    ride,
+    rideId,
   };
 }
 
@@ -132,6 +144,10 @@ export function buildPoseFrame(id, pose, hash, seq) {
     yaw: clean.yaw,
     speed: clean.speed,
     sitting: clean.sitting,
+    vx: clean.vx,
+    vz: clean.vz,
+    ride: clean.ride,
+    rideId: clean.rideId,
     hash: typeof hash === 'string' ? hash : '',
     seq: Number.isFinite(Number(seq)) ? Number(seq) : 0,
   };

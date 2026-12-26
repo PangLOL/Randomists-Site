@@ -28,14 +28,17 @@ test('a room starts at 16 and the 17th person stays out', async () => {
 
 test('join sends the full look once, and later pose ticks do not', async () => {
   const session = new RoomSession();
-  const host = await person('host-player', { hat: 'crown', paint: 'data:image/png;base64,hostpaint' });
-  const guest = await person('guest-player', { hat: 'bow', paint: 'data:image/png;base64,guestpaint' });
+  const host = await person('host-player', { hat: 'crown', paint: 'data:image/png;base64,hostpaint', kartColor: '#e23b2f', kartPaint: 'data:image/png;base64,hostkart' });
+  const guest = await person('guest-player', { hat: 'bow', paint: 'data:image/png;base64,guestpaint', kartPaint: 'data:image/png;base64,guestkart' });
   session.join(host);
   const joined = session.join(guest);
   assert.equal(joined.welcome.peers[0].config.paint, host.config.paint);
   assert.equal(joined.welcome.peers[0].config.hat, 'crown');
+  assert.equal(joined.welcome.peers[0].config.kartColor, '#e23b2f');
+  assert.equal(joined.welcome.peers[0].config.kartPaint, host.config.kartPaint);
   assert.equal(joined.joined.config.paint, guest.config.paint);
   assert.equal(joined.joined.config.hat, 'bow');
+  assert.equal(joined.joined.config.kartPaint, guest.config.kartPaint);
 
   const pose = await session.handle(guest.id, {
     t: 'pose',

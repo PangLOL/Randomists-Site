@@ -5,17 +5,19 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BRAND } from './brand.js';
 import { BUILD_BY_ID, BUILDS, createCoupe, spinWheels } from './car.js';
-import { CAR_HANDLING, KART_HANDLING, loadGoKart } from './kart.js';
+import { CAR_HANDLING, KART_HANDLING, loadGoKart, paintKart } from './kart.js';
 import { stepKartDrive } from './kartDrive.js';
 import { loadStreetPrelude, STREET_NOSE_YAW } from './prelude.js';
 import { applyAvatarConfig, clearKartDriverPose, createAvatar, outdoorFocus, poseKartDriver, updateAvatar } from './avatar.js';
 import { collisionRadius, normalizeConfig } from '../shared/avatarConfig.js';
 import { normalizeRoomCode } from '../shared/protocol.js';
 import { loadAvatarStore, saveAvatarStore } from './avatarStore.js';
-import { mountLook } from './lookUi.js';
+import { mountKartCustomiser, mountLook } from './lookUi.js';
 import { applyLinkedServer, createRoomClient } from './roomClient.js';
 import { mountRoom } from './roomUi.js';
 import { createRemoteAvatars } from './remoteAvatars.js';
+import { mountPeerCompass } from './peerCompass.js';
+import { bounceVehicles, vehicleBumpRadius } from '../shared/vehicleBump.js';
 import { createInput } from './input.js';
 import { createUI } from './ui.js';
 import { updateOcclusion } from './occlusion.js';
@@ -30,7 +32,7 @@ import {
   yawFromForward,
 } from './facing.js';
 import { updateDoors } from './home.js';
-import { hillHeight, placeName, surfaceY, zoneAt } from './layout.js';
+import { hillHeight, inPit, placeName, surfaceY, zoneAt } from './layout.js';
 import { surfaceContactImpulse } from './surfaceDrag.js';
 import { createGyro } from './gyro.js';
 import { driveDisplayState, enterDriveDisplay, leaveDriveDisplay } from './driveDisplay.js';
@@ -290,6 +292,7 @@ async function bootLevel() {
     setLoadingProgress(stage, labels[stage] || 'Loading the world');
   });
   world.updatePartKit(BUILD_BY_ID.street);
+  if (world.karts[0]?.mesh) paintKart(world.karts[0].mesh, avatarConfig.kartColor, avatarConfig);
   trackBoard = createTrackBoard(scene, world.solids);
   syncWaitingVisibility();
   const streetReady = loadStreetPrelude();
@@ -310,6 +313,7 @@ const state = {
   equippedId: null,
   selectedId: 'street',
   vehicle: 'car',
+  rideId: '',
   driveYaw: 0,
   speed: 0,
   lateral: 0,
@@ -354,13 +358,19 @@ const placement = createPlacement({
   },
 });
 
+let kartCustomiser = null;
+
 function editAvatar(next, meta = {}) {
   const previous = avatarConfig;
   avatarConfig = normalizeConfig(next);
   applyAvatarConfig(avatar, avatarConfig);
+  const personalKart = world.karts?.[0]?.mesh;
+  if (personalKart) paintKart(personalKart, avatarConfig.kartColor, avatarConfig);
   avatarSaved = true;
   saveAvatarStore(avatarConfig, backupDismissed);
   if (meta.network) void room.publish(previous, avatarConfig);
+  look?.sync(avatarConfig);
+  kartCustomiser?.refresh();
 }
 
 const remotes = createRemoteAvatars(scene, {
@@ -380,17 +390,28 @@ function syncRoomPanel(open = false) {
 }
 
 const roomStatus = { connecting: false, connected: false };
+const lastMove = { x: 0, z: 0 };
+const peerCompass = mountPeerCompass();
 const room = createRoomClient({
   getPose() {
     const driving = state.mode === 'drive';
     const actor = driving ? carRig : avatar;
+    const heading = driving ? state.driveYaw : avatar.rotation.y;
+    const forward = forwardFromYaw(heading);
+    const side = rightFromYaw(heading);
+    const vx = driving ? forward.x * state.speed + side.x * state.lateral : lastMove.x;
+    const vz = driving ? forward.z * state.speed + side.z * state.lateral : lastMove.z;
     return {
       x: actor.position.x,
       y: actor.position.y,
       z: actor.position.z,
-      yaw: driving ? state.driveYaw : avatar.rotation.y,
+      yaw: heading,
       speed: driving ? Math.abs(state.speed) : motionSpeed,
       sitting: state.mode === 'rest' || driving,
+      vx,
+      vz,
+      ride: driving ? state.vehicle : '',
+      rideId: driving ? state.rideId : '',
     };
   },
   getConfig: () => avatarConfig,
@@ -430,6 +451,8 @@ const room = createRoomClient({
     }
     if (message.t === 'cleared') {
       remotes.clear();
+      remoteRideMemory.clear();
+      syncRemoteParkedVehicles();
       roomPanel.setRoom({ nextCode: '', nextConnected: false, nextConnecting: false, nextOthers: 0 });
       return;
     }
@@ -447,6 +470,25 @@ const look = mountLook({
     if (avatarSaved) saveAvatarStore(avatarConfig, true);
   },
   onToast: (text) => ui.toast(text),
+});
+
+const kartCustomiserHost = document.getElementById('kart-customiser');
+if (kartCustomiserHost) {
+  kartCustomiser = mountKartCustomiser(kartCustomiserHost, {
+    getConfig: () => avatarConfig,
+    onChange(patch) {
+      editAvatar({ ...avatarConfig, ...patch }, { network: true });
+    },
+  });
+}
+
+document.getElementById('kart-drive')?.addEventListener('click', () => {
+  const mesh = pendingKartMesh || world.karts[0]?.mesh;
+  closeKartBay();
+  if (mesh) driveVehicle(mesh, 'kart');
+});
+document.getElementById('kart-close')?.addEventListener('click', () => {
+  closeKartBay();
 });
 
 const roomPanel = mountRoom({
@@ -798,7 +840,8 @@ function useItem(item) {
     return;
   }
   if (item.kind === 'kart') {
-    driveVehicle(item.mesh, 'kart');
+    if (inPit(avatar.position.x, avatar.position.z)) openKartBay(item.mesh);
+    else driveVehicle(item.mesh, 'kart');
     return;
   }
   if (item.kind === 'rest') {
@@ -1002,6 +1045,11 @@ function placeFirstPersonCamera() {
 function driveVehicle(mesh, kind) {
   mountMesh(mesh);
   state.vehicle = kind;
+  mesh.visible = true;
+  if (kind === 'car') carBody.visible = true;
+  state.rideId = kind === 'kart'
+    ? 'personal'
+    : (state.equippedId || state.visualId || 'street');
   state.mode = 'drive';
   state.speed = 0;
   state.lateral = 0;
@@ -1058,6 +1106,7 @@ function exitCar() {
   state.lateral = 0;
   state.yawRate = 0;
   state.mode = 'foot';
+  state.rideId = '';
   ui.setMode('foot');
   syncGyroPrompt();
   lapTimer.reset();
@@ -1120,17 +1169,93 @@ function footprint(mesh, spec, yaw) {
   };
 }
 
+const remoteRideMemory = new Map();
+
+function localDrivingKart(kart) {
+  return state.mode === 'drive' && state.vehicle === 'kart' && carRig.userData.activeMesh === kart.mesh;
+}
+
+function localDrivingCar() {
+  return state.mode === 'drive' && state.vehicle === 'car';
+}
+
+function parkSharedVehicle(claim) {
+  if (claim?.ride !== 'car' || localDrivingCar()) return;
+  carBody.position.set(claim.x, 0, claim.z);
+  carBody.rotation.set(0, claim.yaw || 0, 0);
+  carBody.userData.parkYaw = claim.yaw || 0;
+  carBody.visible = true;
+  carRig.position.set(claim.x, 0, claim.z);
+  const carItem = world.items.find((item) => item.id === 'car');
+  if (carItem) carItem.taken = false;
+}
+
+function syncRemoteParkedVehicles() {
+  let carClaimed = false;
+  const seen = new Set();
+  for (const peer of remotes.peers()) {
+    seen.add(peer.id);
+    const previous = remoteRideMemory.get(peer.id);
+    if (peer.ride === 'car') carClaimed = true;
+    if (previous?.ride && previous.ride !== peer.ride) parkSharedVehicle(previous);
+    remoteRideMemory.set(peer.id, {
+      ride: peer.ride || '',
+      rideId: peer.rideId || '',
+      x: peer.x,
+      z: peer.z,
+      yaw: peer.yaw || 0,
+    });
+  }
+  for (const id of [...remoteRideMemory.keys()]) {
+    if (seen.has(id)) continue;
+    parkSharedVehicle(remoteRideMemory.get(id));
+    remoteRideMemory.delete(id);
+  }
+
+  const carItem = world.items.find((item) => item.id === 'car');
+  if (!localDrivingCar()) {
+    carBody.visible = !carClaimed;
+    if (carItem) carItem.taken = carClaimed;
+    world.carSolid.active = !carClaimed;
+  } else if (carItem) {
+    carItem.taken = false;
+  }
+}
+
+let pendingKartMesh = null;
+
+function openKartBay(mesh) {
+  pendingKartMesh = mesh;
+  look.close();
+  kartCustomiser?.refresh();
+  const sheet = document.getElementById('kart-sheet');
+  if (sheet) sheet.hidden = false;
+  state.mode = 'inspect';
+  ui.setMode('inspect');
+  ui.setPrompt(null);
+}
+
+function closeKartBay() {
+  const sheet = document.getElementById('kart-sheet');
+  if (sheet) sheet.hidden = true;
+  pendingKartMesh = null;
+  if (state.mode === 'inspect') {
+    state.mode = 'foot';
+    ui.setMode('foot');
+  }
+}
+
 function syncCarSolid() {
   const carMesh = carBody;
   const carYaw = carMesh.parent === carRig ? state.driveYaw : (carMesh.userData.parkYaw || 0);
   const carSpec = cars[state.visualId].userData.spec;
   Object.assign(world.carSolid, footprint(carMesh, carSpec, carYaw));
-  world.carSolid.active = !(state.mode === 'drive' && state.vehicle === 'car');
+  world.carSolid.active = !(state.mode === 'drive' && state.vehicle === 'car') && carBody.visible;
   for (const kart of world.karts) {
-    const driving = state.mode === 'drive' && state.vehicle === 'kart' && carRig.userData.activeMesh === kart.mesh;
+    const driving = localDrivingKart(kart);
     const yaw = driving ? state.driveYaw : kart.mesh.userData.parkYaw;
     Object.assign(kart.solid, footprint(kart.mesh, kart.mesh.userData.spec, yaw));
-    kart.solid.active = !driving;
+    kart.solid.active = !driving && kart.mesh.visible;
   }
 }
 
@@ -1308,6 +1433,7 @@ function frame() {
     }
   }
 
+  syncRemoteParkedVehicles();
   syncCarSolid();
   updateCarItem();
   updateDoors(world.doors, dt, avatar.position.x, avatar.position.z, performance.now());
@@ -1324,6 +1450,8 @@ function frame() {
     const rz = right.z;
     const vx = (fx * axis.y + rx * axis.x) * speed;
     const vz = (fz * axis.y + rz * axis.x) * speed;
+    lastMove.x = vx;
+    lastMove.z = vz;
     motionSpeed = Math.hypot(vx, vz);
     moving = motionSpeed > 0.2;
     if (moving) avatar.rotation.y = yawFromForward(vx, vz);
@@ -1472,6 +1600,25 @@ function frame() {
       // Follow the steer axis, and ease back to centre when it is released.
       state.kartSteer = damp(state.kartSteer, axis.x, 12, dt);
       seatKartDriver(state.kartSteer);
+    }
+    const bump = bounceVehicles(
+      {
+        x: carRig.position.x,
+        z: carRig.position.z,
+        vx: headed.x * state.speed + sided.x * state.lateral,
+        vz: headed.z * state.speed + sided.z * state.lateral,
+        radius: vehicleBumpRadius(state.vehicle),
+      },
+      remotes.peers(),
+    );
+    if (bump.hit) {
+      carRig.position.x = bump.x;
+      carRig.position.z = bump.z;
+      const bounceForward = forwardFromYaw(state.driveYaw);
+      const bounceSide = rightFromYaw(state.driveYaw);
+      state.speed = bump.vx * bounceForward.x + bump.vz * bounceForward.z;
+      state.lateral = bump.vx * bounceSide.x + bump.vz * bounceSide.z;
+      if (karting) seatKartDriver(state.kartSteer);
     }
     state.travel += state.speed * dt;
     spinWheels(karting ? carRig.userData.activeMesh : cars[state.visualId], state.travel);
@@ -1624,11 +1771,22 @@ function frame() {
     const dz = item.z - actor.z;
     const flat = Math.hypot(dx, dz);
     const dot = flat > 0.001 ? (dx * aheadX + dz * aheadZ) / flat : 0;
-    marker.visible = state.mode === 'foot' && flat > 2.4 && flat < 9 && dot > 0.5;
+    marker.visible = state.mode === 'foot' && !item.taken && flat > 2.4 && flat < 9 && dot > 0.5;
     marker.scale.setScalar(item === currentItem ? 1.3 : 1);
   }
 
   remotes.update(dt);
+  syncRemoteParkedVehicles();
+  const viewYaw = state.mode === 'drive' ? state.driveYaw + cam.lookYaw : cam.yaw + cam.lookYaw;
+  const lapTimerEl = document.getElementById('lap-timer');
+  peerCompass.update({
+    visible: !waiting && (remotes.count() > 0 || (lapTimerEl && !lapTimerEl.hidden)),
+    showTrack: Boolean(lapTimerEl && !lapTimerEl.hidden) || remotes.count() > 0,
+    fromX: actor.x,
+    fromZ: actor.z,
+    viewYaw,
+    peers: remotes.peers(),
+  });
   updatePositionMarker(localMarker, avatar, camera, time);
   syncSpeedLines();
   syncWaitingVisibility();
@@ -1693,6 +1851,8 @@ if (import.meta.env.DEV) {
       state.mode = 'drive';
       state.equippedId = 'street';
       state.visualId = 'street';
+      state.vehicle = 'car';
+      state.rideId = 'street';
       state.driveYaw = yaw;
       state.speed = 0;
       state.lateral = 0;

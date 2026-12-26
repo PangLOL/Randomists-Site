@@ -299,6 +299,45 @@ body.logo-menu-open[data-mode="drive"] .speedo {
   pointer-events: none;
 }
 
+.peer-compass {
+  position: fixed;
+  inset: 0;
+  z-index: 17;
+  pointer-events: none;
+}
+
+.peer-compass[hidden] {
+  display: none;
+}
+
+.peer-compass-orbit {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.peer-compass-track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.82);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 3px rgba(17, 17, 17, 0.45));
+}
+
+.peer-compass-icon {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
+}
+
 .map-toggle {
   position: fixed;
   z-index: 14;
@@ -907,7 +946,7 @@ body[data-mode="drive"] .gb-slider {
 
 .lap-timer {
   position: fixed;
-  top: max(12px, env(safe-area-inset-top));
+  top: max(78px, calc(env(safe-area-inset-top) + 66px));
   left: 50%;
   z-index: 16;
   min-width: 132px;
@@ -1305,6 +1344,48 @@ body[data-mode="drive"] .gb-slider {
   touch-action: none;
   cursor: crosshair;
   image-rendering: pixelated;
+}
+
+.kart-paint-pad {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  background: #2a2a2a;
+}
+
+.kart-number-toggle,
+.kart-number-input {
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+  border: 0;
+  border-radius: 12px;
+  font: inherit;
+}
+
+.kart-number-toggle {
+  padding: 10px 12px;
+  background: #ececec;
+  color: #111;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.kart-number-toggle.is-on,
+.kart-number-toggle[aria-pressed='true'] {
+  background: #111;
+  color: #fff;
+}
+
+.kart-number-input {
+  padding: 10px 12px;
+  background: #f4f4f4;
+  color: #111;
+  font-family: "WenQuanYi Micro Hei", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+.kart-number-input:disabled {
+  opacity: 0.45;
 }
 
 .room-code {
