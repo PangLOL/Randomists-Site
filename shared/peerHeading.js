@@ -43,6 +43,10 @@ export const COMPASS_ORBIT = {
   timerTop: 78,
   timerClearance: 16,
   samplesPerSide: 18,
+  // Landscape only. The lower curve drops toward this inset so teammate
+  // icons can travel closer to the bottom edge. Portrait ignores it.
+  landscapeBottomInset: 20,
+  landscapeClearance: 16,
 };
 
 function orbitBox(width, height, orbit) {
@@ -601,7 +605,48 @@ export function compassOrbitPoints(width, height, orbit = COMPASS_ORBIT) {
   }
   points = dodgeCorners(points, width, height, fitted, fillet);
   points = dropHairpins(points);
-  return dropDuplicatePoints(smoothCorners(points, fillet));
+  points = dropDuplicatePoints(smoothCorners(points, fillet));
+  return lowerLandscapeBottom(points, width, height, fitted);
+}
+
+// Stretch only the lower half of a landscape orbit toward the bottom edge.
+// The top arch and the side tips stay put. Portrait never sets this flag.
+function lowerLandscapeBottom(points, width, height, orbit) {
+  if (!orbit.lowerLandscape || points.length < 8) return points;
+  const inset = orbit.landscapeBottomInset ?? orbit.insetBottom ?? 20;
+  const clearance = orbit.landscapeClearance ?? 16;
+  // Clear the real controls. The padded corner union is only for dodging,
+  // and it joins the speedometer to the steering slider.
+  const boxes = Array.isArray(orbit.obstacles) && orbit.obstacles.length
+    ? orbit.obstacles
+    : cornerRects(width, height, orbit);
+  let maxY = 0;
+  let minY = Infinity;
+  for (const point of points) {
+    maxY = Math.max(maxY, point.y);
+    minY = Math.min(minY, point.y);
+  }
+  const target = height - inset;
+  if (maxY >= target - 1) return points;
+  const mid = (minY + maxY) / 2;
+  const room = target - maxY;
+  const build = (scale) => points.map((point) => {
+    if (point.y <= mid) return point;
+    const t = (point.y - mid) / Math.max(1, maxY - mid);
+    const ease = t * t * (3 - 2 * t);
+    return { x: point.x, y: point.y + room * ease * scale };
+  });
+  let scale = 1;
+  for (let step = 0; step < 14; step += 1) {
+    const trial = build(scale);
+    const clear = trial.every((point) => (
+      point.y <= height - Math.min(8, inset)
+      && boxes.every((box) => distOutside(point, box) >= clearance)
+    ));
+    if (clear && maxTurn(trial) < 0.68) return trial;
+    scale *= 0.84;
+  }
+  return points;
 }
 
 function dropHairpins(points) {

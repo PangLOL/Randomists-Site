@@ -69,6 +69,10 @@ export function mountPeerCompass(root = document.getElementById('peer-compass'))
     const timerTop = timer.offsetTop;
     if (timerWidth < 8 || timerHeight < 8) return COMPASS_ORBIT;
     const stage = stageSize();
+    const held = document.body.classList.contains('drive-landscape');
+    // Portrait driving holds a rotated landscape stage. Only a real
+    // landscape viewport lowers the bottom of the orbit.
+    const landscape = !held && stage.width > stage.height;
     const obstacles = [
       stageBox(document.getElementById('logo-menu')),
       stageBox(document.querySelector('.speedo')),
@@ -76,6 +80,7 @@ export function mountPeerCompass(root = document.getElementById('peer-compass'))
       stageBox(document.getElementById('btn-a')),
       stageBox(document.getElementById('btn-b')),
       stageBox(document.querySelector('.gb-dpad')),
+      landscape ? stageBox(document.querySelector('.gb-slider')) : null,
     ].filter(Boolean);
     const controls = document.querySelector('.gb-controls');
     const bottomBand = controls && controls.offsetHeight > 8
@@ -88,6 +93,7 @@ export function mountPeerCompass(root = document.getElementById('peer-compass'))
       timerTop,
       bottomBand,
       obstacles,
+      lowerLandscape: landscape,
     };
   }
 

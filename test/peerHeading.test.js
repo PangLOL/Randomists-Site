@@ -211,6 +211,84 @@ test('live corner widgets keep a rounded diamond in landscape and portrait hold'
   }
 });
 
+test('the landscape orbit drops toward the bottom and still clears the driving controls', () => {
+  const width = 1280;
+  const height = 800;
+  const obstacles = [
+    { left: 12, top: 12, right: 64, bottom: 64 },
+    { left: 16, top: 614, right: 134, bottom: 704 },
+    { left: 1126, top: 576, right: 1264, bottom: 676 },
+    { left: 1196, top: 684, right: 1264, bottom: 752 },
+    { left: 1114, top: 716, right: 1182, bottom: 784 },
+    { left: 16, top: 712, right: 296, bottom: 784 },
+  ];
+  const held = {
+    ...COMPASS_ORBIT,
+    timerWidth: 144,
+    timerHeight: 61,
+    timerTop: 78,
+    bottomBand: 136,
+    obstacles,
+  };
+  const lowered = { ...held, lowerLandscape: true };
+  const before = compassOrbitPoints(width, height, held);
+  const after = compassOrbitPoints(width, height, lowered);
+  const beforeBottom = Math.max(...before.map((point) => point.y));
+  const afterBottom = Math.max(...after.map((point) => point.y));
+  assert.ok(beforeBottom < 670, `landscape orbit already low at ${beforeBottom}`);
+  assert.ok(afterBottom > beforeBottom + 80, `landscape orbit only dropped to ${afterBottom}`);
+  assert.ok(afterBottom > height - 48, `landscape orbit stayed ${height - afterBottom}px above the bottom`);
+  assert.ok(afterBottom < height - 8, `landscape orbit reached the screen edge at ${afterBottom}`);
+  const topBefore = Math.min(...before.map((point) => point.y));
+  const topAfter = Math.min(...after.map((point) => point.y));
+  assert.ok(Math.abs(topAfter - topBefore) < 1, `landscape top moved from ${topBefore} to ${topAfter}`);
+  for (const point of after) {
+    for (const box of obstacles) {
+      const inside = point.x > box.left && point.x < box.right && point.y > box.top && point.y < box.bottom;
+      assert.equal(inside, false, `lowered orbit hits ${point.x},${point.y}`);
+    }
+  }
+  const behind = headingOnOrbit(Math.PI, width, height, lowered);
+  assert.ok(behind.y > beforeBottom + 60, `behind icon stayed high at ${behind.y}`);
+  assertTipRounded(after, 'x');
+  assertTipRounded(after, 'y');
+  for (let i = 0; i < after.length; i += 1) {
+    const prev = after[(i + after.length - 1) % after.length];
+    const current = after[i];
+    const next = after[(i + 1) % after.length];
+    const a1 = Math.atan2(current.y - prev.y, current.x - prev.x);
+    const a2 = Math.atan2(next.y - current.y, next.x - current.x);
+    let turn = Math.abs(a2 - a1);
+    if (turn > Math.PI) turn = Math.PI * 2 - turn;
+    assert.ok(turn < 0.7, `sharp lowered orbit corner ${turn}`);
+  }
+});
+
+test('the portrait orbit stays put when the landscape bottom drops', () => {
+  const hold = {
+    ...COMPASS_ORBIT,
+    timerWidth: 144,
+    timerHeight: 61,
+    timerTop: 78,
+    bottomBand: 136,
+    obstacles: [
+      { left: 12, top: 12, right: 56, bottom: 56 },
+      { left: 16, top: 204, right: 134, bottom: 294 },
+      { left: 690, top: 166, right: 828, bottom: 266 },
+      { left: 760, top: 274, right: 828, bottom: 342 },
+      { left: 678, top: 306, right: 746, bottom: 374 },
+    ],
+  };
+  const portrait = compassOrbitPoints(390, 844, COMPASS_ORBIT);
+  const held = compassOrbitPoints(844, 390, hold);
+  const portraitAgain = compassOrbitPoints(390, 844, { ...COMPASS_ORBIT, lowerLandscape: false });
+  const heldAgain = compassOrbitPoints(844, 390, { ...hold, lowerLandscape: false });
+  assert.deepEqual(portraitAgain, portrait);
+  assert.deepEqual(heldAgain, held);
+  const heldBottom = Math.max(...held.map((point) => point.y));
+  assert.ok(heldBottom < 270, `portrait hold bottom moved to ${heldBottom}`);
+});
+
 test('the portrait drive hold keeps a rounded orbit around the timer', () => {
   // A portrait phone holds the drive stage as landscape and rotates it.
   const width = 844;
