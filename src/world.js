@@ -17,7 +17,7 @@ import {
   zoneAt,
 } from './layout.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { KART_PADDOCK, createKart } from './kart.js';
+import { createKart } from './kart.js';
 import {
   CAD_ASPHALT,
   CAD_BUILDING,
@@ -126,6 +126,7 @@ export function nearestItem(x, z, items) {
   let best = null;
   let bestDist = Infinity;
   for (const item of items) {
+    if (item.taken) continue;
     const dist = Math.hypot(item.x - x, item.z - z);
     if (dist <= item.radius && dist < bestDist) {
       best = item;
@@ -742,26 +743,25 @@ export async function createWorld(scene, anisotropy = 8, onStage = () => {}) {
     prompt: 'Equip a build',
     dynamic: true,
   });
-  const karts = KART_PADDOCK.map((spot) => {
-    const mesh = createKart(spot.color);
-    mesh.position.set(spot.x, spot.y ?? 0, spot.z);
-    mesh.rotation.y = spot.yaw;
-    mesh.userData.parkYaw = spot.yaw;
-    scene.add(mesh);
-    const item = addItem({
-      id: spot.id,
-      kind: 'kart',
-      x: spot.x,
-      z: spot.z,
-      radius: 2.4,
-      markerY: 1.15,
-      prompt: `A · Drive ${spot.name.toLowerCase()} go-kart`,
-    });
-    item.mesh = mesh;
-    const solid = { minX: 0, maxX: 0, minZ: 0, maxZ: 0, active: true, tall: false, kart: true };
-    solids.push(solid);
-    return { id: spot.id, name: spot.name, mesh, item, solid, yaw: spot.yaw };
+  const spot = { id: 'personal-kart', name: 'Kart', color: '#2f6fe0', x: 207.5, y: 0.06, z: 174.3, yaw: Math.PI / 2 };
+  const mesh = createKart(spot.color);
+  mesh.position.set(spot.x, spot.y, spot.z);
+  mesh.rotation.y = spot.yaw;
+  mesh.userData.parkYaw = spot.yaw;
+  scene.add(mesh);
+  const item = addItem({
+    id: spot.id,
+    kind: 'kart',
+    x: spot.x,
+    z: spot.z,
+    radius: 2.4,
+    markerY: 1.15,
+    prompt: 'A · Your kart',
   });
+  item.mesh = mesh;
+  const solid = { minX: 0, maxX: 0, minZ: 0, maxZ: 0, active: true, tall: false, kart: true };
+  solids.push(solid);
+  const karts = [{ id: spot.id, name: spot.name, mesh, item, solid, yaw: spot.yaw }];
   addItem({
     id: 'bench',
     kind: 'menu',

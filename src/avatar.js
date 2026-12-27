@@ -246,14 +246,22 @@ function aimArm(arm, target) {
 // Seated kart pose. grips are wheel points in the avatar's local space.
 // steer is -1..1, positive to the driver's right. Hands stay on those grips
 // while the shoulders and the wheel turn with the steer.
+// Avatar and kart both face local −Z. A limb hangs down −Y, so a positive
+// rotation.x swings the feet and hands toward the nose. The old −1.15
+// folded the legs backward, which read as kneeling.
+const KART_LEG_FORWARD = 1.15;
+
 export function poseKartDriver(avatar, steer, grips) {
   const { leftLeg, rightLeg, leftArm, rightArm } = avatar.userData.limbs;
   const turn = Math.max(-1, Math.min(1, steer));
-  leftLeg.rotation.set(-1.15, 0, 0);
-  rightLeg.rotation.set(-1.15, 0, 0);
+  leftLeg.rotation.set(KART_LEG_FORWARD, 0, 0);
+  rightLeg.rotation.set(KART_LEG_FORWARD, 0, 0);
   if (grips) {
     aimArm(leftArm, grips.left);
     aimArm(rightArm, grips.right);
+  } else {
+    leftArm.rotation.set(1.05, 0, 0.18);
+    rightArm.rotation.set(1.05, 0, -0.18);
   }
   avatar.userData.torsoTurn = turn;
   if (avatar.userData.torso) avatar.userData.torso.rotation.y = turn * 0.55;

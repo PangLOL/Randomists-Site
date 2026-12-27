@@ -138,6 +138,8 @@ export function createRoomClient({ getPose, getConfig, onEvent, onStatus }) {
         pose.z.toFixed(2),
         pose.yaw.toFixed(2),
         pose.sitting ? '1' : '0',
+        pose.ride || '',
+        pose.rideId || '',
         hash,
       ].join('|');
       const now = performance.now();

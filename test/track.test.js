@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTrackCurve, trackWorldPoints } from '../src/layout.js';
+import { createTrackCurve, inPit, trackWorldPoints } from '../src/layout.js';
 import { SHAJING_CENTER, SHAJING_LAP_M, SHAJING_OUTER, SHAJING_WIDTH_M } from '../src/shajingTrack.js';
 
 test('the Shajing centerline replaces the placeholder and keeps the drawing scale', () => {
@@ -20,4 +20,11 @@ test('the Shajing centerline replaces the placeholder and keeps the drawing scal
   const [x1, z1] = points[1];
   assert.ok(x1 > x0, 'start travels east along the pit straight');
   assert.ok(Math.abs(z1 - z0) < 2);
+});
+
+test('the pit paddock is the only place kart customisation opens', () => {
+  assert.equal(inPit(207.5, 174.3), true);
+  assert.equal(inPit(207.5, 178.8), true);
+  assert.equal(inPit(167.5, 187), false);
+  assert.equal(inPit(3.2, 4.4), false);
 });

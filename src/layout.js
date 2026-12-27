@@ -23,6 +23,19 @@ export function zoneAt(x, z) {
   return x < 0 ? 'offroad' : 'circuit';
 }
 
+// Pit paddock and pit lane in front of the Shajing pit buildings.
+// The personal kart starts here. The racing straight sits further along +Z.
+export const PIT = {
+  minX: 150,
+  maxX: 330,
+  minZ: 168,
+  maxZ: 181.8,
+};
+
+export function inPit(x, z) {
+  return x >= PIT.minX && x <= PIT.maxX && z >= PIT.minZ && z <= PIT.maxZ;
+}
+
 function smoothstep(edge0, edge1, value) {
   const t = Math.min(1, Math.max(0, (value - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
