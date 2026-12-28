@@ -908,13 +908,18 @@ body.drive-landscape[data-mode="drive"] .gb-controls {
 }
 
 body.drive-landscape[data-mode="drive"] .gb-ab {
-  align-items: center;
-  padding-bottom: 84px;
+  /* The held stage maps its bottom padding onto the portrait screen's
+     horizontal axis. Track the viewport width so the throttle's vertical
+     edge stays beside the physical right edge on narrow and wide phones. */
+  align-items: flex-end;
+  padding-bottom: calc(100vw - 144px - env(safe-area-inset-right));
   padding-right: 18px;
 }
 
 body.drive-landscape[data-mode="drive"] #drive-hud {
-  bottom: calc(214px + env(safe-area-inset-bottom));
+  /* Keep Exit and Motion control left of the pedals, clear of the throttle. */
+  right: max(16px, env(safe-area-inset-bottom));
+  bottom: calc(100vw - 234px - env(safe-area-inset-right));
 }
 
 body.drive-landscape[data-mode="drive"] .gb-btn-a {
