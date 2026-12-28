@@ -6,7 +6,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BRAND } from './brand.js';
 import { BUILD_BY_ID, BUILDS, createCoupe, spinWheels } from './car.js';
 import { CAR_HANDLING, KART_HANDLING, loadGoKart, paintKart } from './kart.js';
-import { stepKartDrive } from './kartDrive.js';
+import { kartCurbSteerScale, kartUndersteerAmount, stepKartDrive } from './kartDrive.js';
+import { CAR_CG, KART_CG, createVehicleCg, stepVehicleCg } from './vehicleCg.js';
 import { loadStreetPrelude, STREET_NOSE_YAW } from './prelude.js';
 import { applyAvatarConfig, clearKartDriverPose, createAvatar, outdoorFocus, poseKartDriver, updateAvatar } from './avatar.js';
 import { collisionRadius, normalizeConfig } from '../shared/avatarConfig.js';
@@ -321,6 +322,7 @@ const state = {
   travel: 0,
   kartSteer: 0,
   driveSteer: 0,
+  rearSlip: 0,
   rest: null,
 };
 
@@ -1054,6 +1056,8 @@ function driveVehicle(mesh, kind) {
   state.speed = 0;
   state.lateral = 0;
   state.yawRate = 0;
+  state.rearSlip = 0;
+  state.cg = createVehicleCg(kind === 'kart' ? KART_CG : CAR_CG);
   // The coupe stays driverless. A kart shows the player in the seat.
   avatar.visible = kind === 'kart';
   state.kartSteer = 0;
@@ -1478,41 +1482,83 @@ function frame() {
     const karting = state.vehicle === 'kart';
     const zone = zoneAt(carRig.position.x, carRig.position.z);
     let throttle = axis.y;
-    if (input.held.a) throttle = Math.max(throttle, 1);
+    if (input.held.a) throttle = Math.max(throttle, input.throttle);
     if (input.held.b) throttle = -1;
     const grip = karting ? KART_HANDLING.grip : build.stats.grip / 100;
+    const wheelBase = karting ? KART_HANDLING.wheelBase : CAR_HANDLING.wheelBase;
+    const halfTrack = karting ? KART_HANDLING.halfTrack : CAR_HANDLING.halfTrack;
+    const heading = forwardFromYaw(state.driveYaw);
+    const flank = rightFromYaw(state.driveYaw);
+    const previewPatches = [
+      [heading.x * wheelBase + flank.x * halfTrack, heading.z * wheelBase + flank.z * halfTrack],
+      [heading.x * wheelBase - flank.x * halfTrack, heading.z * wheelBase - flank.z * halfTrack],
+      [-heading.x * wheelBase + flank.x * halfTrack, -heading.z * wheelBase + flank.z * halfTrack],
+      [-heading.x * wheelBase - flank.x * halfTrack, -heading.z * wheelBase - flank.z * halfTrack],
+    ];
+    const previewContacts = sampleSurfaceContacts(
+      carRig.position.x,
+      carRig.position.z,
+      carRig.position.y,
+      previewPatches,
+      heading.x * state.speed,
+      heading.z * state.speed,
+      state.yawRate,
+    );
+    const curbContacts = previewContacts.filter((hit) => hit.surface === 'curb').length;
+    const curbSteer = kartCurbSteerScale(curbContacts);
+    if (!state.cg) state.cg = createVehicleCg(karting ? KART_CG : CAR_CG);
     if (karting) {
       // Straight throttle can reach top speed. Steering lowers the cap and
       // the acceleration, then scrubs a little more speed. Yaw stays tight
-      // when the kart is slow and opens out as speed rises.
+      // when the kart is slow and opens out as speed rises. Above 55 km/h
+      // front grip falls with the CG, so the same steer turns the kart less.
       const coasting = Math.abs(throttle) < 0.04 && !input.held.a && !input.held.b;
       const stepped = stepKartDrive(
-        { speed: state.speed, yaw: state.driveYaw },
+        { speed: state.speed, yaw: state.driveYaw, cg: state.cg, rearSlip: state.rearSlip || 0 },
         {
           throttle,
           steer: axis.x,
           braking: input.held.b && state.speed > 1,
           coasting,
+          curbContacts,
         },
         dt,
       );
       state.speed = stepped.speed;
       state.driveYaw = stepped.yaw;
       state.driveSteer = axis.x;
+      state.cg = stepped.cg;
+      state.rearSlip = stepped.rearSlip || 0;
+      state.lateral += stepped.lateralKick || 0;
     } else {
+      const prevSpeed = state.speed;
       const maxSpeed = driveMax(build, zone);
       const reverse = 0.32;
       const target = throttle >= 0 ? throttle * maxSpeed : throttle * maxSpeed * reverse;
       const rate = input.held.b && state.speed > 1 ? CAR_HANDLING.brake : CAR_HANDLING.accel;
       const step = Math.min(rate * dt, Math.max(-rate * dt, target - state.speed));
       state.speed += step;
-      if (Math.abs(throttle) < 0.04 && !input.held.a && !input.held.b) {
+      const coasting = Math.abs(throttle) < 0.04 && !input.held.a && !input.held.b;
+      if (coasting) {
         state.speed *= Math.max(0, 1 - CAR_HANDLING.coast * dt);
       }
       // A stopped vehicle does not yaw. Turn rate rises with speed, and
       // reaches the previous full rate once the vehicle is moving at 6 m/s.
       const steerScale = Math.min(1, Math.abs(state.speed) / 6);
-      const steer = CAR_HANDLING.steerBase + grip;
+      const steer = (CAR_HANDLING.steerBase + grip) * curbSteer;
+      const carYawRate = Math.abs(state.speed) > 0.05
+        ? -axis.x * steer * steerScale * Math.sign(state.speed)
+        : 0;
+      stepVehicleCg(state.cg, {
+        speed: state.speed,
+        prevSpeed,
+        yawRate: carYawRate,
+        throttle,
+        braking: input.held.b && prevSpeed > 1,
+        coasting,
+        speedShift: kartUndersteerAmount(state.speed),
+        dt,
+      }, CAR_CG);
       // +yaw swings the nose toward −X (a left turn when facing −Z). Right on
       // the pad is +axis.x, so the car subtracts that from yaw. Sign of speed
       // keeps the same swap while reversing.
@@ -1530,8 +1576,6 @@ function frame() {
     const rz = side.z;
     let vx = fx * state.speed + rx * state.lateral;
     let vz = fz * state.speed + rz * state.lateral;
-    const wheelBase = karting ? KART_HANDLING.wheelBase : CAR_HANDLING.wheelBase;
-    const halfTrack = karting ? KART_HANDLING.halfTrack : CAR_HANDLING.halfTrack;
     const mass = karting ? KART_HANDLING.mass : CAR_HANDLING.mass;
     const patches = [
       [fx * wheelBase + rx * halfTrack, fz * wheelBase + rz * halfTrack],
@@ -1563,7 +1607,7 @@ function frame() {
     const sided = rightFromYaw(state.driveYaw);
     state.speed = vx * headed.x + vz * headed.z;
     state.lateral = vx * sided.x + vz * sided.z;
-    state.lateral *= Math.exp(-3.2 * dt);
+    state.lateral *= Math.exp(-(state.rearSlip > 0.15 ? 1.15 : 3.2) * dt);
     state.yawRate *= Math.exp(-2.4 * dt);
     const moveX = headed.x * state.speed + sided.x * state.lateral;
     const moveZ = headed.z * state.speed + sided.z * state.lateral;
@@ -1626,6 +1670,7 @@ function frame() {
     const kmh = Math.round(Math.abs(state.speed) * 3.6);
     const driveName = karting ? KART_HANDLING.name : BUILD_BY_ID[state.equippedId || state.visualId].name;
     ui.setDrive(driveName, kmh);
+    ui.setCg(state.cg);
   }
 
   if (state.mode === 'drive' && !input.looking && performance.now() > cam.lookUntil) {

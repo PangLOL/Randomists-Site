@@ -502,7 +502,7 @@ body.logo-menu-open[data-mode="drive"] .speedo {
   left: auto;
   right: max(16px, env(safe-area-inset-right));
   top: auto;
-  bottom: calc(124px + env(safe-area-inset-bottom));
+  bottom: calc(176px + env(safe-area-inset-bottom));
   z-index: 12;
   display: flex;
   flex-direction: column;
@@ -522,6 +522,58 @@ body.logo-menu-open[data-mode="drive"] .speedo {
   width: 118px;
   height: 90px;
   pointer-events: none;
+}
+
+.cg-gauge {
+  position: fixed;
+  left: max(16px, env(safe-area-inset-left));
+  top: max(78px, calc(env(safe-area-inset-top) + 70px));
+  z-index: 12;
+  width: 78px;
+  padding: 6px 6px 4px;
+  border-radius: 14px;
+  background: rgba(17, 17, 17, 0.55);
+  color: #fff;
+  pointer-events: none;
+}
+
+.cg-gauge-label {
+  margin: 0 0 2px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-align: center;
+}
+
+.cg-gauge svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.cg-gauge-body {
+  fill: rgba(255, 255, 255, 0.08);
+  stroke: rgba(255, 255, 255, 0.7);
+  stroke-width: 2;
+}
+
+.cg-wheel {
+  fill: #d7dde8;
+  stroke: #111;
+  stroke-width: 1.5;
+}
+
+.cg-gauge-dot {
+  fill: #f5c518;
+  stroke: #111;
+  stroke-width: 1.5;
+}
+
+.cg-wheel-label {
+  fill: #fff;
+  font-size: 8px;
+  font-weight: 700;
+  text-anchor: middle;
 }
 
 .speedo svg {
@@ -752,6 +804,122 @@ body[data-mode="drive"] .gb-slider {
 .gb-btn-a {
   margin-bottom: 32px;
   background: radial-gradient(circle at 32% 28%, #ff7ab3, var(--brand-question-pink) 55%, #c2185b);
+}
+
+.gb-btn-letter {
+  position: relative;
+  z-index: 1;
+}
+
+.gb-drive-shape {
+  display: none;
+}
+
+/* Driving restyles A as a downward throttle triangle and B as a brake pad.
+   Walking keeps the filled circular buttons. */
+body[data-mode="drive"] .gb-ab {
+  align-items: flex-end;
+  gap: 16px;
+}
+
+body[data-mode="drive"] .gb-btn {
+  box-shadow: none;
+  background: transparent;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+
+body[data-mode="drive"] .gb-btn.is-down {
+  transform: none;
+  box-shadow: none;
+}
+
+body[data-mode="drive"] .gb-drive-shape {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+body[data-mode="drive"] .gb-shape-outline {
+  fill: none;
+  stroke-width: 3.5;
+  stroke-linejoin: round;
+}
+
+body[data-mode="drive"] .gb-btn-b {
+  position: relative;
+  width: 92px;
+  height: 58px;
+  margin-bottom: 10px;
+  border-radius: 0;
+}
+
+body[data-mode="drive"] .gb-brake-shape .gb-shape-outline {
+  stroke: #7ae4ff;
+}
+
+body[data-mode="drive"] .gb-brake-shape .gb-shape-fill {
+  fill: transparent;
+}
+
+body[data-mode="drive"] .gb-btn-b.is-down .gb-brake-shape .gb-shape-fill {
+  fill: #00b4e6;
+}
+
+body[data-mode="drive"] .gb-btn-a {
+  --throttle: 0;
+  position: relative;
+  width: 84px;
+  height: 148px;
+  margin-bottom: 0;
+  border-radius: 0;
+}
+
+body[data-mode="drive"] .gb-throttle-shape .gb-shape-outline {
+  fill: none;
+  stroke: #ff8fbe;
+}
+
+body[data-mode="drive"] .gb-throttle-gauge {
+  fill: #f43f8c;
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  transform: scaleY(var(--throttle, 0));
+  opacity: 0;
+}
+
+body[data-mode="drive"] .gb-btn-a.is-down .gb-throttle-gauge {
+  opacity: 1;
+}
+
+/* Portrait driving rotates the landscape stage. Counter-rotate the pedals
+   so the triangle still points at the physical bottom of the phone and
+   its right edge stays vertical. */
+body.drive-landscape[data-mode="drive"] .gb-btn-a,
+body.drive-landscape[data-mode="drive"] .gb-btn-b {
+  transform: rotate(-90deg);
+}
+
+body.drive-landscape[data-mode="drive"] .gb-controls {
+  padding-bottom: calc(36px + env(safe-area-inset-bottom));
+}
+
+body.drive-landscape[data-mode="drive"] .gb-ab {
+  align-items: center;
+  padding-bottom: 84px;
+  padding-right: 18px;
+}
+
+body.drive-landscape[data-mode="drive"] #drive-hud {
+  bottom: calc(214px + env(safe-area-inset-bottom));
+}
+
+body.drive-landscape[data-mode="drive"] .gb-btn-a {
+  width: 68px;
+  height: 112px;
 }
 
 /* ---------- Sheets: pre-battle menu and inspect ---------- */
@@ -1484,13 +1652,23 @@ body[data-mode='inspect'] .presence-toggle {
     height: 58px;
   }
 
+  body[data-mode="drive"] .gb-btn-a {
+    width: 72px;
+    height: 128px;
+  }
+
+  body[data-mode="drive"] .gb-btn-b {
+    width: 80px;
+    height: 50px;
+  }
+
   .prompt {
     bottom: calc(140px + env(safe-area-inset-bottom));
   }
 
   #drive-hud {
     right: max(16px, env(safe-area-inset-right));
-    bottom: calc(116px + env(safe-area-inset-bottom));
+    bottom: calc(156px + env(safe-area-inset-bottom));
   }
 
   .speedo {

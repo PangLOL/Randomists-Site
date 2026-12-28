@@ -17,6 +17,7 @@ export const KART_HANDLING = {
   brake: 38,
   coast: 1.15,
   steer: 2.65,
+  // Slide still uses this overall value. Per-tire grip lives in KART_TIRE_GRIP.
   grip: 0.94,
   wheelBase: 1.04,
   halfTrack: 0.46,
@@ -25,6 +26,39 @@ export const KART_HANDLING = {
   halfW: 0.58,
   halfL: 0.96,
 };
+
+// Per-tire grip, kept as its own tunable so weather can change each
+// contact patch later. Dry asphalt starts at the kart's current 0.94.
+export const KART_TIRE_GRIP = {
+  frontLeft: 0.94,
+  frontRight: 0.94,
+  rearLeft: 0.94,
+  rearRight: 0.94,
+};
+
+export function kartFrontTireGrip(tires = KART_TIRE_GRIP) {
+  return ((Number(tires.frontLeft) || 0) + (Number(tires.frontRight) || 0)) / 2;
+}
+
+export function kartRearTireGrip(tires = KART_TIRE_GRIP) {
+  return ((Number(tires.rearLeft) || 0) + (Number(tires.rearRight) || 0)) / 2;
+}
+
+export const CAR_TIRE_GRIP = {
+  frontLeft: 0.7,
+  frontRight: 0.7,
+  rearLeft: 0.7,
+  rearRight: 0.7,
+};
+
+export function kartAverageTireGrip(tires = KART_TIRE_GRIP) {
+  return (
+    (Number(tires.frontLeft) || 0)
+    + (Number(tires.frontRight) || 0)
+    + (Number(tires.rearLeft) || 0)
+    + (Number(tires.rearRight) || 0)
+  ) / 4;
+}
 
 // Private car, street build, for the comparison. Top speed on the circuit
 // comes from driveMax(); these are the rates the drive loop uses.

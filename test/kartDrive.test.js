@@ -1,16 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KART_HANDLING } from '../src/kart.js';
+import { KART_HANDLING, KART_TIRE_GRIP } from '../src/kart.js';
 import {
   KART_STRAIGHT_STEER,
+  KART_TURN_DRAG,
+  KART_TURN_SPEED_CAP,
+  KART_UNDERSTEER_FULL_KMH,
+  KART_UNDERSTEER_START_KMH,
   applyKartTurnLoss,
   kartAccelRate,
+  kartEffectiveYawRate,
+  kartFrontGrip,
   kartIsStraight,
   kartSpeedCap,
+  kartSpeedKmh,
+  kartSteerGripScale,
   kartTurnRadius,
+  kartUndersteerAmount,
   kartYawRate,
   simulateKartDrive,
 } from '../src/kartDrive.js';
+import { createVehicleCg, KART_CG } from '../src/vehicleCg.js';
+
+function createRestCg() {
+  return createVehicleCg(KART_CG);
+}
 
 test('straight acceleration is faster than acceleration with steering', () => {
   assert.equal(kartIsStraight(0), true);
@@ -34,7 +48,7 @@ test('a straight run reaches a higher speed than the same time with steering hel
   assert.ok(straight.speed > slight.speed, `straight ${straight.speed} slight ${slight.speed}`);
   assert.ok(slight.speed > sharp.speed, `slight ${slight.speed} sharp ${sharp.speed}`);
   assert.ok(straight.speed > KART_HANDLING.topSpeed * 0.98);
-  assert.ok(sharp.speed > 14, `sharp turn stayed lively at ${sharp.speed}`);
+  assert.ok(sharp.speed > 12, `sharp turn stayed lively at ${sharp.speed}`);
 });
 
 test('turning always subtracts speed, and a sharper turn subtracts more', () => {
@@ -44,11 +58,23 @@ test('turning always subtracts speed, and a sharper turn subtracts more', () => 
   const sharp = simulateKartDrive({ seconds: 1, steer: 1, startSpeed: start });
   assert.ok(held.speed > slight.speed);
   assert.ok(slight.speed > sharp.speed);
-  assert.ok(sharp.speed > start * 0.7, `sharp loss left ${sharp.speed}`);
+  assert.ok(sharp.speed > start * 0.55, `sharp loss left ${sharp.speed}`);
   const afterSlight = applyKartTurnLoss(start, 0.3, 1);
   const afterSharp = applyKartTurnLoss(start, 1, 1);
   assert.ok(afterSlight < start);
   assert.ok(afterSharp < afterSlight);
+});
+
+test('steering speed loss is about double the earlier range', () => {
+  assert.equal(KART_TURN_SPEED_CAP, 0.28);
+  assert.equal(KART_TURN_DRAG, 0.24);
+  const straight = simulateKartDrive({ seconds: 2, steer: 0 });
+  const slight = simulateKartDrive({ seconds: 2, steer: 0.3 });
+  const sharp = simulateKartDrive({ seconds: 2, steer: 1 });
+  const slightLoss = straight.speed - slight.speed;
+  const sharpLoss = straight.speed - sharp.speed;
+  assert.ok(Math.abs(slightLoss - 1.873) < 0.05, `slight loss ${slightLoss}`);
+  assert.ok(Math.abs(sharpLoss - 6.236) < 0.08, `sharp loss ${sharpLoss}`);
 });
 
 test('low speed turns tighter than high speed', () => {
@@ -61,4 +87,74 @@ test('low speed turns tighter than high speed', () => {
   const lowTurn = simulateKartDrive({ seconds: 0.5, steer: 1, startSpeed: 6 });
   const highTurn = simulateKartDrive({ seconds: 0.5, steer: 1, startSpeed: KART_HANDLING.topSpeed });
   assert.ok(Math.abs(lowTurn.yaw) > Math.abs(highTurn.yaw) * 0.9);
+});
+
+test('each tire has its own grip value for later weather changes', () => {
+  assert.equal(KART_TIRE_GRIP.frontLeft, 0.94);
+  assert.equal(KART_TIRE_GRIP.frontRight, 0.94);
+  assert.equal(KART_TIRE_GRIP.rearLeft, 0.94);
+  assert.equal(KART_TIRE_GRIP.rearRight, 0.94);
+  assert.equal(KART_HANDLING.grip, 0.94);
+});
+
+test('front grip understeer stays off at or below 55 km/h and is full by 65 km/h', () => {
+  assert.equal(KART_UNDERSTEER_START_KMH, 55);
+  assert.equal(KART_UNDERSTEER_FULL_KMH, 65);
+  const below = 50 / 3.6;
+  const start = 55 / 3.6;
+  const mid = 60 / 3.6;
+  const full = 65 / 3.6;
+  assert.equal(kartUndersteerAmount(below), 0);
+  assert.equal(kartUndersteerAmount(start), 0);
+  assert.ok(kartUndersteerAmount(mid) > 0.4 && kartUndersteerAmount(mid) < 0.6);
+  assert.equal(kartUndersteerAmount(full), 1);
+  assert.equal(kartSteerGripScale(start), 1);
+  const slowRun = simulateKartDrive({ seconds: 0.2, steer: 0, startSpeed: below, throttle: 1 });
+  const fastRun = simulateKartDrive({ seconds: 0.2, steer: 0, startSpeed: full, throttle: 1 });
+  assert.equal(kartSteerGripScale(start, undefined, slowRun.cg), 1);
+  assert.ok(kartFrontGrip(fastRun.cg) < kartFrontGrip(createRestCg()));
+  assert.ok(fastRun.cg.long < 0, `fast long ${fastRun.cg.long}`);
+  assert.ok(kartSteerGripScale(full, undefined, fastRun.cg) < 0.8);
+});
+
+test('the same steer turns less above 65 km/h than below 55 km/h', () => {
+  const slow = 50 / 3.6;
+  const fast = 70 / 3.6;
+  const slowTurn = simulateKartDrive({ seconds: 0.4, steer: 1, startSpeed: slow, throttle: 0.4 });
+  const fastTurn = simulateKartDrive({ seconds: 0.4, steer: 1, startSpeed: fast, throttle: 1 });
+  assert.equal(kartSteerGripScale(slow), 1);
+  assert.ok(fastTurn.yawRate < kartYawRate(fastTurn.speed), `fast yaw ${fastTurn.yawRate} base ${kartYawRate(fastTurn.speed)}`);
+  assert.ok(Math.abs(slowTurn.yaw) > Math.abs(fastTurn.yaw));
+  assert.ok(fastTurn.radius > slowTurn.radius, `slow radius ${slowTurn.radius} fast radius ${fastTurn.radius}`);
+});
+
+test('lifting or braking from high speed restores front grip', () => {
+  const fast = 70 / 3.6;
+  const held = simulateKartDrive({ seconds: 0.12, steer: 0.3, startSpeed: fast, throttle: 1 });
+  const lifted = simulateKartDrive({ seconds: 0.4, steer: 0.3, startSpeed: fast, throttle: 0 });
+  const braked = simulateKartDrive({ seconds: 0.4, steer: 0.3, startSpeed: fast, throttle: 0, braking: true });
+  assert.ok(kartSpeedKmh(held.speed) > 65, `held ${kartSpeedKmh(held.speed)}`);
+  assert.ok(kartSpeedKmh(lifted.speed) < 55, `lifted ${kartSpeedKmh(lifted.speed)}`);
+  assert.ok(kartSpeedKmh(braked.speed) < kartSpeedKmh(lifted.speed));
+  assert.ok(held.frontGrip < lifted.frontGrip);
+  assert.ok(held.cg.long < lifted.cg.long, `held long ${held.cg.long} lifted ${lifted.cg.long}`);
+  assert.ok(kartEffectiveYawRate(lifted.speed, 1, undefined, lifted.cg) > kartEffectiveYawRate(held.speed, 1, undefined, held.cg));
+});
+
+test('a normal corner stays planted, and braking into the turn spins the rear', () => {
+  const normal = simulateKartDrive({ seconds: 0.5, steer: 1, startSpeed: 48 / 3.6, throttle: 0.75 });
+  const braked = simulateKartDrive({ seconds: 0.18, steer: 1, startSpeed: 54 / 3.6, throttle: 0, braking: true });
+  assert.equal(normal.spinning, false);
+  assert.equal(normal.rearSlip, 0);
+  assert.ok(braked.spinning, `brake slip ${braked.rearSlip}`);
+  assert.ok(braked.cg.long > 0.2, `brake cg long ${braked.cg.long}`);
+  assert.ok(Math.abs(braked.cg.lat) > 0.1, `brake cg lat ${braked.cg.lat}`);
+  assert.ok(Math.abs(braked.yaw) > 0.2);
+});
+
+test('curb contact cuts steering response without blocking the turn', () => {
+  const asphalt = simulateKartDrive({ seconds: 0.4, steer: 1, startSpeed: 12, throttle: 0.6 });
+  const curb = simulateKartDrive({ seconds: 0.4, steer: 1, startSpeed: 12, throttle: 0.6, curbContacts: 2 });
+  assert.ok(Math.abs(curb.yaw) < Math.abs(asphalt.yaw) * 0.6, `curb yaw ${curb.yaw} asphalt ${asphalt.yaw}`);
+  assert.ok(Math.abs(curb.yaw) > Math.abs(asphalt.yaw) * 0.3);
 });
