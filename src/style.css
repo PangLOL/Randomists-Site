@@ -895,36 +895,41 @@ body[data-mode="drive"] .gb-btn-a.is-down .gb-throttle-gauge {
   opacity: 1;
 }
 
-/* Portrait driving rotates the landscape stage. Counter-rotate the pedals
-   so the triangle still points at the physical bottom of the phone and
-   its right edge stays vertical. */
-body.drive-landscape[data-mode="drive"] .gb-btn-a,
-body.drive-landscape[data-mode="drive"] .gb-btn-b {
-  transform: rotate(-90deg);
-}
-
+/* Portrait driving holds the landscape stage sideways. A and B stay in
+   stage orientation, so turning the hold until the HUD reads upright
+   shows A pointing down and B as a horizontal brake block. */
 body.drive-landscape[data-mode="drive"] .gb-controls {
   padding-bottom: calc(36px + env(safe-area-inset-bottom));
 }
 
 body.drive-landscape[data-mode="drive"] .gb-ab {
-  /* The held stage maps its bottom padding onto the portrait screen's
-     horizontal axis. Track the viewport width so the throttle's vertical
-     edge stays beside the physical right edge on narrow and wide phones. */
   align-items: flex-end;
-  padding-bottom: calc(100vw - 144px - env(safe-area-inset-right));
   padding-right: 18px;
 }
 
 body.drive-landscape[data-mode="drive"] #drive-hud {
-  /* Keep Exit and Motion control left of the pedals, clear of the throttle. */
   right: max(16px, env(safe-area-inset-bottom));
   bottom: calc(100vw - 234px - env(safe-area-inset-right));
 }
 
+body.drive-landscape[data-mode="drive"] .gb-btn-b {
+  /* Keep the brake on the portrait right, at the place it held before A moved. */
+  position: fixed;
+  margin: 0;
+  left: calc(100vh - 210px);
+  top: 40px;
+}
+
 body.drive-landscape[data-mode="drive"] .gb-btn-a {
+  /* Lower-left of the portrait frame. Fixed coordinates are stage pixels
+     because the held #app is the containing block. Center matches the
+     marked throttle on the 390×844 driving hold. */
+  position: fixed;
   width: 68px;
   height: 112px;
+  margin: 0;
+  left: calc(100vh - 152.5px);
+  top: calc(100vw - 119px);
 }
 
 /* ---------- Sheets: pre-battle menu and inspect ---------- */

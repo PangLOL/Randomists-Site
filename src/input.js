@@ -216,13 +216,14 @@ export function createInput() {
   function faderThrottle(event, element) {
     const rect = element.getBoundingClientRect();
     const heldStage = document.body.classList.contains('drive-landscape');
-    // Portrait driving rotates the landscape stage. Screen-up is then
-    // stage-right, so the fader reads the long screen axis of the control.
+    // Portrait driving holds the landscape stage sideways. Turning that
+    // frame until the HUD reads upright makes screen-right the driving top,
+    // so a press nearer the right edge is more throttle.
     let along;
     if (heldStage) {
       along = rect.width >= rect.height
-        ? 1 - (event.clientX - rect.left) / Math.max(1, rect.width)
-        : 1 - (event.clientY - rect.top) / Math.max(1, rect.height);
+        ? (event.clientX - rect.left) / Math.max(1, rect.width)
+        : (event.clientY - rect.top) / Math.max(1, rect.height);
     } else if (rect.height >= rect.width) {
       along = 1 - (event.clientY - rect.top) / Math.max(1, rect.height);
     } else {
