@@ -129,7 +129,12 @@ test('the teammate orbit is a bulging diamond around the timer', () => {
   assert.ok(behind.y > COMPASS_ORBIT.timerTop + COMPASS_ORBIT.timerHeight);
   assert.ok(left.x < 140);
 
-  const timer = { left: width / 2 - 70, right: width / 2 + 70, top: 78, bottom: 148 };
+  const timer = {
+    left: width / 2 - COMPASS_ORBIT.timerWidth / 2,
+    right: width / 2 + COMPASS_ORBIT.timerWidth / 2,
+    top: COMPASS_ORBIT.timerTop,
+    bottom: COMPASS_ORBIT.timerTop + COMPASS_ORBIT.timerHeight,
+  };
   assert.ok(ahead.y < timer.top);
   assert.ok(behind.y > timer.bottom);
   assert.ok(left.x < timer.left);

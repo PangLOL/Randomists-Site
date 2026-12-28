@@ -1778,10 +1778,8 @@ function frame() {
   remotes.update(dt);
   syncRemoteParkedVehicles();
   const viewYaw = state.mode === 'drive' ? state.driveYaw + cam.lookYaw : cam.yaw + cam.lookYaw;
-  const lapTimerEl = document.getElementById('lap-timer');
   peerCompass.update({
-    visible: !waiting && (remotes.count() > 0 || (lapTimerEl && !lapTimerEl.hidden)),
-    showTrack: Boolean(lapTimerEl && !lapTimerEl.hidden) || remotes.count() > 0,
+    visible: !waiting && remotes.count() > 0,
     fromX: actor.x,
     fromZ: actor.z,
     viewYaw,
