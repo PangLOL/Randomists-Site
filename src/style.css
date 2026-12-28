@@ -319,12 +319,7 @@ body.logo-menu-open[data-mode="drive"] .speedo {
 }
 
 .peer-compass-track {
-  fill: none;
-  stroke: rgba(255, 255, 255, 0.82);
-  stroke-width: 2.5;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-  filter: drop-shadow(0 0 3px rgba(17, 17, 17, 0.45));
+  display: none;
 }
 
 .peer-compass-icon {
@@ -949,9 +944,9 @@ body[data-mode="drive"] .gb-slider {
   top: max(78px, calc(env(safe-area-inset-top) + 66px));
   left: 50%;
   z-index: 16;
-  min-width: 132px;
-  padding: 8px 14px 10px;
-  border-radius: 14px;
+  min-width: 68px;
+  padding: 3px 7px 4px;
+  border-radius: 8px;
   background: rgba(17, 17, 17, 0.82);
   color: #fff;
   text-align: center;
@@ -966,14 +961,14 @@ body[data-mode="drive"] .gb-slider {
 .lap-timer-label,
 .lap-timer-last {
   margin: 0;
-  font-size: 12px;
+  font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
 }
 
 .lap-timer-value {
-  margin: 2px 0 0;
-  font-size: 26px;
+  margin: 1px 0 0;
+  font-size: 14px;
   font-weight: 800;
   line-height: 1;
 }
