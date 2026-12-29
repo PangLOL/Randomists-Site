@@ -1539,6 +1539,17 @@ body.drive-landscape[data-mode="drive"] .gb-btn-a {
   font: inherit;
 }
 
+.kart-number-style {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.kart-number-style .kart-number-toggle {
+  margin-bottom: 0;
+}
+
 .kart-number-toggle {
   padding: 10px 12px;
   background: #ececec;
@@ -1560,7 +1571,8 @@ body.drive-landscape[data-mode="drive"] .gb-btn-a {
   font-family: "WenQuanYi Micro Hei", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 
-.kart-number-input:disabled {
+.kart-number-input:disabled,
+.kart-number-toggle:disabled {
   opacity: 0.45;
 }
 

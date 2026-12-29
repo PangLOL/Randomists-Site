@@ -892,6 +892,8 @@ function paintsFrom(input) {
       legacy: typeof input === 'string' ? input : '',
       numberOn: false,
       number: '',
+      plate: false,
+      invert: false,
     };
   }
   return {
@@ -901,6 +903,8 @@ function paintsFrom(input) {
     legacy: input.kartPaint || '',
     numberOn: input.kartNumberOn === true || input.numberOn === true,
     number: normalizeKartText(input.kartNumber || input.number || ''),
+    plate: input.kartNumberPlate === true || input.plate === true,
+    invert: input.kartNumberInvert === true || input.invert === true,
   };
 }
 
@@ -1030,46 +1034,84 @@ function fitKartText(ctx, number, maxAlong, maxAcross, startSize) {
   return fontSize;
 }
 
-function paintKartGlyphs(ctx, number, fontSize) {
+function kartTextColors(invert) {
+  return invert
+    ? { fill: '#111111', stroke: '#ffffff', plate: '#ffffff' }
+    : { fill: '#ffffff', stroke: '#111111', plate: '#111111' };
+}
+
+function kartPlatePad(fontSize) {
+  return {
+    x: Math.max(4, fontSize * 0.28),
+    y: Math.max(3, fontSize * 0.2),
+  };
+}
+
+function fitKartPlate(ctx, number, fontSize, maxAlong, maxAcross) {
+  let size = fontSize;
+  while (size > 8) {
+    const pad = kartPlatePad(size);
+    ctx.font = `800 ${size}px ${KART_TEXT_FONT}`;
+    const width = ctx.measureText(number).width + pad.x * 2;
+    const height = size + pad.y * 2;
+    if (width <= maxAlong && height <= maxAcross) break;
+    size -= 1;
+  }
+  return size;
+}
+
+function paintKartGlyphs(ctx, number, fontSize, { plate = false, invert = false } = {}) {
+  const colors = kartTextColors(invert);
   ctx.font = `800 ${fontSize}px ${KART_TEXT_FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
-  ctx.lineWidth = Math.max(3, fontSize * 0.16);
-  ctx.strokeStyle = '#111111';
-  ctx.strokeText(number, 0, 0);
-  ctx.fillStyle = '#ffffff';
+  if (plate) {
+    const width = ctx.measureText(number).width;
+    const pad = kartPlatePad(fontSize);
+    ctx.fillStyle = colors.plate;
+    ctx.fillRect(-width / 2 - pad.x, -fontSize / 2 - pad.y, width + pad.x * 2, fontSize + pad.y * 2);
+  } else {
+    ctx.lineWidth = Math.max(3, fontSize * 0.16);
+    ctx.strokeStyle = colors.stroke;
+    ctx.strokeText(number, 0, 0);
+  }
+  ctx.fillStyle = colors.fill;
   ctx.fillText(number, 0, 0);
 }
 
-export function drawKartNumber(ctx, spot, number) {
+export function drawKartNumber(ctx, spot, number, style = {}) {
   if (!spot || !number) return;
   ctx.save();
   ctx.translate(spot.x, spot.y);
   if (spot.angle) ctx.rotate(spot.angle);
   if (spot.flipX) ctx.scale(-1, 1);
   const maxAlong = Math.max(12, (spot.along || spot.size * 3.2) * 0.92);
-  const maxAcross = Math.max(14, (spot.across || spot.size * 1.2) * 0.94);
-  const fontSize = fitKartText(ctx, number, maxAlong, maxAcross, spot.size);
-  paintKartGlyphs(ctx, number, fontSize);
+  const maxAcross = Math.max(8, (spot.across || spot.size * 1.2) * 0.94);
+  let fontSize = fitKartText(ctx, number, maxAlong, maxAcross, spot.size);
+  // The rear rail is thin, so the plate is fitted to the rail instead of
+  // hanging off its lower edge.
+  if (style.plate) fontSize = fitKartPlate(ctx, number, fontSize, maxAlong, maxAcross);
+  paintKartGlyphs(ctx, number, fontSize, style);
   ctx.restore();
 }
 
-export function stampKartNumber(ctx, part, number, { forMesh = false } = {}) {
+export function stampKartNumber(ctx, part, number, { forMesh = false, plate = false, invert = false } = {}) {
   if (!number) return;
   const spot = kartNumberSpot(
     part === 'side' ? 'left' : part === 'sideRight' ? 'right' : part,
   );
+  const style = { plate, invert };
   // The front mesh UV mirrors the paint canvas. The widget pad shows the
   // canvas directly, so only the mesh stamp is flipped back to left-to-right.
   if (forMesh && part === 'front' && spot) {
-    drawKartNumber(ctx, { ...spot, flipX: !spot.flipX }, number);
+    drawKartNumber(ctx, { ...spot, flipX: !spot.flipX }, number, style);
     return;
   }
-  drawKartNumber(ctx, spot, number);
+  drawKartNumber(ctx, spot, number, style);
 }
 
-function kartPaintTexture(color, layer, part, number) {
+function kartPaintTexture(color, layer, part, number, style = {}) {
   const size = KART_PAINT_SIZE;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -1083,7 +1125,7 @@ function kartPaintTexture(color, layer, part, number) {
     overlay.width = size;
     overlay.height = size;
     const overlayCtx = overlay.getContext('2d');
-    stampKartNumber(overlayCtx, part, number, { forMesh: true });
+    stampKartNumber(overlayCtx, part, number, { forMesh: true, ...style });
     const mask = kartPaintMask(part);
     if (mask) {
       overlayCtx.globalCompositeOperation = 'destination-in';
@@ -1140,15 +1182,16 @@ export function paintKart(group, color, paint = '') {
     if (group.userData.paintGeneration !== generation) return;
     const images = Object.fromEntries(loaded.map((entry) => [entry.part, entry.image]));
     const number = paints.numberOn ? paints.number : '';
+    const textStyle = { plate: paints.plate, invert: paints.invert };
     const frontLayer = images.front ? paintLayer(images.front, 'front') : null;
     const sideLayer = images.side ? paintLayer(images.side, 'side') : null;
     const rearLayer = images.rear ? paintLayer(images.rear, 'rear') : null;
     const rightLayer = sideLayer ? bakeMirroredSide(sideLayer) : null;
     const textures = {};
-    if (frontLayer || number) textures.front = kartPaintTexture(nextColor, frontLayer, 'front', number);
-    if (sideLayer || number) textures.side = kartPaintTexture(nextColor, sideLayer, 'side', number);
-    if (rightLayer || number) textures.sideRight = kartPaintTexture(nextColor, rightLayer, 'sideRight', number);
-    if (rearLayer || number) textures.rear = kartPaintTexture(nextColor, rearLayer, 'rear', number);
+    if (frontLayer || number) textures.front = kartPaintTexture(nextColor, frontLayer, 'front', number, textStyle);
+    if (sideLayer || number) textures.side = kartPaintTexture(nextColor, sideLayer, 'side', number, textStyle);
+    if (rightLayer || number) textures.sideRight = kartPaintTexture(nextColor, rightLayer, 'sideRight', number, textStyle);
+    if (rearLayer || number) textures.rear = kartPaintTexture(nextColor, rearLayer, 'rear', number, textStyle);
     group.userData.kartTextures = textures;
     const seen = new Set();
     for (const node of bodyPanels(group)) {
