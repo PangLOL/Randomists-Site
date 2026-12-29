@@ -43,6 +43,7 @@ test('kart graphics map onto the body panels only', () => {
   assert.match(source, /REAR_PLATE_LAYER/);
   assert.match(source, /drawRearLicencePlate/);
   assert.match(source, /measureRearPlate/);
+  assert.match(source, /rearPlateLayout/);
   assert.match(source, /part !== 'rear'/);
   assert.match(source, /projectRearUvs/);
   assert.match(source, /projectSideUvs/);

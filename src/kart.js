@@ -834,77 +834,109 @@ function measureRearPlate(rearMeshes, mask) {
   const originV = (1 - spanV * scale) / 2;
   const railTopCanvas = rail.y - rail.across / 2;
   const railTopY = box.min.y + ((1 - railTopCanvas / size) - originV) / scale;
-  const width = Math.min(0.38, spanU * 0.36);
   const height = 0.15;
   const thickness = 0.012;
   const overlap = 0.048;
   const centerX = (box.min.x + box.max.x) / 2;
   const bottomY = railTopY - overlap;
   const centerY = bottomY + height / 2;
-  const topLeft = canvasPointFromRear(box, scale, originU, originV, centerX - width / 2, centerY + height / 2, size);
-  const bottomRight = canvasPointFromRear(box, scale, originU, originV, centerX + width / 2, bottomY, size);
+  const top = canvasPointFromRear(box, scale, originU, originV, centerX, centerY + height / 2, size);
+  const bottom = canvasPointFromRear(box, scale, originU, originV, centerX, bottomY, size);
   return {
     centerX,
     centerY,
     rearZ: box.max.z,
-    width,
     height,
     thickness,
     pad: {
-      x: (topLeft.x + bottomRight.x) / 2,
-      y: (topLeft.y + bottomRight.y) / 2,
-      width: Math.abs(bottomRight.x - topLeft.x),
-      height: Math.abs(bottomRight.y - topLeft.y),
+      x: (top.x + bottom.x) / 2,
+      y: (top.y + bottom.y) / 2,
+      height: Math.abs(bottom.y - top.y),
     },
   };
 }
 
-function paintRearPlateFace(ctx, width, height, number, invert) {
-  const colors = kartTextColors(invert);
-  ctx.fillStyle = colors.plate;
-  ctx.fillRect(0, 0, width, height);
-  const inset = Math.max(2, height * 0.07);
-  ctx.strokeStyle = colors.fill;
-  ctx.lineWidth = Math.max(2, height * 0.05);
-  ctx.strokeRect(inset, inset, width - inset * 2, height - inset * 2);
-  let fontSize = Math.max(12, Math.floor(height * 0.58));
+// One margin on every side. The plate width follows the measured text, so
+// one character is narrower than two, and two narrower than three.
+function rearPlateLayout(number) {
+  const canvasHeight = 128;
+  const margin = Math.round(canvasHeight * 0.18);
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  let fontSize = canvasHeight - margin * 2;
   ctx.font = `800 ${fontSize}px ${KART_TEXT_FONT}`;
-  while (fontSize > 10 && ctx.measureText(number).width > width * 0.74) {
+  let metrics = ctx.measureText(number);
+  let textHeight = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent;
+  while (fontSize > 12 && textHeight > canvasHeight - margin * 2) {
     fontSize -= 1;
     ctx.font = `800 ${fontSize}px ${KART_TEXT_FONT}`;
+    metrics = ctx.measureText(number);
+    textHeight = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent;
   }
+  const textWidth = metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight;
+  const side = (canvasHeight - textHeight) / 2;
+  return {
+    canvasWidth: Math.max(canvasHeight * 0.55, Math.ceil(textWidth + side * 2)),
+    canvasHeight,
+    fontSize,
+    margin: side,
+    textWidth,
+    textHeight,
+  };
+}
+
+function paintRearPlateFace(ctx, layout, number, invert) {
+  const { canvasWidth, canvasHeight, fontSize } = layout;
+  const colors = kartTextColors(invert);
+  ctx.fillStyle = colors.plate;
+  ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+  const inset = Math.max(2, canvasHeight * 0.045);
+  ctx.strokeStyle = colors.fill;
+  ctx.lineWidth = Math.max(2, canvasHeight * 0.035);
+  ctx.strokeRect(inset, inset, canvasWidth - inset * 2, canvasHeight - inset * 2);
+  ctx.font = `800 ${fontSize}px ${KART_TEXT_FONT}`;
+  const metrics = ctx.measureText(number);
+  const textWidth = metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight;
+  const baseline = canvasHeight / 2 + (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
   ctx.fillStyle = colors.fill;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(number, width / 2, height / 2 + height * 0.03);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(number, (canvasWidth - textWidth) / 2 + metrics.actualBoundingBoxLeft, baseline);
 }
 
 function rearPlateTexture(number, invert) {
+  const layout = rearPlateLayout(number);
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 104;
-  paintRearPlateFace(canvas.getContext('2d'), canvas.width, canvas.height, number, invert);
+  canvas.width = layout.canvasWidth;
+  canvas.height = layout.canvasHeight;
+  paintRearPlateFace(canvas.getContext('2d'), layout, number, invert);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.needsUpdate = true;
-  return texture;
+  return { texture, layout };
+}
+
+function rearPlateWidth(layout) {
+  return rearPlateMount.height * (layout.canvasWidth / layout.canvasHeight);
 }
 
 export function drawRearLicencePlate(ctx, number, invert = false) {
   const pad = rearPlateMount?.pad;
   if (!pad || !number) return;
-  const width = Math.max(24, pad.width);
+  const layout = rearPlateLayout(number);
   const height = Math.max(12, pad.height);
+  const width = Math.max(12, height * (layout.canvasWidth / layout.canvasHeight));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.ceil(width);
-  canvas.height = Math.ceil(height);
-  paintRearPlateFace(canvas.getContext('2d'), canvas.width, canvas.height, number, invert);
+  canvas.width = layout.canvasWidth;
+  canvas.height = layout.canvasHeight;
+  paintRearPlateFace(canvas.getContext('2d'), layout, number, invert);
   ctx.drawImage(canvas, pad.x - width / 2, pad.y - height / 2, width, height);
 }
 
 function attachRearPlate(group) {
   if (!group || group.userData.rearPlate || !rearPlateMount) return;
-  const { width, height, thickness, centerX, centerY, rearZ } = rearPlateMount;
+  const { height, thickness, centerX, centerY, rearZ } = rearPlateMount;
+  const width = height;
   // ACES tone mapping washes a black plate toward gray. Keep the plate
   // colours as drawn so the rear plate stays black and white.
   const edge = new THREE.MeshBasicMaterial({ color: '#111111', toneMapped: false });
@@ -940,8 +972,15 @@ function syncRearPlate(group, number, invert) {
     plate.visible = false;
     return;
   }
+  const { texture, layout } = rearPlateTexture(number, invert);
+  const width = rearPlateWidth(layout);
+  if (Math.abs((plate.userData.plateWidth || 0) - width) > 1e-4) {
+    plate.geometry.dispose();
+    plate.geometry = new THREE.BoxGeometry(width, rearPlateMount.height, rearPlateMount.thickness);
+    plate.userData.plateWidth = width;
+  }
   const face = plate.material[4];
-  face.map = rearPlateTexture(number, invert);
+  face.map = texture;
   face.color.set('#ffffff');
   face.needsUpdate = true;
   plate.visible = true;
