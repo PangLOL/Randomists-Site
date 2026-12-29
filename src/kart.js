@@ -331,6 +331,7 @@ function mountKart(group, color) {
   });
   paintSteerWheel(steerWheel, color);
   group.add(model);
+  attachRearPlate(group);
   group.userData.wheels = wheels;
   group.userData.steerWheel = steerWheel;
   group.userData.steerRest = template.userData.steerRest.clone();
@@ -348,6 +349,9 @@ export const KART_PAINT_PARTS = [
 const paintMasks = { front: null, side: null, sideRight: null, rear: null };
 const numberSpots = { front: null, rear: null, left: null, right: null };
 let sideBake = null;
+// Rear bumper is an open frame. The licence plate is its own face, mounted
+// on the lower rail, rather than a stamp squeezed onto that thin edge.
+let rearPlateMount = null;
 
 function isBodyPanel(node) {
   if (!node.isMesh || underSteerWheel(node)) return false;
@@ -806,6 +810,139 @@ function rearRailSpot(mask, flipX) {
   };
 }
 
+function canvasPointFromRear(box, scale, originU, originV, x, y, size) {
+  return {
+    x: (originU + (x - box.min.x) * scale) * size,
+    y: (1 - (originV + (y - box.min.y) * scale)) * size,
+  };
+}
+
+// Sit the plate on the lower rail and let it rise into the rear opening,
+// where there is room for a plate a driver can read from behind.
+function measureRearPlate(rearMeshes, mask) {
+  const rail = rearRailSpot(mask, false);
+  if (!rail || !rearMeshes.length || !mask) return null;
+  const box = worldBounds(rearMeshes);
+  const size = mask.width;
+  const spanU = axisSpan(box.min.x, box.max.x);
+  const spanV = axisSpan(box.min.y, box.max.y);
+  const scale = (1 - PAINT_UV_PAD * 2) / Math.max(spanU, spanV);
+  const originU = (1 - spanU * scale) / 2;
+  const originV = (1 - spanV * scale) / 2;
+  const railTopCanvas = rail.y - rail.across / 2;
+  const railTopY = box.min.y + ((1 - railTopCanvas / size) - originV) / scale;
+  const width = Math.min(0.38, spanU * 0.36);
+  const height = 0.15;
+  const thickness = 0.012;
+  const overlap = 0.048;
+  const centerX = (box.min.x + box.max.x) / 2;
+  const bottomY = railTopY - overlap;
+  const centerY = bottomY + height / 2;
+  const topLeft = canvasPointFromRear(box, scale, originU, originV, centerX - width / 2, centerY + height / 2, size);
+  const bottomRight = canvasPointFromRear(box, scale, originU, originV, centerX + width / 2, bottomY, size);
+  return {
+    centerX,
+    centerY,
+    rearZ: box.max.z,
+    width,
+    height,
+    thickness,
+    pad: {
+      x: (topLeft.x + bottomRight.x) / 2,
+      y: (topLeft.y + bottomRight.y) / 2,
+      width: Math.abs(bottomRight.x - topLeft.x),
+      height: Math.abs(bottomRight.y - topLeft.y),
+    },
+  };
+}
+
+function paintRearPlateFace(ctx, width, height, number, invert) {
+  const colors = kartTextColors(invert);
+  ctx.fillStyle = colors.plate;
+  ctx.fillRect(0, 0, width, height);
+  const inset = Math.max(2, height * 0.07);
+  ctx.strokeStyle = colors.fill;
+  ctx.lineWidth = Math.max(2, height * 0.05);
+  ctx.strokeRect(inset, inset, width - inset * 2, height - inset * 2);
+  let fontSize = Math.max(12, Math.floor(height * 0.58));
+  ctx.font = `800 ${fontSize}px ${KART_TEXT_FONT}`;
+  while (fontSize > 10 && ctx.measureText(number).width > width * 0.74) {
+    fontSize -= 1;
+    ctx.font = `800 ${fontSize}px ${KART_TEXT_FONT}`;
+  }
+  ctx.fillStyle = colors.fill;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(number, width / 2, height / 2 + height * 0.03);
+}
+
+function rearPlateTexture(number, invert) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 104;
+  paintRearPlateFace(canvas.getContext('2d'), canvas.width, canvas.height, number, invert);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export function drawRearLicencePlate(ctx, number, invert = false) {
+  const pad = rearPlateMount?.pad;
+  if (!pad || !number) return;
+  const width = Math.max(24, pad.width);
+  const height = Math.max(12, pad.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(width);
+  canvas.height = Math.ceil(height);
+  paintRearPlateFace(canvas.getContext('2d'), canvas.width, canvas.height, number, invert);
+  ctx.drawImage(canvas, pad.x - width / 2, pad.y - height / 2, width, height);
+}
+
+function attachRearPlate(group) {
+  if (!group || group.userData.rearPlate || !rearPlateMount) return;
+  const { width, height, thickness, centerX, centerY, rearZ } = rearPlateMount;
+  // ACES tone mapping washes a black plate toward gray. Keep the plate
+  // colours as drawn so the rear plate stays black and white.
+  const edge = new THREE.MeshBasicMaterial({ color: '#111111', toneMapped: false });
+  const face = new THREE.MeshBasicMaterial({ color: '#111111', toneMapped: false });
+  // Box faces: +X, -X, +Y, -Y, +Z, -Z. The kart rear faces local +Z.
+  const plate = new THREE.Mesh(
+    new THREE.BoxGeometry(width, height, thickness),
+    [edge, edge, edge, edge, face, edge],
+  );
+  plate.name = 'rear-licence-plate';
+  plate.position.set(centerX, centerY, rearZ + thickness / 2 + 0.006);
+  plate.castShadow = true;
+  plate.visible = false;
+  group.add(plate);
+  group.userData.rearPlate = plate;
+}
+
+function syncRearPlate(group, number, invert) {
+  attachRearPlate(group);
+  const plate = group?.userData?.rearPlate;
+  if (!plate) return;
+  const colors = kartTextColors(invert);
+  for (const material of plate.material) {
+    if (material.map) {
+      material.map.dispose();
+      material.map = null;
+    }
+    material.color.set(colors.plate);
+    material.needsUpdate = true;
+  }
+  if (!number) {
+    plate.visible = false;
+    return;
+  }
+  const face = plate.material[4];
+  face.map = rearPlateTexture(number, invert);
+  face.color.set('#ffffff');
+  face.needsUpdate = true;
+  plate.visible = true;
+}
+
 function buildPaintMasks(root) {
   root.updateMatrixWorld(true);
   const groups = { front: [], side: [], sideRight: [], rear: [] };
@@ -859,11 +996,10 @@ function buildPaintMasks(root) {
     numberSpots.front.flipX = false;
   }
   if (numberSpots.rear) {
-    const rail = rearRailSpot(paintMasks.rear, false);
-    numberSpots.rear = rail || numberSpots.rear;
     numberSpots.rear.angle = 0;
     numberSpots.rear.flipX = false;
   }
+  rearPlateMount = measureRearPlate(groups.rear, paintMasks.rear);
   if (numberSpots.left) {
     numberSpots.left.angle = 0;
     numberSpots.left.flipX = false;
@@ -931,6 +1067,7 @@ function clearKartMaps(group) {
     group.userData.kartTexture.dispose();
     group.userData.kartTexture = null;
   }
+  syncRearPlate(group, '', false);
 }
 
 function applyKartColor(group, color) {
@@ -1098,6 +1235,12 @@ export function drawKartNumber(ctx, spot, number, style = {}) {
 
 export function stampKartNumber(ctx, part, number, { forMesh = false, plate = false, invert = false } = {}) {
   if (!number) return;
+  // The rear overlay is a plate on the bumper. The rectangular-background
+  // toggle does not shrink it back onto the thin lower rail.
+  if (part === 'rear') {
+    drawRearLicencePlate(ctx, number, invert);
+    return;
+  }
   const spot = kartNumberSpot(
     part === 'side' ? 'left' : part === 'sideRight' ? 'right' : part,
   );
@@ -1120,7 +1263,8 @@ function kartPaintTexture(color, layer, part, number, style = {}) {
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, size, size);
   if (layer) ctx.drawImage(layer, 0, 0);
-  if (number) {
+  // Rear text lives on the licence plate mesh, not on the bumper rail.
+  if (number && part !== 'rear') {
     const overlay = document.createElement('canvas');
     overlay.width = size;
     overlay.height = size;
@@ -1167,6 +1311,7 @@ export function paintKart(group, color, paint = '') {
     slot.paint = paints;
   }
   if (!group.children.length) return;
+  attachRearPlate(group);
 
   const generation = (group.userData.paintGeneration || 0) + 1;
   group.userData.paintGeneration = generation;
@@ -1183,6 +1328,7 @@ export function paintKart(group, color, paint = '') {
     const images = Object.fromEntries(loaded.map((entry) => [entry.part, entry.image]));
     const number = paints.numberOn ? paints.number : '';
     const textStyle = { plate: paints.plate, invert: paints.invert };
+    syncRearPlate(group, number, paints.invert);
     const frontLayer = images.front ? paintLayer(images.front, 'front') : null;
     const sideLayer = images.side ? paintLayer(images.side, 'side') : null;
     const rearLayer = images.rear ? paintLayer(images.rear, 'rear') : null;
@@ -1191,7 +1337,7 @@ export function paintKart(group, color, paint = '') {
     if (frontLayer || number) textures.front = kartPaintTexture(nextColor, frontLayer, 'front', number, textStyle);
     if (sideLayer || number) textures.side = kartPaintTexture(nextColor, sideLayer, 'side', number, textStyle);
     if (rightLayer || number) textures.sideRight = kartPaintTexture(nextColor, rightLayer, 'sideRight', number, textStyle);
-    if (rearLayer || number) textures.rear = kartPaintTexture(nextColor, rearLayer, 'rear', number, textStyle);
+    if (rearLayer) textures.rear = kartPaintTexture(nextColor, rearLayer, 'rear', '', textStyle);
     group.userData.kartTextures = textures;
     const seen = new Set();
     for (const node of bodyPanels(group)) {

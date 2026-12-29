@@ -116,7 +116,7 @@ export function mountKartCustomiser(host, { getConfig, onChange }) {
       part.padCtx.fillRect(0, 0, part.pad.width, part.pad.height);
     }
     part.padCtx.drawImage(part.overlay, 0, 0);
-    if (config.kartNumberOn && config.kartNumber) {
+    if (config.kartNumberOn && config.kartNumber && part.id !== 'rear') {
       const overlay = document.createElement('canvas');
       overlay.width = part.pad.width;
       overlay.height = part.pad.height;
@@ -129,6 +129,13 @@ export function mountKartCustomiser(host, { getConfig, onChange }) {
       part.padCtx.drawImage(overlay, 0, 0);
     }
     drawSilhouette(part.padCtx, mask);
+    // The rear plate sits on the bumper and rises into the opening, so it
+    // is drawn after the silhouette and is not clipped to the thin rail.
+    if (config.kartNumberOn && config.kartNumber && part.id === 'rear') {
+      stampKartNumber(part.padCtx, 'rear', config.kartNumber, {
+        invert: config.kartNumberInvert,
+      });
+    }
   }
 
   function redraw() {

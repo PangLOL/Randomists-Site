@@ -39,6 +39,10 @@ test('kart graphics map onto the body panels only', () => {
   assert.match(source, /kartNumberPlate/);
   assert.match(source, /kartNumberInvert/);
   assert.match(source, /style\.plate/);
+  assert.match(source, /rear-licence-plate/);
+  assert.match(source, /drawRearLicencePlate/);
+  assert.match(source, /measureRearPlate/);
+  assert.match(source, /part !== 'rear'/);
   assert.match(source, /projectRearUvs/);
   assert.match(source, /projectSideUvs/);
   assert.match(source, /KART_PAINT_SIZE = 320/);
