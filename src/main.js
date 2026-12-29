@@ -487,6 +487,8 @@ if (kartCustomiserHost) {
 document.getElementById('kart-drive')?.addEventListener('click', () => {
   const mesh = pendingKartMesh || world.karts[0]?.mesh;
   closeKartBay();
+  // The graphics widget stays in portrait. Driving rotation starts here.
+  enterDriveDisplay();
   if (mesh) driveVehicle(mesh, 'kart');
 });
 document.getElementById('kart-close')?.addEventListener('click', () => {
@@ -638,7 +640,9 @@ const clock = new THREE.Clock();
 
 function willEnterVehicle(item) {
   if (!item) return false;
-  if (item.kind === 'kart') return true;
+  // A pit kart opens the graphics widget. That phase stays in portrait,
+  // so the driving rotation waits until Drive is chosen.
+  if (item.kind === 'kart') return !inPit(avatar.position.x, avatar.position.z);
   if (item.kind !== 'car') return false;
   const parkedAway = state.vehicle !== 'car';
   return Boolean(state.equippedId || parkedAway);
@@ -1237,6 +1241,8 @@ function openKartBay(mesh) {
   state.mode = 'inspect';
   ui.setMode('inspect');
   ui.setPrompt(null);
+  // Widget drawing uses portrait pointer coordinates. Clear any driving hold.
+  leaveDriveDisplay();
 }
 
 function closeKartBay() {
@@ -1247,6 +1253,7 @@ function closeKartBay() {
     state.mode = 'foot';
     ui.setMode('foot');
   }
+  leaveDriveDisplay();
 }
 
 function syncCarSolid() {
