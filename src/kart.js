@@ -340,6 +340,9 @@ function mountKart(group, color) {
 }
 
 export const KART_PAINT_SIZE = 320;
+// The rear plate is drawn after bloom. White plate pixels otherwise bloom,
+// which turns the border into a halo and washes invert text toward the plate.
+export const REAR_PLATE_LAYER = 1;
 export const KART_PAINT_PARTS = [
   { id: 'front', label: 'Front bumper', field: 'kartPaintFront' },
   { id: 'side', label: 'Side bumper', field: 'kartPaintSide' },
@@ -912,6 +915,7 @@ function attachRearPlate(group) {
     [edge, edge, edge, edge, face, edge],
   );
   plate.name = 'rear-licence-plate';
+  plate.layers.set(REAR_PLATE_LAYER);
   plate.position.set(centerX, centerY, rearZ + thickness / 2 + 0.006);
   plate.castShadow = true;
   plate.visible = false;

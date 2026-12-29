@@ -3,9 +3,10 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { BRAND } from './brand.js';
 import { BUILD_BY_ID, BUILDS, createCoupe, spinWheels } from './car.js';
-import { CAR_HANDLING, KART_HANDLING, loadGoKart, paintKart } from './kart.js';
+import { CAR_HANDLING, KART_HANDLING, REAR_PLATE_LAYER, loadGoKart, paintKart } from './kart.js';
 import { kartCurbSteerScale, kartUndersteerAmount, stepKartDrive } from './kartDrive.js';
 import { CAR_CG, KART_CG, createVehicleCg, stepVehicleCg } from './vehicleCg.js';
 import { loadStreetPrelude, STREET_NOSE_YAW } from './prelude.js';
@@ -615,6 +616,32 @@ if (linkedRoom) {
 ui.setMode('foot');
 ui.setZone('Garage');
 
+class RearPlatePass extends Pass {
+  constructor(scene, camera) {
+    super();
+    this.scene = scene;
+    this.camera = camera;
+    this.needsSwap = false;
+  }
+
+  render(renderer, writeBuffer, readBuffer) {
+    const previousMask = this.camera.layers.mask;
+    const previousAutoClear = renderer.autoClear;
+    const previousBackground = this.scene.background;
+    const previousFog = this.scene.fog;
+    this.camera.layers.set(REAR_PLATE_LAYER);
+    this.scene.background = null;
+    this.scene.fog = null;
+    renderer.autoClear = false;
+    renderer.setRenderTarget(this.renderToScreen ? null : readBuffer);
+    renderer.render(this.scene, this.camera);
+    this.scene.background = previousBackground;
+    this.scene.fog = previousFog;
+    renderer.autoClear = previousAutoClear;
+    this.camera.layers.mask = previousMask;
+  }
+}
+
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloomPass = new UnrealBloomPass(
@@ -624,6 +651,9 @@ const bloomPass = new UnrealBloomPass(
   0.85,
 );
 composer.addPass(bloomPass);
+// Draw the rear plate after bloom, against the scene depth, so its white
+// border and invert plate stay flat instead of blooming into the letters.
+composer.addPass(new RearPlatePass(scene, camera));
 composer.addPass(new OutputPass());
 composer.setPixelRatio(renderer.getPixelRatio());
 
