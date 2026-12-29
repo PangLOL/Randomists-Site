@@ -913,26 +913,25 @@ body.drive-landscape[data-mode="drive"] #drive-hud {
 }
 
 body.drive-landscape[data-mode="drive"] .gb-btn-b {
-  /* Portrait hold: B stays immediately left of A along the bottom of the
-     driving orientation. Both pedals sit 72px toward the portrait bottom so
-     A's right edge lines up with the Exit button, matching landscape. */
+  /* Portrait hold: B stays above A on the left. --hold-span is the held
+     stage height, and the safe-area lift matches Exit, so A and B rise
+     together when the phone toolbar or home indicator shortens the view. */
   position: fixed;
   width: 92px;
   height: 58px;
   margin: 0;
-  left: calc(100vh - 186px);
+  left: calc(var(--hold-span, 100vh) - 186px - max(0px, env(safe-area-inset-bottom) - 16px));
   top: calc(100vw - 97px);
 }
 
 body.drive-landscape[data-mode="drive"] .gb-btn-a {
-  /* Portrait hold. Fixed coordinates are stage pixels because the held #app
-     is the containing block. 72px toward the portrait bottom lines A's
-     right edge up with Exit when the hold is turned until the HUD reads upright. */
+  /* Portrait hold. The bottom edge of A lines up with the bottom end of
+     Exit. Left and right stay on the portrait left. */
   position: fixed;
   width: 68px;
   height: 112px;
   margin: 0;
-  left: calc(100vh - 80.5px);
+  left: calc(var(--hold-span, 100vh) - 80.5px - max(0px, env(safe-area-inset-bottom) - 16px));
   top: calc(100vw - 119px);
 }
 

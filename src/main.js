@@ -1329,6 +1329,9 @@ function onResize() {
     app.style.width = `${held ? vp.height : vp.width}px`;
     app.style.height = `${held ? vp.width : vp.height}px`;
   }
+  // Portrait-hold pedals use this span. 100vh on iPhone Safari is the large
+  // viewport, which sits lower than the held stage when the toolbar is showing.
+  document.documentElement.style.setProperty('--hold-span', `${held ? vp.height : vp.width}px`);
   const width = held ? vp.height : vp.width;
   const height = held ? vp.width : vp.height;
   camera.aspect = width / height;
