@@ -15,7 +15,9 @@ export const KART_HANDLING = {
   reverse: 0.4,
   accel: 27,
   brake: 38,
-  coast: 1.15,
+  // Lift-off keeps rolling. Mass and drag bleed speed off over several
+  // seconds instead of pulling the kart straight down to a stop.
+  coast: 0.22,
   steer: 2.65,
   // Slide still uses this overall value. Per-tire grip lives in KART_TIRE_GRIP.
   grip: 0.94,

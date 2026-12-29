@@ -23,12 +23,12 @@ export const KART_STRAIGHT_STEER = 0.05;
 export const KART_TURN_ACCEL_KEEP = 0.62;
 
 // Full lock lowers the speed cap by this fraction of top speed.
-// Doubled from 0.14 so a steered run costs about twice the speed.
-export const KART_TURN_SPEED_CAP = 0.28;
+// Half of the doubled 0.28 range, so more steering still costs more speed.
+export const KART_TURN_SPEED_CAP = 0.14;
 
 // Full lock multiplies speed by (1 - this * dt) each second.
-// Doubled from 0.12 so the steered scrub matches the wider speed loss.
-export const KART_TURN_DRAG = 0.24;
+// Half of the doubled 0.24 scrub, still tied to steering angle.
+export const KART_TURN_DRAG = 0.12;
 
 // At top speed the kart keeps this share of its low-speed yaw rate.
 export const KART_HIGH_SPEED_YAW_KEEP = 0.66;
@@ -36,6 +36,8 @@ export const KART_HIGH_SPEED_YAW_KEEP = 0.66;
 // High-speed understeer is off at or below 55 km/h and fully on by 65 km/h.
 export const KART_UNDERSTEER_START_KMH = 55;
 export const KART_UNDERSTEER_FULL_KMH = 65;
+// Scales the front-grip loss into yaw. 1 would follow the grip ratio alone.
+export const KART_UNDERSTEER_GAIN = 1.28;
 
 export const KART_STATIC_FRONT_LOAD = 0.5;
 
@@ -99,8 +101,11 @@ export function kartSteerGripScale(speed, tires = KART_TIRE_GRIP, cg = null) {
   if (!(rest > 0)) return 0;
   const loaded = kartFrontGrip(cg, tires) / rest;
   // Extra front load from braking restores grip; it does not add yaw
-  // beyond the asphalt baseline.
-  return Math.min(1, 1 - (1 - loaded) * band);
+  // beyond the asphalt baseline. The gain makes the high-speed front
+  // grip loss readable now that steering no longer scrubs the speed
+  // back under the understeer band.
+  const loss = Math.max(0, 1 - loaded) * band * KART_UNDERSTEER_GAIN;
+  return Math.min(1, Math.max(0.55, 1 - loss));
 }
 
 export function kartCurbSteerScale(curbContacts) {
@@ -162,12 +167,16 @@ export function stepKartDrive(drive, input, dt) {
   const prevSpeed = drive.speed;
   const reverse = throttle < 0;
   const cap = kartSpeedCap(steer, reverse);
-  const target = throttle >= 0 ? throttle * cap : throttle * cap;
-  const rate = braking ? KART_HANDLING.brake : kartAccelRate(steer);
-  const step = Math.min(rate * dt, Math.max(-rate * dt, target - drive.speed));
-  drive.speed += step;
   if (coasting) {
-    drive.speed *= Math.max(0, 1 - KART_HANDLING.coast * dt);
+    // Closed throttle is not a brake. The kart keeps its speed and the
+    // coast drag, scaled by the light kart mass, slows it gradually.
+    const coast = KART_HANDLING.coast / Math.max(0.2, KART_HANDLING.mass);
+    drive.speed *= Math.max(0, 1 - coast * dt);
+  } else {
+    const target = throttle >= 0 ? throttle * cap : throttle * cap;
+    const rate = braking ? KART_HANDLING.brake : kartAccelRate(steer);
+    const step = Math.min(rate * dt, Math.max(-rate * dt, target - drive.speed));
+    drive.speed += step;
   }
   drive.speed = applyKartTurnLoss(drive.speed, steer, dt);
   if (!drive.cg) drive.cg = createVehicleCg(KART_CG);

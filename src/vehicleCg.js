@@ -11,7 +11,7 @@ export const KART_CG = {
   height: 0.27,
   staticLong: 0,
   throttleRear: 0.16,
-  speedRear: 0.2,
+  speedRear: 0.28,
   brakeFront: 0.18,
   coastFront: 0.06,
 };
