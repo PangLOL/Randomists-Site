@@ -851,10 +851,12 @@ function buildPaintMasks(root) {
   if (right) numberSpots.right = islandSpot(right, outward(right), (p) => p.z, paintMasks.sideRight);
   // Each face is stamped on its own texture, so the overlay stays
   // left-to-right for a viewer standing on that side. Side graphics still
-  // mirror through the baked right-hand paint map.
+  // mirror through the baked right-hand paint map. The front pad and the
+  // front mesh share that left-to-right reading, so the front stamp is
+  // not mirrored.
   if (numberSpots.front) {
     numberSpots.front.angle = 0;
-    numberSpots.front.flipX = true;
+    numberSpots.front.flipX = false;
   }
   if (numberSpots.rear) {
     const rail = rearRailSpot(paintMasks.rear, false);
@@ -1053,11 +1055,17 @@ export function drawKartNumber(ctx, spot, number) {
   ctx.restore();
 }
 
-export function stampKartNumber(ctx, part, number) {
+export function stampKartNumber(ctx, part, number, { forMesh = false } = {}) {
   if (!number) return;
   const spot = kartNumberSpot(
     part === 'side' ? 'left' : part === 'sideRight' ? 'right' : part,
   );
+  // The front mesh UV mirrors the paint canvas. The widget pad shows the
+  // canvas directly, so only the mesh stamp is flipped back to left-to-right.
+  if (forMesh && part === 'front' && spot) {
+    drawKartNumber(ctx, { ...spot, flipX: !spot.flipX }, number);
+    return;
+  }
   drawKartNumber(ctx, spot, number);
 }
 
@@ -1075,7 +1083,7 @@ function kartPaintTexture(color, layer, part, number) {
     overlay.width = size;
     overlay.height = size;
     const overlayCtx = overlay.getContext('2d');
-    stampKartNumber(overlayCtx, part, number);
+    stampKartNumber(overlayCtx, part, number, { forMesh: true });
     const mask = kartPaintMask(part);
     if (mask) {
       overlayCtx.globalCompositeOperation = 'destination-in';
