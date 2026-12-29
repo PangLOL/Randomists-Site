@@ -913,27 +913,26 @@ body.drive-landscape[data-mode="drive"] #drive-hud {
 }
 
 body.drive-landscape[data-mode="drive"] .gb-btn-b {
-  /* Portrait hold: B sits above the moved A, the same pairing as the earlier
-     portrait layout. Stage center maps to portrait (68, 632) on 390×844,
-     matching (136, 1264) on the 780×1688 frame. Turning the hold until the
-     HUD reads upright puts this brake immediately left of A along the bottom. */
+  /* Portrait hold: B stays immediately left of A along the bottom of the
+     driving orientation. Both pedals sit 72px toward the portrait bottom so
+     A's right edge lines up with the Exit button, matching landscape. */
   position: fixed;
   width: 92px;
   height: 58px;
   margin: 0;
-  left: calc(100vh - 258px);
+  left: calc(100vh - 186px);
   top: calc(100vw - 97px);
 }
 
 body.drive-landscape[data-mode="drive"] .gb-btn-a {
-  /* Lower-left of the portrait frame. Fixed coordinates are stage pixels
-     because the held #app is the containing block. Center matches the
-     marked throttle on the 390×844 driving hold. */
+  /* Portrait hold. Fixed coordinates are stage pixels because the held #app
+     is the containing block. 72px toward the portrait bottom lines A's
+     right edge up with Exit when the hold is turned until the HUD reads upright. */
   position: fixed;
   width: 68px;
   height: 112px;
   margin: 0;
-  left: calc(100vh - 152.5px);
+  left: calc(100vh - 80.5px);
   top: calc(100vw - 119px);
 }
 
