@@ -913,11 +913,16 @@ body.drive-landscape[data-mode="drive"] #drive-hud {
 }
 
 body.drive-landscape[data-mode="drive"] .gb-btn-b {
-  /* Keep the brake on the portrait right, at the place it held before A moved. */
+  /* Portrait hold: B sits above the moved A, the same pairing as the earlier
+     portrait layout. Stage center maps to portrait (68, 632) on 390×844,
+     matching (136, 1264) on the 780×1688 frame. Turning the hold until the
+     HUD reads upright puts this brake immediately left of A along the bottom. */
   position: fixed;
+  width: 92px;
+  height: 58px;
   margin: 0;
-  left: calc(100vh - 210px);
-  top: 40px;
+  left: calc(100vh - 258px);
+  top: calc(100vw - 97px);
 }
 
 body.drive-landscape[data-mode="drive"] .gb-btn-a {
