@@ -1,4 +1,4 @@
-import { COMPASS_ORBIT, headingOnOrbit, peerRelativeHeading } from '../shared/peerHeading.js';
+import { headingOnScreenEdge, peerRelativeHeading } from '../shared/peerHeading.js';
 
 const ICON_COLORS = ['#2f6fe0', '#e23b2f', '#f0c14a', '#3ddc84', '#d946ef', '#00b4e6'];
 
@@ -7,8 +7,6 @@ export function mountPeerCompass(root = document.getElementById('peer-compass'))
     return { update() {} };
   }
   const icons = new Map();
-  // The orbit path stays in headingOnOrbit. Players see the teammate icons,
-  // not the dial-in outline that used to be drawn around the lap timer.
 
   function iconFor(id, index) {
     let icon = icons.get(id);
@@ -30,68 +28,6 @@ export function mountPeerCompass(root = document.getElementById('peer-compass'))
     return { width: viewWidth, height: viewHeight };
   }
 
-  function stageBox(node) {
-    if (!node || node.hidden) return null;
-    const width = node.offsetWidth;
-    const height = node.offsetHeight;
-    if (width < 8 || height < 8) return null;
-    // Nested controls report offsets against their parent. Walk up to #app
-    // so the hold rotation still sees the stage's own pixels.
-    const root = document.getElementById('app');
-    let left = 0;
-    let top = 0;
-    let current = node;
-    while (current && current !== root) {
-      left += current.offsetLeft;
-      top += current.offsetTop;
-      current = current.offsetParent;
-    }
-    return {
-      left,
-      top,
-      right: left + width,
-      bottom: top + height,
-    };
-  }
-
-  function orbitNow() {
-    const timer = document.getElementById('lap-timer');
-    if (!timer || timer.hidden) return COMPASS_ORBIT;
-    // Layout offsets stay in the stage's own pixels when the drive hold
-    // rotates #app. Screen rects would swap the timer onto the wrong axis.
-    const timerWidth = timer.offsetWidth;
-    const timerHeight = timer.offsetHeight;
-    const timerTop = timer.offsetTop;
-    if (timerWidth < 8 || timerHeight < 8) return COMPASS_ORBIT;
-    const stage = stageSize();
-    const held = document.body.classList.contains('drive-landscape');
-    // Portrait driving holds a rotated landscape stage. Only a real
-    // landscape viewport lowers the bottom of the orbit.
-    const landscape = !held && stage.width > stage.height;
-    const obstacles = [
-      stageBox(document.getElementById('logo-menu')),
-      stageBox(document.querySelector('.speedo')),
-      stageBox(document.getElementById('drive-hud')),
-      stageBox(document.getElementById('btn-a')),
-      stageBox(document.getElementById('btn-b')),
-      stageBox(document.querySelector('.gb-dpad')),
-      landscape ? stageBox(document.querySelector('.gb-slider')) : null,
-    ].filter(Boolean);
-    const controls = document.querySelector('.gb-controls');
-    const bottomBand = controls && controls.offsetHeight > 8
-      ? Math.max(COMPASS_ORBIT.insetBottom, stage.height - controls.offsetTop + COMPASS_ORBIT.insetBottom)
-      : COMPASS_ORBIT.bottomBand;
-    return {
-      ...COMPASS_ORBIT,
-      timerWidth,
-      timerHeight,
-      timerTop,
-      bottomBand,
-      obstacles,
-      lowerLandscape: landscape,
-    };
-  }
-
   return {
     update({ visible, fromX, fromZ, viewYaw, peers }) {
       const list = Array.isArray(peers) ? peers : [];
@@ -110,7 +46,6 @@ export function mountPeerCompass(root = document.getElementById('peer-compass'))
         }
       }
       const { width, height } = stageSize();
-      const orbit = orbitNow();
       list.forEach((peer, index) => {
         const icon = iconFor(peer.id, index);
         const relative = peerRelativeHeading({
@@ -120,7 +55,7 @@ export function mountPeerCompass(root = document.getElementById('peer-compass'))
           toZ: peer.z,
           viewYaw,
         });
-        const point = headingOnOrbit(relative, width, height, orbit);
+        const point = headingOnScreenEdge(relative, width, height);
         icon.style.transform = `translate(${point.x}px, ${point.y}px)`;
         icon.title = peer.ride === 'kart' || peer.ride === 'car' ? 'Driving' : 'On foot';
       });
