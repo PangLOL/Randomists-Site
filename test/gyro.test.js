@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  holdLandscapeScreenAngle,
   landscapeAngleFromTilt,
   landscapeHoldMotion,
   resolveScreenAngle,
@@ -130,6 +131,141 @@ test('a corrected opposite landscape still steers and rolls with the same tilt',
   const otherGravity = screenGravity(25, -90, other);
   assert.ok(steerFromGravity(otherGravity) > 0.3, `other steer ${steerFromGravity(otherGravity)}`);
   assert.ok(rollFromGravity(otherGravity) < -0.2, `other roll ${rollFromGravity(otherGravity)}`);
+});
+
+function heldSweep(reported, samples) {
+  let held = null;
+  return samples.map(([betaDeg, gammaDeg]) => {
+    held = holdLandscapeScreenAngle(held, {
+      reported,
+      landscape: true,
+      betaDeg,
+      gammaDeg,
+    });
+    const gravity = screenGravity(betaDeg, gammaDeg, held.angle);
+    return {
+      angle: held.angle,
+      roll: rollFromGravity(gravity),
+      steer: steerFromGravity(gravity),
+    };
+  });
+}
+
+function rotationSamples(fromGamma, steps = 36) {
+  const samples = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const t = (i / steps) * Math.PI;
+    samples.push([Math.sin(t) * 90, Math.cos(t) * fromGamma]);
+  }
+  return samples;
+}
+
+test('a locked landscape keeps one screen reference through the opposite hold', () => {
+  const start = holdLandscapeScreenAngle(null, {
+    reported: 90,
+    landscape: true,
+    betaDeg: 0,
+    gammaDeg: 90,
+  });
+  assert.equal(start.angle, 90);
+  assert.equal(start.held, true);
+
+  const opposite = holdLandscapeScreenAngle(start, {
+    reported: 90,
+    landscape: true,
+    betaDeg: 0,
+    gammaDeg: -90,
+  });
+  assert.equal(opposite.angle, 90);
+  const gravity = screenGravity(0, -90, opposite.angle);
+  assert.ok(Math.abs(Math.abs(rollFromGravity(gravity)) - Math.PI) < 0.05, `roll ${rollFromGravity(gravity)}`);
+  assert.equal(steerFromGravity(gravity), 0);
+
+  const oldSnap = resolveScreenAngle({ reported: 90, landscape: true, betaDeg: 0, gammaDeg: -90 });
+  assert.equal(oldSnap, -90);
+});
+
+test('rotating a locked landscape past the old snap keeps roll continuous and steer on the same side', () => {
+  const samples = rotationSamples(90);
+  const held = heldSweep(90, samples);
+  const raw = samples.map(([betaDeg, gammaDeg]) => {
+    const angle = resolveScreenAngle({ reported: 90, landscape: true, betaDeg, gammaDeg });
+    const gravity = screenGravity(betaDeg, gammaDeg, angle);
+    return { angle, roll: rollFromGravity(gravity), steer: steerFromGravity(gravity) };
+  });
+
+  let rawJump = 0;
+  let heldJump = 0;
+  for (let i = 1; i < held.length; i += 1) {
+    rawJump = Math.max(rawJump, Math.abs(raw[i].roll - raw[i - 1].roll));
+    heldJump = Math.max(heldJump, Math.abs(held[i].roll - held[i - 1].roll));
+    assert.equal(held[i].angle, 90);
+  }
+  assert.ok(rawJump > 2.5, `old path still jumps ${rawJump}`);
+  assert.ok(heldJump < 0.4, `held path jumped ${heldJump}`);
+
+  const before = held[30];
+  const after = held[31];
+  assert.ok(before.steer < -0.8, `before ${before.steer}`);
+  assert.ok(after.steer < 0, `after ${after.steer}`);
+  assert.ok(after.steer * before.steer > 0, `steer reversed ${before.steer} -> ${after.steer}`);
+  assert.ok(raw[31].steer > 0, `old steer ${raw[31].steer}`);
+
+  const small = heldSweep(90, [[0, 90], [-25, 90], [25, 90]]);
+  assert.equal(small[0].steer, 0);
+  assert.ok(small[1].steer > 0.3, `right tilt ${small[1].steer}`);
+  assert.ok(small[2].steer < -0.3, `left tilt ${small[2].steer}`);
+  assert.ok(small[1].roll < -0.2, `right roll ${small[1].roll}`);
+  assert.ok(small[2].roll > 0.2, `left roll ${small[2].roll}`);
+});
+
+test('the Android opposite-angle correction still applies before the landscape reference is held', () => {
+  const pending = holdLandscapeScreenAngle(null, {
+    reported: 270,
+    landscape: true,
+    betaDeg: 80,
+    gammaDeg: 10,
+  });
+  assert.equal(pending.held, false);
+
+  const corrected = holdLandscapeScreenAngle(pending, {
+    reported: 270,
+    landscape: true,
+    betaDeg: 0,
+    gammaDeg: 90,
+  });
+  assert.equal(corrected.angle, 90);
+  assert.equal(corrected.held, true);
+
+  const tilted = holdLandscapeScreenAngle(corrected, {
+    reported: 270,
+    landscape: true,
+    betaDeg: -25,
+    gammaDeg: 90,
+  });
+  assert.equal(tilted.angle, 90);
+  const gravity = screenGravity(-25, 90, tilted.angle);
+  assert.ok(steerFromGravity(gravity) > 0.3, `steer ${steerFromGravity(gravity)}`);
+  assert.ok(rollFromGravity(gravity) < -0.2, `roll ${rollFromGravity(gravity)}`);
+});
+
+test('a real screen-orientation change picks a new landscape reference', () => {
+  const start = holdLandscapeScreenAngle(null, {
+    reported: 90,
+    landscape: true,
+    betaDeg: 0,
+    gammaDeg: 90,
+  });
+  const turned = holdLandscapeScreenAngle(start, {
+    reported: -90,
+    landscape: true,
+    betaDeg: 0,
+    gammaDeg: -90,
+  });
+  assert.equal(turned.angle, -90);
+  const gravity = screenGravity(0, -90, turned.angle);
+  assert.ok(Math.abs(rollFromGravity(gravity)) < 0.05, `roll ${rollFromGravity(gravity)}`);
+  assert.equal(steerFromGravity(gravity), 0);
 });
 
 test('a right-side-down tilt rolls the camera opposite the old horizon drop', () => {

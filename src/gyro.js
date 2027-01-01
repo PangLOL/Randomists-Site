@@ -7,12 +7,14 @@ const STEER_RANGE = 48 * Math.PI / 180;
 const DEADZONE = 3 * Math.PI / 180;
 
 let presentationAngle = null;
+let heldScreenAngle = null;
 
 // While driving, the page may hold a landscape presentation even when the
 // phone viewport is still portrait. Steering then uses that presentation,
 // not the raw portrait screen.
 export function setGyroPresentationAngle(angle) {
   presentationAngle = Number.isFinite(angle) ? angle : null;
+  heldScreenAngle = null;
 }
 
 function reportedAngle() {
@@ -73,8 +75,32 @@ export function resolveScreenAngle({
   return reported;
 }
 
+// The landscape tilt correction above is for a screen angle that disagrees
+// with gravity from the start. After that reference is chosen, keep it while
+// the reported orientation stays put. Replacing +90 with -90 once the phone
+// is rotated toward the opposite landscape jumps camera roll by about 180
+// degrees and reverses steering, even though the screen itself did not turn.
+export function holdLandscapeScreenAngle(previous, sample = {}) {
+  const resolved = resolveScreenAngle(sample);
+  if (sample.presentation != null) {
+    return { angle: resolved, held: false, reported: null, landscape: false };
+  }
+  const reported = normalizeAngle(sample.reported);
+  const landscape = Boolean(sample.landscape);
+  if (
+    previous?.held
+    && previous.reported === reported
+    && previous.landscape === landscape
+  ) {
+    return { angle: previous.angle, held: true, reported, landscape };
+  }
+  const implied = landscapeAngleFromTilt(sample.betaDeg, sample.gammaDeg);
+  const held = landscape && implied != null && isLandscapeAngle(resolved);
+  return { angle: resolved, held, reported, landscape };
+}
+
 function screenAngle(betaDeg = 0, gammaDeg = 0) {
-  return resolveScreenAngle({
+  heldScreenAngle = holdLandscapeScreenAngle(heldScreenAngle, {
     presentation: presentationAngle,
     reported: reportedAngle(),
     landscape: window.innerWidth > window.innerHeight,
@@ -82,6 +108,7 @@ function screenAngle(betaDeg = 0, gammaDeg = 0) {
     betaDeg,
     gammaDeg,
   });
+  return heldScreenAngle.angle;
 }
 
 function wrapAngle(radians) {
@@ -214,12 +241,14 @@ export function createGyro(onChange) {
     state.roll = 0;
     baselineAlpha = null;
     holdNeutral = null;
+    heldScreenAngle = null;
     onChange?.();
     return false;
   }
 
   async function requestFromTap() {
     enabled = true;
+    heldScreenAngle = null;
     if (state.active) return state.active;
     if (permissionApi && typeof permissionApi.requestPermission === 'function') {
       try {
