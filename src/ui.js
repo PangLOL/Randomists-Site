@@ -27,6 +27,16 @@ export function createUI() {
   window.setTimeout(() => setHintCollapsed(true), HINT_COLLAPSE_MS);
   const driveHud = document.getElementById('drive-hud');
   const speedo = document.getElementById('speedo');
+  const cgGauge = document.getElementById('cg-gauge');
+  const cgDot = document.getElementById('cg-gauge-dot');
+  const cgWheels = cgGauge ? [...cgGauge.querySelectorAll('.cg-wheel')] : [];
+  const previewCg = (() => {
+    const host = location.hostname;
+    if (host === 'randomists.com' || host === 'www.randomists.com' || host === 'randomists-site.pages.dev') {
+      return false;
+    }
+    return host === 'localhost' || host === '127.0.0.1' || host.endsWith('.pages.dev');
+  })();
   const speedoValue = document.getElementById('speedo-value');
   const speedoArc = document.getElementById('speedo-arc');
   const speedoLength = speedoArc?.getTotalLength?.() || 188;
@@ -134,8 +144,9 @@ export function createUI() {
       document.body.dataset.mode = mode;
       driveHud.hidden = mode !== 'drive';
       if (speedo) speedo.hidden = mode !== 'drive';
+      if (cgGauge) cgGauge.hidden = mode !== 'drive' || !previewCg;
       if (mode === 'drive') {
-        btnA.setAttribute('aria-label', 'Accelerate');
+        btnA.setAttribute('aria-label', 'Throttle');
         btnB.setAttribute('aria-label', 'Brake');
         btnA.classList.remove('is-ready');
       } else if (mode === 'rest') {
@@ -144,6 +155,20 @@ export function createUI() {
       } else {
         btnB.setAttribute('aria-label', 'Sprint');
         if (mode === 'foot') btnA.setAttribute('aria-label', 'Use');
+      }
+    },
+
+    setCg(cg) {
+      if (!cgGauge || cgGauge.hidden || !cg) return;
+      const x = 46 + (Number(cg.lat) || 0) * 42;
+      const y = 59 - (Number(cg.long) || 0) * 52;
+      if (cgDot) {
+        cgDot.setAttribute('cx', x.toFixed(2));
+        cgDot.setAttribute('cy', y.toFixed(2));
+      }
+      for (const wheel of cgWheels) {
+        const load = Number(cg.wheels?.[wheel.dataset.wheel]) || 0.25;
+        wheel.setAttribute('r', String(5.2 + load * 10));
       }
     },
 

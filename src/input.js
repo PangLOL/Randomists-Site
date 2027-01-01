@@ -1,5 +1,14 @@
 // The pad and WASD only move. Look is a separate drag. Scroll and pinch
 // zoom the camera, not the page.
+
+// Lowest press on the throttle fader is a light pedal, not a closed throttle.
+export const KART_THROTTLE_LIGHT = 0.16;
+
+export function throttleFromFader(along) {
+  const t = Math.max(0, Math.min(1, Number(along) || 0));
+  return KART_THROTTLE_LIGHT + (1 - KART_THROTTLE_LIGHT) * t;
+}
+
 export function createInput() {
   // Chrome reports a pinch as ctrl+wheel. iOS uses gesture events, and a
   // second tap on the view double-tap zooms the document. Those are blocked
@@ -13,6 +22,8 @@ export function createInput() {
   const joy = { x: 0, y: 0 };
   const held = { a: false, b: false };
   const pressed = { a: false, b: false };
+  let throttle = 0;
+  let driveFader = false;
   let lookDx = 0;
   let lookDy = 0;
   let zoomDelta = 0;
@@ -75,6 +86,8 @@ export function createInput() {
     if (event.code === 'Space' || event.code === 'KeyE') {
       if (!event.repeat) pressed.a = true;
       held.a = true;
+      throttle = 1;
+      paintThrottle();
     }
     if (event.code === 'ShiftLeft' || event.code === 'ShiftRight' || event.code === 'KeyQ') {
       held.b = true;
@@ -86,7 +99,13 @@ export function createInput() {
   window.addEventListener('keyup', (event) => {
     if (event.target?.closest?.('input, textarea')) return;
     keys.delete(event.code);
-    if (event.code === 'Space' || event.code === 'KeyE') held.a = false;
+    if (event.code === 'Space' || event.code === 'KeyE') {
+      held.a = false;
+      if (holdIds.a == null) {
+        throttle = 0;
+        paintThrottle();
+      }
+    }
     if (event.code === 'ShiftLeft' || event.code === 'ShiftRight' || event.code === 'KeyQ') {
       held.b = false;
     }
@@ -184,6 +203,34 @@ export function createInput() {
   // only that button's release when it is the same finger. Otherwise lifting
   // the steering slider would also clear a held A or B.
   const holdIds = { a: null, b: null };
+  const btnA = document.getElementById('btn-a');
+  const btnB = document.getElementById('btn-b');
+
+  function paintThrottle() {
+    if (!btnA) return;
+    const amount = held.a ? throttle : 0;
+    btnA.style.setProperty('--throttle', String(amount));
+    btnA.classList.toggle('is-down', held.a);
+  }
+
+  function faderThrottle(event, element) {
+    const rect = element.getBoundingClientRect();
+    const heldStage = document.body.classList.contains('drive-landscape');
+    // Portrait driving holds the landscape stage sideways. Turning that
+    // frame until the HUD reads upright makes screen-right the driving top,
+    // so a press nearer the right edge is more throttle.
+    let along;
+    if (heldStage) {
+      along = rect.width >= rect.height
+        ? (event.clientX - rect.left) / Math.max(1, rect.width)
+        : (event.clientY - rect.top) / Math.max(1, rect.height);
+    } else if (rect.height >= rect.width) {
+      along = 1 - (event.clientY - rect.top) / Math.max(1, rect.height);
+    } else {
+      along = 1 - (event.clientX - rect.left) / Math.max(1, rect.width);
+    }
+    return throttleFromFader(along);
+  }
 
   function bindHold(element, key) {
     const down = (event) => {
@@ -193,15 +240,34 @@ export function createInput() {
       if (event.pointerId != null) element.setPointerCapture(event.pointerId);
       if (!held[key]) pressed[key] = true;
       held[key] = true;
-      element.classList.add('is-down');
+      if (key === 'a') {
+        throttle = driveFader ? faderThrottle(event, element) : 1;
+        paintThrottle();
+      } else {
+        element.classList.add('is-down');
+      }
+    };
+    const move = (event) => {
+      if (key !== 'a' || !driveFader) return;
+      if (holdIds.a == null || event.pointerId !== holdIds.a) return;
+      throttle = faderThrottle(event, element);
+      paintThrottle();
+      event.preventDefault();
     };
     const up = (event) => {
       if (holdIds[key] == null || event.pointerId !== holdIds[key]) return;
       holdIds[key] = null;
       held[key] = false;
-      element.classList.remove('is-down');
+      if (key === 'a') {
+        throttle = keys.has('Space') || keys.has('KeyE') ? 1 : 0;
+        if (throttle > 0) held.a = true;
+        paintThrottle();
+      } else {
+        element.classList.remove('is-down');
+      }
     };
     element.addEventListener('pointerdown', down);
+    element.addEventListener('pointermove', move);
     element.addEventListener('pointerup', up);
     element.addEventListener('pointercancel', up);
     element.addEventListener('lostpointercapture', up);
@@ -211,8 +277,8 @@ export function createInput() {
     window.addEventListener('pointercancel', up);
   }
 
-  bindHold(document.getElementById('btn-a'), 'a');
-  bindHold(document.getElementById('btn-b'), 'b');
+  bindHold(btnA, 'a');
+  bindHold(btnB, 'b');
 
   function rememberPointer(event) {
     canvasPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -274,6 +340,9 @@ export function createInput() {
 
   return {
     held,
+    get throttle() {
+      return held.a ? throttle : 0;
+    },
     get looking() {
       return lookId !== null;
     },
@@ -314,16 +383,22 @@ export function createInput() {
       held.b = false;
       holdIds.a = null;
       holdIds.b = null;
-      document.getElementById('btn-a')?.classList.remove('is-down');
+      throttle = 0;
+      paintThrottle();
       document.getElementById('btn-b')?.classList.remove('is-down');
     },
     setDriveWheel(on) {
       sliderOn = Boolean(on);
+      driveFader = Boolean(on);
       sliderId = null;
       sliderX = 0;
       paintSlider();
       if (slider) slider.hidden = !sliderOn;
       if (dpad) dpad.hidden = sliderOn;
+      if (!driveFader) {
+        throttle = held.a ? 1 : 0;
+        paintThrottle();
+      }
     },
     manualSteer() {
       return sliderId !== null

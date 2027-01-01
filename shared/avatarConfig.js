@@ -62,6 +62,8 @@ export function defaultConfig() {
     kartPaintRear: '',
     kartNumberOn: false,
     kartNumber: '',
+    kartNumberPlate: false,
+    kartNumberInvert: false,
   };
 }
 
@@ -92,6 +94,8 @@ export function normalizeConfig(input) {
   config.kartPaintRear = paintField(source.kartPaintRear);
   config.kartNumberOn = source.kartNumberOn === true;
   config.kartNumber = normalizeKartNumber(source.kartNumber);
+  config.kartNumberPlate = source.kartNumberPlate === true;
+  config.kartNumberInvert = source.kartNumberInvert === true;
   return config;
 }
 
@@ -150,6 +154,8 @@ export function canonicalConfig(config) {
     kartPaintRear: normal.kartPaintRear,
     kartNumberOn: normal.kartNumberOn,
     kartNumber: normal.kartNumber,
+    kartNumberPlate: normal.kartNumberPlate,
+    kartNumberInvert: normal.kartNumberInvert,
   });
 }
 
@@ -179,6 +185,8 @@ export function diffConfig(prev, next) {
   if (before.kartPaintRear !== after.kartPaintRear) patch.kartPaintRear = after.kartPaintRear;
   if (before.kartNumberOn !== after.kartNumberOn) patch.kartNumberOn = after.kartNumberOn;
   if (before.kartNumber !== after.kartNumber) patch.kartNumber = after.kartNumber;
+  if (before.kartNumberPlate !== after.kartNumberPlate) patch.kartNumberPlate = after.kartNumberPlate;
+  if (before.kartNumberInvert !== after.kartNumberInvert) patch.kartNumberInvert = after.kartNumberInvert;
   return patch;
 }
 
@@ -203,6 +211,8 @@ export function applyPatch(config, patch) {
   if (typeof patch.kartNumber === 'string' || typeof patch.kartNumber === 'number') {
     next.kartNumber = normalizeKartNumber(patch.kartNumber);
   }
+  if (typeof patch.kartNumberPlate === 'boolean') next.kartNumberPlate = patch.kartNumberPlate;
+  if (typeof patch.kartNumberInvert === 'boolean') next.kartNumberInvert = patch.kartNumberInvert;
   return next;
 }
 

@@ -14,12 +14,14 @@ export const SURFACE_DRAG = {
     speedFull: 26,
     // A curb still scrubs a little speed. Grass is the surface that
     // actually slows the car, so these stay well below the grass drag.
-    dragLow: 0.012,
-    dragHigh: 0.09,
-    lateralLow: 0.02,
-    lateralHigh: 0.3,
-    bumpLow: 0.16,
-    bumpHigh: 0.04,
+    // About half the earlier curb scrub, so a clip costs less speed.
+    dragLow: 0.006,
+    dragHigh: 0.045,
+    // Lateral suck-in and the low-speed shake are gone. Grass still pulls.
+    lateralLow: 0,
+    lateralHigh: 0,
+    bumpLow: 0,
+    bumpHigh: 0,
   },
   grass: {
     speedStart: 4,
@@ -110,11 +112,7 @@ export function surfaceContactImpulse({
       // Oppose the tangential slip. Δv = -μ(v) v dt.
       dvx += -rates.drag * tx * dt;
       dvz += -rates.drag * tz * dt;
-      // Small shove across the car, from n × forward, signed by which
-      // side found the curb. Scales with slip, plus a shake at low speed.
-      const across = (hit.side || 1) * (rates.lateral + rates.bump * Math.sin(phase));
-      dvx += across * slip * dt * right.x;
-      dvz += across * slip * dt * right.z;
+      // Curbs no longer shove the kart sideways. Grass keeps its own pull.
     } else if (hit.surface === 'grass') {
       const rates = grassRates(slip);
       const ax = -rates.drag * tx;

@@ -26,7 +26,23 @@ test('curb drag stays slight, including at lap speed', () => {
   assert.ok(Math.abs(rolling - curb.dragLow) < 1e-6);
   assert.ok(Math.abs(fast - curb.dragHigh) < 1e-6);
   assert.ok(curb.dragHigh > curb.dragLow);
-  assert.ok(curb.lateralHigh > curb.lateralLow * 8);
+  assert.equal(curb.lateralLow, 0);
+  assert.equal(curb.lateralHigh, 0);
+  assert.equal(curb.bumpLow, 0);
+  assert.equal(curb.bumpHigh, 0);
+});
+
+test('a curb contact slows the kart and does not suck it sideways', () => {
+  const out = surfaceContactImpulse({
+    contacts: [hit({ surface: 'curb', vx: 20, vz: 0, side: 1, pz: 0, px: 0 })],
+    forward,
+    right,
+    origin,
+    dt: 0.02,
+    phase: 0.4,
+  });
+  assert.ok(out.dvx < 0);
+  assert.equal(out.dvz, 0);
 });
 
 test('grass drag rises sooner and stays much higher than curb drag', () => {

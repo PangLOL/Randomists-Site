@@ -116,16 +116,26 @@ export function mountKartCustomiser(host, { getConfig, onChange }) {
       part.padCtx.fillRect(0, 0, part.pad.width, part.pad.height);
     }
     part.padCtx.drawImage(part.overlay, 0, 0);
-    if (config.kartNumberOn && config.kartNumber) {
+    if (config.kartNumberOn && config.kartNumber && part.id !== 'rear') {
       const overlay = document.createElement('canvas');
       overlay.width = part.pad.width;
       overlay.height = part.pad.height;
       const overlayCtx = overlay.getContext('2d');
-      stampKartNumber(overlayCtx, part.id, config.kartNumber);
+      stampKartNumber(overlayCtx, part.id, config.kartNumber, {
+        plate: config.kartNumberPlate,
+        invert: config.kartNumberInvert,
+      });
       clipToMask(overlayCtx, mask);
       part.padCtx.drawImage(overlay, 0, 0);
     }
     drawSilhouette(part.padCtx, mask);
+    // The rear plate sits on the bumper and rises into the opening, so it
+    // is drawn after the silhouette and is not clipped to the thin rail.
+    if (config.kartNumberOn && config.kartNumber && part.id === 'rear') {
+      stampKartNumber(part.padCtx, 'rear', config.kartNumber, {
+        invert: config.kartNumberInvert,
+      });
+    }
   }
 
   function redraw() {
@@ -180,6 +190,16 @@ export function mountKartCustomiser(host, { getConfig, onChange }) {
   numberToggle.type = 'button';
   numberToggle.id = 'kart-number-toggle';
   numberToggle.setAttribute('aria-pressed', 'false');
+  const plateToggle = el('button', 'kart-number-toggle', 'Rectangular background');
+  plateToggle.type = 'button';
+  plateToggle.id = 'kart-number-plate';
+  plateToggle.setAttribute('aria-pressed', 'false');
+  const invertToggle = el('button', 'kart-number-toggle', 'Invert black and white');
+  invertToggle.type = 'button';
+  invertToggle.id = 'kart-number-invert';
+  invertToggle.setAttribute('aria-pressed', 'false');
+  const numberStyleRow = el('div', 'kart-number-style');
+  numberStyleRow.append(plateToggle, invertToggle);
   const numberInput = document.createElement('input');
   numberInput.id = 'kart-number-input';
   numberInput.className = 'kart-number-input';
@@ -190,17 +210,35 @@ export function mountKartCustomiser(host, { getConfig, onChange }) {
   numberInput.setAttribute('aria-label', 'Kart text, up to 3 characters');
   numberInput.placeholder = 'A7车';
 
+  function syncToggle(button, on) {
+    button.setAttribute('aria-pressed', on ? 'true' : 'false');
+    button.classList.toggle('is-on', on);
+  }
+
   function syncNumberControls() {
     const config = normalizeConfig(getConfig());
-    numberToggle.setAttribute('aria-pressed', config.kartNumberOn ? 'true' : 'false');
-    numberToggle.classList.toggle('is-on', config.kartNumberOn);
+    syncToggle(numberToggle, config.kartNumberOn);
+    syncToggle(plateToggle, config.kartNumberPlate);
+    syncToggle(invertToggle, config.kartNumberInvert);
     numberInput.disabled = !config.kartNumberOn;
+    plateToggle.disabled = !config.kartNumberOn;
+    invertToggle.disabled = !config.kartNumberOn;
     if (document.activeElement !== numberInput) numberInput.value = config.kartNumber;
   }
 
   numberToggle.addEventListener('click', () => {
     const config = normalizeConfig(getConfig());
     onChange({ kartNumberOn: !config.kartNumberOn });
+    refresh();
+  });
+  plateToggle.addEventListener('click', () => {
+    const config = normalizeConfig(getConfig());
+    onChange({ kartNumberPlate: !config.kartNumberPlate });
+    refresh();
+  });
+  invertToggle.addEventListener('click', () => {
+    const config = normalizeConfig(getConfig());
+    onChange({ kartNumberInvert: !config.kartNumberInvert });
     refresh();
   });
   let composingNumber = false;
@@ -235,6 +273,7 @@ export function mountKartCustomiser(host, { getConfig, onChange }) {
   host.append(
     el('p', 'presence-label', 'Kart text, up to 3 characters'),
     numberToggle,
+    numberStyleRow,
     numberInput,
     clear,
   );

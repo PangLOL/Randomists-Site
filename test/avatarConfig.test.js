@@ -29,6 +29,8 @@ test('default height stays 1.75 m and the storage key is stable', () => {
   assert.equal(defaultConfig().kartPaintRear, '');
   assert.equal(defaultConfig().kartNumberOn, false);
   assert.equal(defaultConfig().kartNumber, '');
+  assert.equal(defaultConfig().kartNumberPlate, false);
+  assert.equal(defaultConfig().kartNumberInvert, false);
 });
 
 test('kart overlay text keeps ASCII and Chinese, and stops at 3 characters', () => {
@@ -37,6 +39,9 @@ test('kart overlay text keeps ASCII and Chinese, and stops at 3 characters', () 
   assert.equal(normalizeKartNumber('赛车手X'), '赛车手');
   assert.equal(normalizeConfig({ kartNumber: 'Go!', kartNumberOn: true }).kartNumber, 'Go!');
   assert.equal(normalizeConfig({ kartNumberOn: true }).kartNumberOn, true);
+  assert.equal(normalizeConfig({ kartNumberPlate: true }).kartNumberPlate, true);
+  assert.equal(normalizeConfig({ kartNumberInvert: true }).kartNumberInvert, true);
+  assert.equal(normalizeConfig({ kartNumberPlate: 'yes' }).kartNumberPlate, false);
 });
 
 test('every slider extreme still fits a 0.78 m door', () => {
@@ -82,6 +87,8 @@ test('deltas carry only changed fields, including paint when it changes', () => 
   painted.kartPaintRear = 'data:image/png;base64,rear';
   painted.kartNumberOn = true;
   painted.kartNumber = 'A7车';
+  painted.kartNumberPlate = true;
+  painted.kartNumberInvert = true;
   const patch = diffConfig(before, painted);
   assert.equal(patch.paint, painted.paint);
   assert.equal(patch.hat, 'bow');
@@ -92,6 +99,8 @@ test('deltas carry only changed fields, including paint when it changes', () => 
   assert.equal(patch.kartPaintRear, painted.kartPaintRear);
   assert.equal(patch.kartNumberOn, true);
   assert.equal(patch.kartNumber, 'A7车');
+  assert.equal(patch.kartNumberPlate, true);
+  assert.equal(patch.kartNumberInvert, true);
   assert.equal(patch.sliders, undefined);
   assert.deepEqual(applyPatch(before, patch), normalizeConfig(painted));
 });

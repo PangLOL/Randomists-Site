@@ -37,7 +37,7 @@
       <div id="kart-sheet" class="overlay" hidden>
         <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="kart-sheet-title">
           <h2 id="kart-sheet-title">Your kart</h2>
-          <p>You are in the pit. Choose a body colour, then draw the front, side, and rear bumpers separately. Each pad shows the silhouette of that bumper. The side drawing is mirrored onto the other side. Kart text can overlay up to 3 characters on all four sides. Drive gets on with this look. Exit closes this without getting on.</p>
+          <p>You are in the pit. Choose a body colour, then draw the front, side, and rear bumpers separately. Each pad shows the silhouette of that bumper. The side drawing is mirrored onto the other side. Kart text can overlay up to 3 characters on all four sides, with an optional rectangular background and inverted black and white. Drive gets on with this look. Exit closes this without getting on.</p>
           <div id="kart-customiser"></div>
           <div class="actions">
             <button id="kart-drive" class="primary" type="button">Drive</button>
@@ -73,6 +73,22 @@
         <button id="exit-car" type="button">Exit</button>
       </div>
 
+      <div id="cg-gauge" class="cg-gauge" hidden>
+        <p class="cg-gauge-label">CG</p>
+        <svg viewBox="0 0 92 118" aria-hidden="true">
+          <rect class="cg-gauge-body" x="22" y="16" width="48" height="86" rx="10"></rect>
+          <circle class="cg-wheel" data-wheel="frontLeft" cx="22" cy="28" r="7"></circle>
+          <circle class="cg-wheel" data-wheel="frontRight" cx="70" cy="28" r="7"></circle>
+          <circle class="cg-wheel" data-wheel="rearLeft" cx="22" cy="90" r="7"></circle>
+          <circle class="cg-wheel" data-wheel="rearRight" cx="70" cy="90" r="7"></circle>
+          <text class="cg-wheel-label" x="22" y="18">FL</text>
+          <text class="cg-wheel-label" x="70" y="18">FR</text>
+          <text class="cg-wheel-label" x="22" y="110">RL</text>
+          <text class="cg-wheel-label" x="70" y="110">RR</text>
+          <circle id="cg-gauge-dot" class="cg-gauge-dot" cx="46" cy="59" r="6"></circle>
+        </svg>
+      </div>
+
       <div id="speedo" class="speedo" hidden>
         <svg viewBox="0 0 120 92" aria-hidden="true">
           <path class="speedo-track" d="M22 74 A40 40 0 1 1 98 74"></path>
@@ -101,8 +117,25 @@
           <span class="gb-slider-thumb"></span>
         </div>
         <div class="gb-ab">
-          <button id="btn-b" type="button" class="gb-btn gb-btn-b" aria-label="Sprint">B</button>
-          <button id="btn-a" type="button" class="gb-btn gb-btn-a" aria-label="Use">A</button>
+          <button id="btn-b" type="button" class="gb-btn gb-btn-b" aria-label="Sprint">
+            <svg class="gb-drive-shape gb-brake-shape" viewBox="0 0 92 58" aria-hidden="true">
+              <path class="gb-shape-fill" d="M14 8h64c6 0 10 4 10 10v22c0 8-6 14-14 14H18C10 54 4 48 4 40V18C4 12 8 8 14 8z"></path>
+              <path class="gb-shape-outline" d="M14 8h64c6 0 10 4 10 10v22c0 8-6 14-14 14H18C10 54 4 48 4 40V18C4 12 8 8 14 8z"></path>
+            </svg>
+            <span class="gb-btn-letter">B</span>
+          </button>
+          <button id="btn-a" type="button" class="gb-btn gb-btn-a" aria-label="Use">
+            <svg class="gb-drive-shape gb-throttle-shape" viewBox="0 0 84 148" aria-hidden="true">
+              <defs>
+                <clipPath id="throttle-triangle">
+                  <polygon points="4,4 80,4 80,144"></polygon>
+                </clipPath>
+              </defs>
+              <rect class="gb-throttle-gauge" x="0" y="0" width="84" height="148" clip-path="url(#throttle-triangle)"></rect>
+              <polygon class="gb-shape-outline" points="4,4 80,4 80,144"></polygon>
+            </svg>
+            <span class="gb-btn-letter">A</span>
+          </button>
         </div>
       </div>
 
