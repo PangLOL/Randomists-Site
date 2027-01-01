@@ -58,11 +58,29 @@ test('turning the phone rolls the camera so the ground stays toward the bottom',
 
 function holdSweep(gamma, betas) {
   let neutral = null;
+  let rollNeutral = null;
   return betas.map((beta) => {
-    const motion = landscapeHoldMotion(beta, gamma, neutral);
+    const motion = landscapeHoldMotion(beta, gamma, neutral, rollNeutral);
     neutral = motion.neutral;
+    rollNeutral = motion.rollNeutral;
     return motion;
   });
+}
+
+function portraitHoldRotation(steps = 36) {
+  let neutral = null;
+  let rollNeutral = null;
+  const samples = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const t = (i / steps) * Math.PI;
+    const beta = Math.cos(t) * 90;
+    const gamma = Math.sin(t) * 90;
+    const motion = landscapeHoldMotion(beta, gamma, neutral, rollNeutral);
+    neutral = motion.neutral;
+    rollNeutral = motion.rollNeutral;
+    samples.push({ beta, gamma, ...motion });
+  }
+  return samples;
 }
 
 test('over-tilting past full lock in the landscape hold stays on the same side', () => {
@@ -86,14 +104,31 @@ test('over-tilting past full lock in the landscape hold stays on the same side',
 test('a held landscape pose stays level, and real landscape stays at full lock past 48 degrees', () => {
   const arrived = holdSweep(90, [90, 46, 20, 0]);
   assert.equal(arrived[3].steer, 0);
-  assert.equal(arrived[3].roll, 0);
-  const fromLandscape = landscapeHoldMotion(18, 90, arrived[3].neutral);
+  assert.ok(Math.abs(Math.abs(arrived[3].roll) - Math.PI / 2) < 0.05, `roll ${arrived[3].roll}`);
+  const fromLandscape = landscapeHoldMotion(18, 90, arrived[3].neutral, arrived[3].rollNeutral);
   assert.ok(Math.abs(fromLandscape.steer) > 0.2, `steer ${fromLandscape.steer}`);
+  assert.ok(Math.abs(fromLandscape.roll) > Math.PI / 2 - 0.4, `roll ${fromLandscape.roll}`);
 
   const landscapeFull = screenGravity(-60, 90, 90);
   assert.equal(steerFromGravity(landscapeFull), 1);
   const landscapeOther = screenGravity(60, -90, -90);
   assert.equal(steerFromGravity(landscapeOther), 1);
+});
+
+test('portrait landscape-hold roll stays continuous through and past 90 degrees', () => {
+  const samples = portraitHoldRotation();
+  let maxJump = 0;
+  for (let i = 1; i < samples.length; i += 1) {
+    maxJump = Math.max(maxJump, Math.abs(samples[i].roll - samples[i - 1].roll));
+  }
+  assert.ok(maxJump < 0.2, `roll jumped ${maxJump}`);
+  assert.ok(Math.abs(samples[0].roll) < 0.05, `start roll ${samples[0].roll}`);
+  assert.ok(Math.abs(Math.abs(samples[18].roll) - Math.PI / 2) < 0.05, `90 deg roll ${samples[18].roll}`);
+  assert.ok(Math.abs(Math.abs(samples[36].roll) - Math.PI) < 0.05, `180 deg roll ${samples[36].roll}`);
+  assert.equal(samples[18].steer, 0);
+  assert.equal(samples[18].neutral, Math.PI / 2);
+  assert.equal(samples[17].steer, 1);
+  assert.ok(Math.abs(samples[17].roll) > 1.3, `before 90 roll ${samples[17].roll}`);
 });
 
 test('matching landscape angles stay level, and the opposite angle is corrected from tilt', () => {
