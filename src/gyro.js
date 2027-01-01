@@ -7,12 +7,14 @@ const STEER_RANGE = 48 * Math.PI / 180;
 const DEADZONE = 3 * Math.PI / 180;
 
 let presentationAngle = null;
+let heldScreenAngle = null;
 
 // While driving, the page may hold a landscape presentation even when the
 // phone viewport is still portrait. Steering then uses that presentation,
 // not the raw portrait screen.
 export function setGyroPresentationAngle(angle) {
   presentationAngle = Number.isFinite(angle) ? angle : null;
+  heldScreenAngle = null;
 }
 
 function reportedAngle() {
@@ -73,8 +75,32 @@ export function resolveScreenAngle({
   return reported;
 }
 
+// The landscape tilt correction above is for a screen angle that disagrees
+// with gravity from the start. After that reference is chosen, keep it while
+// the reported orientation stays put. Replacing +90 with -90 once the phone
+// is rotated toward the opposite landscape jumps camera roll by about 180
+// degrees and reverses steering, even though the screen itself did not turn.
+export function holdLandscapeScreenAngle(previous, sample = {}) {
+  const resolved = resolveScreenAngle(sample);
+  if (sample.presentation != null) {
+    return { angle: resolved, held: false, reported: null, landscape: false };
+  }
+  const reported = normalizeAngle(sample.reported);
+  const landscape = Boolean(sample.landscape);
+  if (
+    previous?.held
+    && previous.reported === reported
+    && previous.landscape === landscape
+  ) {
+    return { angle: previous.angle, held: true, reported, landscape };
+  }
+  const implied = landscapeAngleFromTilt(sample.betaDeg, sample.gammaDeg);
+  const held = landscape && implied != null && isLandscapeAngle(resolved);
+  return { angle: resolved, held, reported, landscape };
+}
+
 function screenAngle(betaDeg = 0, gammaDeg = 0) {
-  return resolveScreenAngle({
+  heldScreenAngle = holdLandscapeScreenAngle(heldScreenAngle, {
     presentation: presentationAngle,
     reported: reportedAngle(),
     landscape: window.innerWidth > window.innerHeight,
@@ -82,6 +108,7 @@ function screenAngle(betaDeg = 0, gammaDeg = 0) {
     betaDeg,
     gammaDeg,
   });
+  return heldScreenAngle.angle;
 }
 
 function wrapAngle(radians) {
@@ -122,15 +149,16 @@ function nearestHoldNeutral(theta) {
 }
 
 // The CSS hold rotates the stage 90 degrees. Portrait-upright, and either
-// landscape the phone can be turned to, are level: steer and roll stay near
-// zero so the landscape view stays with the stage. Tilt away from the
-// current driving pose steers and rolls the camera. The nearest 90 degree
-// pose becomes that driving pose only once the phone is actually held there.
-// Switching at the halfway angle reversed steering as soon as an upright
-// player tilted past full lock. Subtracting the stage rotation here turns an
-// upright phone into a portrait view and reads the next sideways turn as a
-// second correction.
-export function landscapeHoldMotion(betaDeg, gammaDeg, previousNeutral = null) {
+// landscape the phone can be turned to, are level for steering: small tilts
+// stay near zero so the landscape view stays with the stage. The nearest 90
+// degree pose becomes the steering pose only once the phone is actually held
+// there. Switching at the halfway angle reversed steering as soon as an
+// upright player tilted past full lock. Camera roll stays on the pose from
+// the start of the hold, so turning past 90 degrees keeps rolling with the
+// phone instead of jumping back to level. Subtracting the stage rotation
+// here turns an upright phone into a portrait view and reads the next
+// sideways turn as a second correction.
+export function landscapeHoldMotion(betaDeg, gammaDeg, previousNeutral = null, previousRollNeutral = null) {
   const beta = betaDeg * Math.PI / 180;
   const gamma = gammaDeg * Math.PI / 180;
   const gx = Math.sin(gamma) * Math.cos(beta);
@@ -139,14 +167,19 @@ export function landscapeHoldMotion(betaDeg, gammaDeg, previousNeutral = null) {
   const nearest = nearestHoldNeutral(theta);
   const nearNeutral = Math.abs(wrapAngle(theta - nearest)) <= DEADZONE;
   const neutral = previousNeutral == null || nearNeutral ? nearest : previousNeutral;
+  const rollNeutral = previousRollNeutral == null
+    ? (previousNeutral == null ? nearest : previousNeutral)
+    : previousRollNeutral;
   const tilt = wrapAngle(theta - neutral);
+  const rollTilt = wrapAngle(theta - rollNeutral);
   return {
     steer: steerFromTilt(tilt),
     // camera.rotateZ turns the view opposite the phone roll only when this
     // sign is flipped. The unflipped tilt rolled the horizon away from the
     // real ground.
-    roll: -tilt || 0,
+    roll: -rollTilt || 0,
     neutral,
+    rollNeutral,
   };
 }
 
@@ -167,6 +200,7 @@ export function createGyro(onChange) {
   };
   let baselineAlpha = null;
   let holdNeutral = null;
+  let holdRollNeutral = null;
   let listening = false;
   let enabled = true;
 
@@ -180,12 +214,14 @@ export function createGyro(onChange) {
     if (!enabled) return;
     if (!Number.isFinite(event.beta) || !Number.isFinite(event.gamma)) return;
     if (presentationAngle != null) {
-      const motion = landscapeHoldMotion(event.beta, event.gamma, holdNeutral);
+      const motion = landscapeHoldMotion(event.beta, event.gamma, holdNeutral, holdRollNeutral);
       holdNeutral = motion.neutral;
+      holdRollNeutral = motion.rollNeutral;
       state.steer = motion.steer;
       state.roll = motion.roll;
     } else {
       holdNeutral = null;
+      holdRollNeutral = null;
       const gravity = screenGravity(event.beta, event.gamma, screenAngle(event.beta, event.gamma));
       state.steer = steerFromGravity(gravity);
       state.roll = rollFromGravity(gravity);
@@ -214,12 +250,15 @@ export function createGyro(onChange) {
     state.roll = 0;
     baselineAlpha = null;
     holdNeutral = null;
+    holdRollNeutral = null;
+    heldScreenAngle = null;
     onChange?.();
     return false;
   }
 
   async function requestFromTap() {
     enabled = true;
+    heldScreenAngle = null;
     if (state.active) return state.active;
     if (permissionApi && typeof permissionApi.requestPermission === 'function') {
       try {
